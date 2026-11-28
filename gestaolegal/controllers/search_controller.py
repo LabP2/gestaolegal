@@ -20,7 +20,7 @@ search_controller = Blueprint("search_api", __name__)
 def global_search():
     logger.info(f"Global search query: {request.args.get('q')}")
     query = request.args.get("q", default="", type=str)
-    limit = request.args.get("limit", default=5, type=int)
+    limit = min(max(request.args.get("limit", default=5, type=int), 1), 20)
 
     if not query or len(query.strip()) < 2:
         return success_response(
@@ -79,7 +79,11 @@ def global_search():
                     "total": orientacoes_result.total,
                 },
                 "usuarios": {
-                    "items": [asdict(item) for item in usuarios_result.items],
+                    # Só a identificação: a ficha completa é restrita ao admin.
+                    "items": [
+                        {"id": u.id, "nome": u.nome, "email": u.email, "urole": u.urole}
+                        for u in usuarios_result.items
+                    ],
                     "total": usuarios_result.total,
                 },
             },
