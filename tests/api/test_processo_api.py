@@ -456,3 +456,20 @@ def test_link_validado_tambem_no_cadastro():
     with _pytest.raises(_ValidationError):
         ProcessoCreateInput(especie="judicial", link="javascript:alert(1)")
     assert ProcessoCreateInput(especie="judicial", link="http://x.br").link == "http://x.br"
+
+
+def test_processo_nao_muda_para_caso_de_outra_unidade(
+    client, auth_headers, auth_headers_nl, sample_caso_data
+):
+    from tests.api.conftest import get_success_data
+
+    bh = get_success_data(client.post("/api/caso/", json=sample_caso_data, headers=auth_headers))["id"]
+    nl = get_success_data(client.post("/api/caso/", json=sample_caso_data, headers=auth_headers_nl))["id"]
+    p = get_success_data(
+        client.post(f"/api/caso/{bh}/processos", json={"especie": "Ação", "status": True}, headers=auth_headers)
+    )
+    r = client.put(f"/api/caso/{bh}/processos/{p['id']}", json={"id_caso": nl}, headers=auth_headers)
+    assert r.status_code in (400, 404)
+    atual = get_success_data(client.get(f"/api/caso/{bh}/processos/{p['id']}", headers=auth_headers))
+    assert atual["id_caso"] == bh
+    assert atual["unidade_id"] == 1

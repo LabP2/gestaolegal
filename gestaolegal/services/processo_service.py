@@ -200,8 +200,11 @@ class ProcessoService:
         processo_data = processo_input.model_dump(exclude_none=True)
         if processo_input.id_caso is not None and processo_input.id_caso != existing.id_caso:
             # O processo segue a unidade do caso.
-            novo_caso = self.caso_repository.find_by_id(processo_input.id_caso)
-            assert novo_caso is not None
+            novo_caso = self.caso_repository.find_by_id(
+                processo_input.id_caso, unidade_id=RequestContext.get_unidade_ativa()
+            )
+            if novo_caso is None:
+                raise NotFoundException(resource="Caso", resource_id=processo_input.id_caso)
             processo_data["unidade_id"] = novo_caso.unidade_id
         for field in ("numero", "valor_causa_inicial", "valor_causa_atual"):
             if field in processo_input.model_fields_set:
