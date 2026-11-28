@@ -418,3 +418,41 @@ def test_valores_monetarios_preservam_centavos_e_limpeza(client, auth_headers, s
     assert data['valor_causa_inicial'] is None
     assert data['valor_causa_atual'] == 0
     assert client.put(detail, json={'valor_causa_atual': 1.234}, headers=auth_headers).status_code == 400
+
+
+# Auditoria 28/11/2026: o link vira href; só http(s) é aceito.
+import pytest as _pytest  # noqa: E402
+from pydantic import ValidationError as _ValidationError  # noqa: E402
+
+from gestaolegal.models.processo_input import (  # noqa: E402
+    ProcessoCreateInput,
+    ProcessoUpdateInput,
+)
+
+
+@_pytest.mark.parametrize(
+    "link", ["javascript:alert(1)", "data:text/html,x", "ftp://x", "www.tjmg.jus.br"]
+)
+def test_link_recusa_esquema_inseguro(link):
+    with _pytest.raises(_ValidationError):
+        ProcessoUpdateInput(link=link)
+
+
+@_pytest.mark.parametrize(
+    "link,esperado",
+    [
+        ("https://pje.tjmg.jus.br/x", "https://pje.tjmg.jus.br/x"),
+        ("  HTTPS://PJE.TJMG.JUS.BR  ", "HTTPS://PJE.TJMG.JUS.BR"),
+        ("", None),
+        ("   ", None),
+        (None, None),
+    ],
+)
+def test_link_aceita_http_e_vazio(link, esperado):
+    assert ProcessoUpdateInput(link=link).link == esperado
+
+
+def test_link_validado_tambem_no_cadastro():
+    with _pytest.raises(_ValidationError):
+        ProcessoCreateInput(especie="judicial", link="javascript:alert(1)")
+    assert ProcessoCreateInput(especie="judicial", link="http://x.br").link == "http://x.br"
