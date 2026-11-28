@@ -7,6 +7,7 @@ import bcrypt
 from dateutil import parser as date_parser
 
 from gestaolegal.common import PageParams, PaginatedResult
+from gestaolegal.config import Config
 from gestaolegal.exceptions import (
     DatabaseException,
     NotFoundException,
@@ -309,8 +310,14 @@ class UsuarioService:
             logger.error(f"Password change failed: user not found with id: {user_id}")
             raise NotFoundException(resource="User", resource_id=user_id)
 
-        if not is_admin_change and current_password:
-            if not self.check_password(user, current_password):
+        if len(new_password or "") < Config.PASSWORD_MIN_LENGTH:
+            raise ValidationException(
+                f"A senha deve ter pelo menos {Config.PASSWORD_MIN_LENGTH} caracteres",
+                field="newPassword",
+            )
+
+        if not is_admin_change:
+            if not current_password or not self.check_password(user, current_password):
                 logger.warning(
                     f"Password change failed: incorrect current password for user id: {user_id}"
                 )

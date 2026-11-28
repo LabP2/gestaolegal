@@ -723,3 +723,83 @@ def test_busca_usuario_por_email_respeita_status_papel_e_paginacao(
     assert client.delete(f'/api/user/{user["id"]}', headers=auth_headers).status_code == 200
     assert search()['total'] == 0
     assert search(show_inactive='true')['total'] == 1
+
+
+# Auditoria 28/11/2026: perfil próprio e troca de senha.
+from tests.api.conftest import criar_usuario, headers_para  # noqa: E402
+
+
+def test_me_nao_muda_papel(client, app):
+    with app.app_context():
+        criar_usuario("me_papel@gl.com", "senha12345", "estag_direito", "Me Papel")
+    h = headers_para(client, "me_papel@gl.com", "senha12345")
+    r = client.put(
+        "/api/user/me", json={"urole": "admin", "nome": "Novo Nome"}, headers=h
+    )
+    assert r.status_code == 200
+    me = get_success_data(client.get("/api/user/me", headers=h))
+    assert me["urole"] == "estag_direito"
+    assert me["nome"] == "Novo Nome"
+    assert client.get("/api/user/", headers=h).status_code == 403
+
+
+def test_troca_propria_senha_exige_senha_atual_mesmo_com_fromadmin(client, app):
+    with app.app_context():
+        uid = criar_usuario("pw_self@gl.com", "senha12345", "estag_direito", "Pw Self")
+    h = headers_para(client, "pw_self@gl.com", "senha12345")
+    r = client.put(
+        f"/api/user/{uid}/password",
+        json={"newPassword": "outra12345", "fromAdmin": True},
+        headers=h,
+    )
+    assert r.status_code == 400
+    headers_para(client, "pw_self@gl.com", "senha12345")
+
+
+def test_troca_propria_senha_com_atual_errada_da_401(client, app):
+    with app.app_context():
+        uid = criar_usuario("pw_err@gl.com", "senha12345", "estag_direito", "Pw Err")
+    h = headers_para(client, "pw_err@gl.com", "senha12345")
+    r = client.put(
+        f"/api/user/{uid}/password",
+        json={"currentPassword": "errada999", "newPassword": "outra12345"},
+        headers=h,
+    )
+    assert r.status_code == 401
+
+
+def test_troca_propria_senha_com_atual_certa(client, app):
+    with app.app_context():
+        uid = criar_usuario("pw_ok@gl.com", "senha12345", "estag_direito", "Pw Ok")
+    h = headers_para(client, "pw_ok@gl.com", "senha12345")
+    r = client.put(
+        f"/api/user/{uid}/password",
+        json={"currentPassword": "senha12345", "newPassword": "outra12345"},
+        headers=h,
+    )
+    assert r.status_code == 200
+    headers_para(client, "pw_ok@gl.com", "outra12345")
+
+
+def test_senha_curta_recusada(client, app):
+    with app.app_context():
+        uid = criar_usuario("pw_curta@gl.com", "senha12345", "estag_direito", "Pw Curta")
+    h = headers_para(client, "pw_curta@gl.com", "senha12345")
+    r = client.put(
+        f"/api/user/{uid}/password",
+        json={"currentPassword": "senha12345", "newPassword": "x"},
+        headers=h,
+    )
+    assert r.status_code == 400
+
+
+def test_admin_troca_senha_de_outro_sem_senha_atual(client, app, auth_headers):
+    with app.app_context():
+        uid = criar_usuario("pw_alvo@gl.com", "senha12345", "estag_direito", "Pw Alvo")
+    r = client.put(
+        f"/api/user/{uid}/password",
+        json={"newPassword": "nova123456", "fromAdmin": True},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200
+    headers_para(client, "pw_alvo@gl.com", "nova123456")

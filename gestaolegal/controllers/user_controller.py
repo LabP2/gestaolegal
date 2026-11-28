@@ -103,14 +103,30 @@ def update(id: int):
     return success_response(data=asdict(user), message="Usuário atualizado com sucesso")
 
 
+_CAMPOS_SO_ADMIN = (
+    "urole",
+    "status",
+    "email",
+    "unidade_ids",
+    "data_saida",
+    "bolsista",
+    "tipo_bolsa",
+    "inicio_bolsa",
+    "fim_bolsa",
+    "matricula",
+    "cert_atuacao_DAJ",
+)
+
+
 @user_controller.route("/me", methods=["PUT"])
 @authenticated
 def update_me():
     current_user = RequestContext.get_current_user()
     user_service = UsuarioService()
     json_data = cast(dict[str, Any], request.get_json(force=True))
-    # O próprio usuário não escolhe suas unidades: o vínculo é do admin.
-    json_data.pop("unidade_ids", None)
+    # Papel, unidades, e-mail de login e dados do vínculo são decisão do admin.
+    for campo in _CAMPOS_SO_ADMIN:
+        json_data.pop(campo, None)
     user_input = UserUpdateInput.model_validate(json_data)
 
     user = user_service.update(
@@ -154,7 +170,7 @@ def change_password(id: int):
 
         raise ForbiddenException("Sem permissão para alterar esta senha")
 
-    if not from_admin and not current_password:
+    if not (is_admin and from_admin) and not current_password:
         raise ValidationException("Senha atual é obrigatória", field="currentPassword")
 
     user_service = UsuarioService()
