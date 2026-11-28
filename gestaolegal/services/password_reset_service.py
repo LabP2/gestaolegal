@@ -4,7 +4,7 @@ import secrets
 from datetime import timedelta
 
 from gestaolegal.config import Config
-from gestaolegal.database.session import transaction
+from gestaolegal.database.session import get_session, transaction
 from gestaolegal.exceptions import ValidationException
 from gestaolegal.models.user import UserInfo
 from gestaolegal.repositories.password_reset_repository import PasswordResetRepository
@@ -82,7 +82,9 @@ class PasswordResetService:
                 + timedelta(minutes=Config.PASSWORD_RESET_TOKEN_TTL_MINUTES),
             )
 
-        # Fora da transação: um SMTP lento não pode segurar a conexão do banco.
+        # Dentro de uma requisição o commit só viria no teardown: confirma
+        # antes, para o link valer e o SMTP lento não segurar a conexão.
+        get_session().commit()
         url = f"{Config.FRONTEND_URL}/redefinir-senha/{token}"
         enviar_link_recuperacao(usuario.email, usuario.nome, url)
 

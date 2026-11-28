@@ -1836,3 +1836,61 @@ def test_anexo_indisponivel_origem_pode_ser_recuperado_por_substituicao(app, cli
 def non_admin_id(client, non_admin_auth_headers):
     """Não presumir id2: outros módulos podem recriar o usuário de teste."""
     return get_success_data(client.get('/api/user/me', headers=non_admin_auth_headers))['id']
+
+
+def _espiar_remocao(monkeypatch) -> list[bool]:
+    """Registra se havia transação aberta quando o anexo saiu do volume."""
+    from gestaolegal.database.session import get_session
+    from gestaolegal.services.caso_service import CasoService
+
+    transacao_aberta: list[bool] = []
+    original = CasoService._remover_do_volume
+
+    def espiar(ref, contexto):
+        transacao_aberta.append(get_session().in_transaction())
+        return original(ref, contexto)
+
+    monkeypatch.setattr(CasoService, "_remover_do_volume", staticmethod(espiar))
+    return transacao_aberta
+
+
+def test_anexo_excluido_so_sai_do_disco_depois_do_commit(
+    client: FlaskClient, auth_headers: dict[str, str], sample_caso_data: dict[str, Any], monkeypatch
+) -> None:
+    caso_id = get_success_data(client.post("/api/caso/", json=sample_caso_data, headers=auth_headers))["id"]
+    arquivo_id = get_success_data(
+        client.post(
+            f"/api/caso/{caso_id}/arquivos",
+            data={"arquivo": (BytesIO(b"x"), "apagar.pdf")},
+            headers=auth_headers,
+            content_type="multipart/form-data",
+        )
+    )["id"]
+    transacao_aberta = _espiar_remocao(monkeypatch)
+    r = client.delete(f"/api/caso/{caso_id}/arquivos/{arquivo_id}", headers=auth_headers)
+    assert r.status_code == 200
+    assert transacao_aberta == [False]
+
+
+def test_anexo_substituido_so_sai_do_disco_depois_do_commit(
+    app: Flask, client: FlaskClient, auth_headers: dict[str, str], sample_caso_data: dict[str, Any], monkeypatch
+) -> None:
+    caso_id = get_success_data(client.post("/api/caso/", json=sample_caso_data, headers=auth_headers))["id"]
+    arquivo = get_success_data(
+        client.post(
+            f"/api/caso/{caso_id}/arquivos",
+            data={"arquivo": (BytesIO(b"v1"), "v1.pdf")},
+            headers=auth_headers,
+            content_type="multipart/form-data",
+        )
+    )
+    transacao_aberta = _espiar_remocao(monkeypatch)
+    r = client.put(
+        f"/api/caso/{caso_id}/arquivos/{arquivo['id']}",
+        data={"arquivo": (BytesIO(b"v2"), "v2.pdf")},
+        headers=auth_headers,
+        content_type="multipart/form-data",
+    )
+    assert r.status_code == 200
+    assert transacao_aberta == [False]
+    os.remove(caminho_do_anexo(app, get_success_data(r)["link_arquivo"]))

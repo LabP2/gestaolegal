@@ -216,3 +216,19 @@ class TestRedefinicao:
     def test_token_ausente(self, client):
         response = client.post("/api/auth/reset-password", json={"password": SENHA_NOVA})
         assert response.status_code == 400
+
+
+def test_token_ja_confirmado_quando_email_sai(client, usuario, monkeypatch):
+    from gestaolegal.database.session import get_session
+    from gestaolegal.services import password_reset_service
+
+    transacao_aberta = []
+    original = password_reset_service.enviar_link_recuperacao
+
+    def espiar(*args, **kwargs):
+        transacao_aberta.append(get_session().in_transaction())
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(password_reset_service, "enviar_link_recuperacao", espiar)
+    assert _pedir(client, EMAIL).status_code == 200
+    assert transacao_aberta == [False]
