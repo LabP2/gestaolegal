@@ -474,3 +474,9 @@ class TestUnidade:
             headers=auth_headers_nl,
         )
         assert response.status_code == 404
+
+
+def test_saida_antes_da_entrada_e_recusada(client, auth_headers):
+    assert get_success_data(_registrar(client, auth_headers, "14:00"))["acao"] == "entrada"
+    assert _registrar(client, auth_headers, "08:00").status_code == 400
+    assert _estado(client, auth_headers)["registro_aberto"] is not None

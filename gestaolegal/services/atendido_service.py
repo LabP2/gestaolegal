@@ -192,6 +192,9 @@ class AtendidoService:
                 f"Create assistido failed: atendido not found with id: {id_atendido}"
             )
             raise NotFoundException(resource="Atendido", resource_id=id_atendido)
+        # Duas fichas para o mesmo atendido quebram toda leitura dele.
+        if self.repository.find_assistido_by_atendido_id(id_atendido):
+            raise ValidationException("Este atendido já é assistido")
 
         pj = assistido_input.assistido_pessoa_juridica
         if pj is not None and atendido.pj_constituida != "sim":

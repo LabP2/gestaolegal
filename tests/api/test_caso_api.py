@@ -1894,3 +1894,14 @@ def test_anexo_substituido_so_sai_do_disco_depois_do_commit(
     assert r.status_code == 200
     assert transacao_aberta == [False]
     os.remove(caminho_do_anexo(app, get_success_data(r)["link_arquivo"]))
+
+
+def test_listagem_de_casos_limita_per_page_e_page(
+    client: FlaskClient, auth_headers: dict[str, str]
+) -> None:
+    r = client.get("/api/caso/?per_page=5000", headers=auth_headers)
+    assert r.status_code == 200
+    assert get_success_data(r)["per_page"] == 100
+    r = client.get("/api/caso/?page=0", headers=auth_headers)
+    assert r.status_code == 200
+    assert get_success_data(r)["page"] == 1

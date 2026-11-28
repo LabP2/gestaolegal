@@ -23,8 +23,8 @@ assistencia_judiciaria_controller = Blueprint("assistencia_judiciaria_api", __na
 @assistencia_judiciaria_controller.route("", methods=["GET"])
 @authenticated
 def get():
-    page = request.args.get("page", default=1, type=int)
-    per_page = request.args.get("per_page", default=10, type=int)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=10, type=int), 1), 100)
     search = request.args.get("search", default="", type=str)
     show_inactive = request.args.get(
         "show_inactive", default=StringBool("false"), type=StringBool

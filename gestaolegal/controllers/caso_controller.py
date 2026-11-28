@@ -51,8 +51,8 @@ def _resolve_user_param(valor: str | None, current_user: UserInfo) -> int | None
 @authenticated
 def get():
     current_user: UserInfo = RequestContext.get_current_user()
-    page = request.args.get("page", default=1, type=int)
-    per_page = request.args.get("per_page", default=10, type=int)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=10, type=int), 1), 100)
     search = request.args.get("search", default="", type=str)
     numero = request.args.get("numero_caso", "").strip()
     numero_caso = None
@@ -174,8 +174,8 @@ def indeferir(id: int):
 def get_processos_by_caso(caso_id: int):
     processo_service = ProcessoService()
 
-    page = request.args.get("page", default=1, type=int)
-    per_page = request.args.get("per_page", default=10, type=int)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=10, type=int), 1), 100)
     search = request.args.get("search", default="", type=str)
     show_inactive = request.args.get(
         "show_inactive", default=StringBool("false"), type=StringBool
@@ -301,8 +301,8 @@ def create_evento(caso_id: int):
 def get_eventos_by_caso(caso_id: int):
     evento_service = EventoService()
 
-    page = request.args.get("page", default=1, type=int)
-    per_page = request.args.get("per_page", default=10, type=int)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=10, type=int), 1), 100)
     tipo = request.args.get("tipo", default=None, type=str)
     if tipo == "todos":
         tipo = None
@@ -569,8 +569,8 @@ def delete_lembrete(caso_id: int, lembrete_id: int):
 def get_historico_by_caso(caso_id: int):
     historico_service = HistoricoService()
 
-    page = request.args.get("page", default=1, type=int)
-    per_page = request.args.get("per_page", default=20, type=int)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=20, type=int), 1), 100)
 
     result = historico_service.get_by_caso(
         caso_id, page_params=PageParams(page=page, per_page=per_page)

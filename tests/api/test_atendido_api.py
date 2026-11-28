@@ -827,3 +827,18 @@ def test_reativar_atendido_exige_admin_e_unidade_correta(
     assert client.post(url + '/reativar', headers=auth_headers_nl).status_code == 404
     assert client.post('/api/atendido/9999999/reativar', headers=auth_headers).status_code == 404
     assert get_success_data(client.get(url, headers=auth_headers))['status'] == 0
+
+
+def test_tornar_assistido_duas_vezes_da_400(
+    client: FlaskClient,
+    auth_headers: dict[str, str],
+    sample_atendido_data: dict[str, Any],
+    sample_assistido_data: dict[str, Any],
+) -> None:
+    atendido_id = get_success_data(
+        client.post("/api/atendido/", json=sample_atendido_data, headers=auth_headers)
+    )["id"]
+    url = f"/api/atendido/{atendido_id}/tornar-assistido"
+    assert client.post(url, json=sample_assistido_data, headers=auth_headers).status_code == 200
+    assert client.post(url, json=sample_assistido_data, headers=auth_headers).status_code == 400
+    assert client.get(f"/api/atendido/{atendido_id}", headers=auth_headers).status_code == 200

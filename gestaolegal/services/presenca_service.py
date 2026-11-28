@@ -2,7 +2,7 @@ import logging
 from datetime import date, datetime, time
 from typing import Any
 
-from gestaolegal.exceptions import NotFoundException
+from gestaolegal.exceptions import NotFoundException, ValidationException
 from gestaolegal.models.plantao import Confirmacao
 from gestaolegal.models.presenca import StatusPresenca
 from gestaolegal.models.presenca_input import (
@@ -90,6 +90,8 @@ class PresencaService:
         aberto = self.repository.find_aberto_do_usuario(
             user.id, unidade_id=self._unidade()
         )
+        if aberto and momento < aberto.data_entrada:
+            raise ValidationException("A saída não pode ser antes da entrada", field="hora")
         if aberto:
             self.repository.update(
                 aberto.id, {"data_saida": momento, "status": False}
