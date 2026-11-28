@@ -80,7 +80,11 @@ class JWTAuth:
         # usuário é lido já dentro dele: conta de outro NPJ não é encontrada.
         if not user_service.entrar_no_tenant(tenant_id):
             return None
-        return user_service.find_by_id(user_id)
+        user = user_service.find_by_id(user_id)
+        # Desativar a conta corta o acesso já, não só no próximo login.
+        if not user or not user.status:
+            return None
+        return user
 
     @staticmethod
     def generate_plataforma_token(admin_id: int) -> str:
