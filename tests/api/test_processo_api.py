@@ -473,3 +473,22 @@ def test_processo_nao_muda_para_caso_de_outra_unidade(
     atual = get_success_data(client.get(f"/api/caso/{bh}/processos/{p['id']}", headers=auth_headers))
     assert atual["id_caso"] == bh
     assert atual["unidade_id"] == 1
+
+
+def test_esvaziar_link_apaga_o_link(client, auth_headers, sample_caso_data):
+    from tests.api.conftest import get_success_data
+
+    caso = get_success_data(client.post("/api/caso/", json=sample_caso_data, headers=auth_headers))["id"]
+    p = get_success_data(
+        client.post(
+            f"/api/caso/{caso}/processos",
+            json={"especie": "Ação", "link": "https://a.br/x"},
+            headers=auth_headers,
+        )
+    )
+    url = f"/api/caso/{caso}/processos/{p['id']}"
+    # Editar outro campo, sem mandar o link, não o apaga.
+    assert client.put(url, json={"vara": "1ª"}, headers=auth_headers).status_code == 200
+    assert get_success_data(client.get(url, headers=auth_headers))["link"] == "https://a.br/x"
+    assert client.put(url, json={"link": ""}, headers=auth_headers).status_code == 200
+    assert not get_success_data(client.get(url, headers=auth_headers))["link"]

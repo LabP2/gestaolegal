@@ -42,8 +42,8 @@ def opcoes():
 @user_controller.route("/", methods=["GET"])
 @authorized("admin")
 def get():
-    page = request.args.get("page", default=1, type=int)
-    per_page = request.args.get("per_page", default=10, type=int)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=10, type=int), 1), 100)
     search = request.args.get("search", default="", type=str)
     funcao = request.args.get("funcao", default="all", type=str)
     show_inactive = request.args.get(
@@ -170,7 +170,9 @@ def change_password(id: int):
 
         raise ForbiddenException("Sem permissão para alterar esta senha")
 
-    if not (is_admin and from_admin) and not current_password:
+    # Nem o admin troca a própria senha sem a atual.
+    is_admin_change = bool(is_admin and from_admin and not is_own_profile)
+    if not is_admin_change and not current_password:
         raise ValidationException("Senha atual é obrigatória", field="currentPassword")
 
     user_service = UsuarioService()
@@ -178,7 +180,7 @@ def change_password(id: int):
         user_id=id,
         current_password=current_password,
         new_password=new_password,
-        is_admin_change=from_admin and is_admin,
+        is_admin_change=is_admin_change,
     )
 
     return success_response(message="Senha alterada com sucesso")

@@ -206,7 +206,7 @@ class ProcessoService:
             if novo_caso is None:
                 raise NotFoundException(resource="Caso", resource_id=processo_input.id_caso)
             processo_data["unidade_id"] = novo_caso.unidade_id
-        for field in ("numero", "valor_causa_inicial", "valor_causa_atual"):
+        for field in ("numero", "link", "valor_causa_inicial", "valor_causa_atual"):
             if field in processo_input.model_fields_set:
                 processo_data[field] = getattr(processo_input, field)
         if "numero" in processo_input.model_fields_set:

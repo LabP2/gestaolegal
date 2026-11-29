@@ -803,3 +803,16 @@ def test_admin_troca_senha_de_outro_sem_senha_atual(client, app, auth_headers):
     )
     assert r.status_code == 200
     headers_para(client, "pw_alvo@gl.com", "nova123456")
+
+
+def test_admin_nao_troca_a_propria_senha_sem_a_atual(client, app):
+    with app.app_context():
+        uid = criar_usuario("pw_admin@gl.com", "senha12345", "admin", "Pw Admin")
+    h = headers_para(client, "pw_admin@gl.com", "senha12345")
+    r = client.put(
+        f"/api/user/{uid}/password",
+        json={"newPassword": "trocada12345", "fromAdmin": True},
+        headers=h,
+    )
+    assert r.status_code == 400
+    headers_para(client, "pw_admin@gl.com", "senha12345")
