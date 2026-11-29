@@ -6,7 +6,7 @@ from flask import current_app
 from werkzeug.datastructures import FileStorage
 
 from gestaolegal.common import PageParams, PaginatedResult
-from gestaolegal.database.session import transaction
+from gestaolegal.database.session import get_session, transaction
 from gestaolegal.exceptions import NotFoundException, ValidationException
 from gestaolegal.models.arquivo import Arquivo
 from gestaolegal.repositories.arquivo_repository import ArquivoRepository
@@ -100,6 +100,8 @@ class ArquivoService:
         try:
             with transaction():
                 self.repository.update(id, data)
+            # Em requisição transaction() não confirma; o volume só muda depois.
+            get_session().commit()
         except Exception:
             if nova_ref:
                 private_file_storage.remove(ARQUIVOS_CATEGORIA, nova_ref)
@@ -114,6 +116,7 @@ class ArquivoService:
         arquivo = self.find_by_id(id)
         with transaction():
             self.repository.delete(id)
+        get_session().commit()
         self._remover_do_volume(arquivo.caminho, contexto=f"arquivo {id} excluído")
         logger.info(f"Arquivo {id} excluído")
 
