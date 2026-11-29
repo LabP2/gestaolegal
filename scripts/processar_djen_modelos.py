@@ -9,7 +9,7 @@ import logging
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +29,7 @@ def ciclo(app, executar=subprocess.run):
     from gestaolegal.repositories.tenant_repository import TenantRepository
     from gestaolegal.services.djen_contexto_service import DjenContextoService
     from gestaolegal.utils.request_context import contexto_tenant, sem_tenant
+    from gestaolegal.utils.tempo import agora_utc
 
     with app.test_request_context(), sem_tenant("worker de modelos: NPJs habilitados"):
         tenants = TenantRepository().listar_para_djen()
@@ -40,7 +41,7 @@ def ciclo(app, executar=subprocess.run):
         for ctx in contextos:
             cid, unidade, token = ctx["id"], ctx["unidade_id"], ctx["treino_token"]
             if ctx["treino_status"] == "executando":
-                if ctx["treino_iniciado_em"] < datetime.now() - timedelta(minutes=15):
+                if ctx["treino_iniciado_em"] < agora_utc() - timedelta(minutes=15):
                     with app.test_request_context(), contexto_tenant(tenant.id):
                         DjenContextoService().falhar_treino(
                             cid,

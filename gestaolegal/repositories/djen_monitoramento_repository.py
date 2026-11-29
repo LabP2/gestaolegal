@@ -1,7 +1,7 @@
 """Persistência tenant-scoped do monitoramento e dos logs DJEN."""
 
 from datetime import datetime, timedelta
-from sqlalchemy import select, update, delete, func
+from sqlalchemy import and_, or_, select, update, delete, func
 from gestaolegal.config import Config
 from gestaolegal.database.tables import (
     djen_monitoramentos as m,
@@ -259,7 +259,14 @@ class DjenMonitoramentoRepository(BaseRepository):
         self.session.execute(
             self.escopo(
                 update(q).where(
-                    q.c.modo == "automatico",
+                    # Manual morta pelo timeout do gunicorn não tem quem a encerre.
+                    or_(
+                        q.c.modo == "automatico",
+                        and_(
+                            q.c.modo == "manual",
+                            q.c.inicio < agora_utc() - timedelta(minutes=15),
+                        ),
+                    ),
                     q.c.status.in_(["executando", "aguardando"]),
                 ),
                 q,
