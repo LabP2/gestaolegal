@@ -42,8 +42,8 @@ def opcoes():
 @user_controller.route("/", methods=["GET"])
 @authorized("admin")
 def get():
-    page = request.args.get("page", default=1, type=int)
-    per_page = request.args.get("per_page", default=10, type=int)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=10, type=int), 1), 100)
     search = request.args.get("search", default="", type=str)
     funcao = request.args.get("funcao", default="all", type=str)
     show_inactive = request.args.get(
@@ -103,14 +103,30 @@ def update(id: int):
     return success_response(data=asdict(user), message="Usuário atualizado com sucesso")
 
 
+_CAMPOS_SO_ADMIN = (
+    "urole",
+    "status",
+    "email",
+    "unidade_ids",
+    "data_saida",
+    "bolsista",
+    "tipo_bolsa",
+    "inicio_bolsa",
+    "fim_bolsa",
+    "matricula",
+    "cert_atuacao_DAJ",
+)
+
+
 @user_controller.route("/me", methods=["PUT"])
 @authenticated
 def update_me():
     current_user = RequestContext.get_current_user()
     user_service = UsuarioService()
     json_data = cast(dict[str, Any], request.get_json(force=True))
-    # O próprio usuário não escolhe suas unidades: o vínculo é do admin.
-    json_data.pop("unidade_ids", None)
+    # Papel, unidades, e-mail de login e dados do vínculo são decisão do admin.
+    for campo in _CAMPOS_SO_ADMIN:
+        json_data.pop(campo, None)
     user_input = UserUpdateInput.model_validate(json_data)
 
     user = user_service.update(
@@ -154,7 +170,9 @@ def change_password(id: int):
 
         raise ForbiddenException("Sem permissão para alterar esta senha")
 
-    if not from_admin and not current_password:
+    # Nem o admin troca a própria senha sem a atual.
+    is_admin_change = bool(is_admin and from_admin and not is_own_profile)
+    if not is_admin_change and not current_password:
         raise ValidationException("Senha atual é obrigatória", field="currentPassword")
 
     user_service = UsuarioService()
@@ -162,7 +180,7 @@ def change_password(id: int):
         user_id=id,
         current_password=current_password,
         new_password=new_password,
-        is_admin_change=from_admin and is_admin,
+        is_admin_change=is_admin_change,
     )
 
     return success_response(message="Senha alterada com sucesso")

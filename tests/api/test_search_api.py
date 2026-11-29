@@ -119,3 +119,19 @@ def test_busca_curta_devolve_estrutura_vazia(
         "orientacoes_juridicas": [],
         "usuarios": [],
     }
+
+
+def test_busca_devolve_so_campos_publicos_de_usuario(
+    client: FlaskClient, estagiario_auth_headers: dict[str, str], create_admin_user: None
+) -> None:
+    r = client.get("/api/search/?q=gl.com", headers=estagiario_auth_headers)
+    itens = get_success_data(r)["results"]["usuarios"]["items"]
+    assert itens
+    assert all(set(i) == {"id", "nome", "email", "urole"} for i in itens)
+
+
+def test_busca_limita_quantidade(client: FlaskClient, auth_headers: dict[str, str]) -> None:
+    r = client.get("/api/search/?q=gl.com&limit=500", headers=auth_headers)
+    resultados = get_success_data(r)["results"]
+    for chave in ("atendidos", "casos", "orientacoes_juridicas", "usuarios"):
+        assert len(resultados[chave]["items"]) <= 20

@@ -418,3 +418,77 @@ def test_valores_monetarios_preservam_centavos_e_limpeza(client, auth_headers, s
     assert data['valor_causa_inicial'] is None
     assert data['valor_causa_atual'] == 0
     assert client.put(detail, json={'valor_causa_atual': 1.234}, headers=auth_headers).status_code == 400
+
+
+# Auditoria 28/11/2026: o link vira href; só http(s) é aceito.
+import pytest as _pytest  # noqa: E402
+from pydantic import ValidationError as _ValidationError  # noqa: E402
+
+from gestaolegal.models.processo_input import (  # noqa: E402
+    ProcessoCreateInput,
+    ProcessoUpdateInput,
+)
+
+
+@_pytest.mark.parametrize(
+    "link", ["javascript:alert(1)", "data:text/html,x", "ftp://x", "www.tjmg.jus.br"]
+)
+def test_link_recusa_esquema_inseguro(link):
+    with _pytest.raises(_ValidationError):
+        ProcessoUpdateInput(link=link)
+
+
+@_pytest.mark.parametrize(
+    "link,esperado",
+    [
+        ("https://pje.tjmg.jus.br/x", "https://pje.tjmg.jus.br/x"),
+        ("  HTTPS://PJE.TJMG.JUS.BR  ", "HTTPS://PJE.TJMG.JUS.BR"),
+        ("", None),
+        ("   ", None),
+        (None, None),
+    ],
+)
+def test_link_aceita_http_e_vazio(link, esperado):
+    assert ProcessoUpdateInput(link=link).link == esperado
+
+
+def test_link_validado_tambem_no_cadastro():
+    with _pytest.raises(_ValidationError):
+        ProcessoCreateInput(especie="judicial", link="javascript:alert(1)")
+    assert ProcessoCreateInput(especie="judicial", link="http://x.br").link == "http://x.br"
+
+
+def test_processo_nao_muda_para_caso_de_outra_unidade(
+    client, auth_headers, auth_headers_nl, sample_caso_data
+):
+    from tests.api.conftest import get_success_data
+
+    bh = get_success_data(client.post("/api/caso/", json=sample_caso_data, headers=auth_headers))["id"]
+    nl = get_success_data(client.post("/api/caso/", json=sample_caso_data, headers=auth_headers_nl))["id"]
+    p = get_success_data(
+        client.post(f"/api/caso/{bh}/processos", json={"especie": "Ação", "status": True}, headers=auth_headers)
+    )
+    r = client.put(f"/api/caso/{bh}/processos/{p['id']}", json={"id_caso": nl}, headers=auth_headers)
+    assert r.status_code in (400, 404)
+    atual = get_success_data(client.get(f"/api/caso/{bh}/processos/{p['id']}", headers=auth_headers))
+    assert atual["id_caso"] == bh
+    assert atual["unidade_id"] == 1
+
+
+def test_esvaziar_link_apaga_o_link(client, auth_headers, sample_caso_data):
+    from tests.api.conftest import get_success_data
+
+    caso = get_success_data(client.post("/api/caso/", json=sample_caso_data, headers=auth_headers))["id"]
+    p = get_success_data(
+        client.post(
+            f"/api/caso/{caso}/processos",
+            json={"especie": "Ação", "link": "https://a.br/x"},
+            headers=auth_headers,
+        )
+    )
+    url = f"/api/caso/{caso}/processos/{p['id']}"
+    # Editar outro campo, sem mandar o link, não o apaga.
+    assert client.put(url, json={"vara": "1ª"}, headers=auth_headers).status_code == 200
+    assert get_success_data(client.get(url, headers=auth_headers))["link"] == "https://a.br/x"
+    assert client.put(url, json={"link": ""}, headers=auth_headers).status_code == 200
+    assert not get_success_data(client.get(url, headers=auth_headers))["link"]

@@ -113,3 +113,14 @@ def test_me_devolve_o_npj_da_conta(client: FlaskClient, auth_headers: dict) -> N
         # Chave do DJEN (docs/plano-djen.md, §3.2): desligada por padrão.
         "djen_ativo": False,
     }
+
+
+def test_token_de_conta_desativada_e_recusado(client, app, auth_headers):
+    from .conftest import criar_usuario, headers_para
+
+    with app.app_context():
+        uid = criar_usuario("desativ@gl.com", "senha12345", "estag_direito", "Desativado")
+    h = headers_para(client, "desativ@gl.com", "senha12345")
+    assert client.get("/api/caso/", headers=h).status_code == 200
+    assert client.delete(f"/api/user/{uid}", headers=auth_headers).status_code == 200
+    assert client.get("/api/caso/", headers=h).status_code == 401

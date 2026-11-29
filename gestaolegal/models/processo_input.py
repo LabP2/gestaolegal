@@ -20,6 +20,19 @@ class ProcessoNumeroInput(BaseModel):
             return value.strip() or None
         return value
 
+    # O link vira href na tela: outro esquema (javascript:, data:) roda no site.
+    @field_validator("link", mode="before", check_fields=False)
+    @classmethod
+    def exigir_link_http(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        value = value.strip()
+        if not value:
+            return None
+        if not value.lower().startswith(("http://", "https://")):
+            raise ValueError("Link deve começar com http:// ou https://")
+        return value
+
 
 class ProcessoCreateInput(ProcessoNumeroInput):
     especie: str
