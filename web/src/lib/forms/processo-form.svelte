@@ -69,7 +69,7 @@
 				if (onUpdate) {
 					onUpdate(response);
 				} else {
-					await goto(`/casos/${casoId}/processos/${response.id}`);
+					await goto(`/casos/${casoId}/processos/${response.id}`, { refreshAll: true });
 				}
 			} catch (error) {
 				console.error('Processo form error:', error);
