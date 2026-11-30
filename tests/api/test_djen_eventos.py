@@ -117,11 +117,10 @@ class TestVinculoAutomatico:
         assert all(a["id_executor_acao"] is None for a in avisos)
         assert avisos[0]["acao"] == f"Nova publicação no DJEN no caso {caso_com_equipe}"
 
-    def test_descricao_cabe_na_coluna_latin1_e_classe_em_maiusculas(
+    def test_descricao_preserva_simbolos_e_classe_em_maiusculas(
         self, client, auth_headers, djen, transporte, caso_com_equipe
     ):
-        # `eventos.descricao` é latin1 no MySQL: U+0096 e símbolos fora do
-        # cp1252 derrubavam o INSERT (erro 1366) e a busca dava 500.
+        # U+0096 vira travessão; símbolos fora do latin1 são gravados como vieram.
         p = criar_processo(client, auth_headers, caso_com_equipe)
         item = item_djen(11050, p["numero_cnj"], texto="Juiz da Vara \x96 Orcri \x96 prazo ≥ 5 dias")
         item["nomeClasse"] = "AçãO TRABALHISTA - RITO SUMARíSSIMO"
@@ -133,8 +132,7 @@ class TestVinculoAutomatico:
         assert evento["descricao"].startswith(
             "1ª Vara Cível da Comarca Fictícia — AÇÃO TRABALHISTA - RITO SUMARÍSSIMO"
         )
-        assert "Vara – Orcri – prazo ? 5 dias" in evento["descricao"]
-        evento["descricao"].encode("cp1252")
+        assert "Vara – Orcri – prazo ≥ 5 dias" in evento["descricao"]
         (com,) = _linhas(djen_comunicacoes, id_djen=11050)
         assert com["nome_classe"] == "AÇÃO TRABALHISTA - RITO SUMARÍSSIMO"
 

@@ -9,7 +9,6 @@ from gestaolegal.models.assistido_input import (
     AssistidoUpdateInput,
 )
 from gestaolegal.models.atendido import Atendido
-from gestaolegal.integrations.djen_html import para_latin1
 from gestaolegal.models.atendido_input import (
     AtendidoCreateInput,
     AtendidoSimplificadoInput,
@@ -307,11 +306,10 @@ class AtendidoService:
     def criar_simplificado(self, dados: AtendidoSimplificadoInput) -> Atendido:
         """Só nome, documento e observação; o resto fica nulo até a triagem."""
         registro = {
-            # `atendidos` tem colunas legadas em latin1 no MySQL.
-            "nome": para_latin1(dados.nome),
+            "nome": dados.nome,
             "cpf": self._documento(dados.cpf, 11, "cpf", "CPF"),
             "cnpj": self._documento(dados.cnpj, 14, "cnpj", "CNPJ"),
-            "obs": para_latin1(dados.obs),
+            "obs": dados.obs,
             "status": 1,
             "sem_triagem": True,
             "unidade_id": RequestContext.get_unidade_ativa(),

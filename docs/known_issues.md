@@ -86,16 +86,6 @@ O filtro por unidade e o armazenamento privado não substituem essas regras.
 A wiki descreve o comportamento implementado; isso não encerra os pedidos
 de alteração das permissões.
 
-## Banco: caracteres fora de latin-1 em instalações legadas
-
-A migration inicial `ed1b0a0a61a6` cria colunas com `latin1_general_ci`.
-As conversões pontuais posteriores não convertem todo o esquema para
-`utf8mb4`. Instalações que ainda tenham essas colunas podem recusar caracteres
-como cirílico e emoji. O
-[#191](https://github.com/gestaolegalufmg/gestaolegal/issues/191) permanece
-pendente: conferir o esquema real e preparar a conversão das colunas e dos
-dados. Os testes com SQLite não validam o charset do MySQL.
-
 ## Formulários: especificação e preservação de dados
 
 - [#364](https://github.com/gestaolegalufmg/gestaolegal/issues/364): o questionário

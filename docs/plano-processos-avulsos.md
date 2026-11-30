@@ -149,7 +149,7 @@ sistema.
   publicações nunca vem do corpo da requisição. Para cada número sem processo
   na unidade:
   - cria um processo sem caso, com espécie "Outros", vara e identificação
-    tiradas do DJEN (passadas por `para_latin1`) e `djen_pendente`;
+    tiradas do DJEN (passadas por `corrigir_c1`) e `djen_pendente`;
   - usa uma única parte (`id_atendido`) para todos os processos criados;
   - sem essa parte, a importação falha com 400;
   - tudo numa só transação.

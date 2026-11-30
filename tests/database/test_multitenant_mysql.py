@@ -626,3 +626,65 @@ def test_filtro_polo_mysql_mesmo_destinatario(mysql_descartavel):
                                 (None, 'P', {1, 2})]:
             stmt = filtrar_identificacao(select(tabela.c.id), tabela, 'mysql', nome_parte=nome, polo=polo)
             assert set(conn.execute(stmt).scalars()) == ids
+
+
+def _colunas_de_texto(engine) -> dict[tuple, tuple]:
+    with engine.connect() as conn:
+        return {
+            (r[0], r[1]): tuple(r[2:])
+            for r in conn.execute(text(
+                "SELECT TABLE_NAME, COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_TYPE, "
+                "IS_NULLABLE, COLUMN_DEFAULT, COLUMN_COMMENT FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA = DATABASE() AND CHARACTER_SET_NAME IS NOT NULL"))
+        }
+
+
+def test_migration_utf8mb4(mysql_descartavel):
+    """#191: gravar ou comparar texto fora do latin1 dava erro 1366 ou 1267."""
+    from scripts.seed_database import seed_database
+
+    engine, cfg = mysql_descartavel
+    command.upgrade(cfg, "7c3e9a1f5b24")
+    with engine.begin() as conn:
+        # DEFAULT e COMMENT também precisam sobreviver ao MODIFY.
+        conn.execute(text(
+            "ALTER TABLE lembretes ADD COLUMN teste VARCHAR(20) CHARACTER SET latin1 "
+            "COLLATE latin1_general_ci NOT NULL DEFAULT 'it''s 5% ção' COMMENT 'anotação'"))
+    seed_database(engine, senha="123456", tenants=("daj-ufmg",))
+    metadata = MetaData()
+    metadata.reflect(engine)
+
+    def dados():
+        with engine.connect() as conn:
+            return {
+                t.name: sorted(map(repr, conn.execute(select(t))))
+                for t in metadata.sorted_tables if t.name != "alembic_version"
+            }
+
+    antes, esquema_antes, dados_antes = _colunas_de_texto(engine), _indices(engine), dados()
+    assert any(c[0] == "latin1" for c in antes.values())
+
+    command.upgrade(cfg, "head")
+    depois = _colunas_de_texto(engine)
+    assert {c[0] for c in depois.values()} == {"utf8mb4"}
+    # Charset e collation mudam; tipo, nulidade, DEFAULT e COMMENT ficam.
+    assert {k: c[2:] for k, c in depois.items()} == {k: c[2:] for k, c in antes.items()}
+    assert {depois[k][1] for k, c in antes.items() if c[0] == "latin1"} == {"utf8mb4_0900_ai_ci"}
+    assert _indices(engine) == esquema_antes
+    assert dados() == dados_antes
+
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE atendidos SET obs = 'ж 😀' ORDER BY id LIMIT 1"))
+        assert conn.execute(text("SELECT COUNT(*) FROM atendidos WHERE obs LIKE '%ж%'")).scalar() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM usuarios WHERE email = 'ж@x.br'")).scalar() == 0
+
+    # O downgrade não volta a latin1: perderia o que foi gravado depois.
+    command.downgrade(cfg, "7c3e9a1f5b24")
+    assert _colunas_de_texto(engine) == depois
+    # Reexecutar é seguro, como depois de uma interrupção no meio.
+    command.upgrade(cfg, "head")
+    assert _colunas_de_texto(engine) == depois
+
+
+def _indices(engine):
+    return {t: (s["indices"], s["fks"], s["pk"]) for t, s in _schema(engine).items()}

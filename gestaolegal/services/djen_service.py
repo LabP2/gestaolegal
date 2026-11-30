@@ -496,16 +496,15 @@ class DJENService:
             if p
         )
         corpo = djen_html.resumo(comunicacao.texto_plano or "", 500)
-        # `descricao` e `tipo` de `eventos` são colunas legadas em latin1.
         descricao = (
-            djen_html.para_latin1("\n\n".join(p for p in (cabecalho, corpo) if p))
+            djen_html.corrigir_c1("\n\n".join(p for p in (cabecalho, corpo) if p))
             or None
         )
         evento_id = self.eventos.create(
             {
                 "id_caso": caso.id,
                 "num_evento": self.eventos.count_by_caso_id(caso.id) + 1,
-                "tipo": djen_html.para_latin1(
+                "tipo": djen_html.corrigir_c1(
                     (comunicacao.tipo_comunicacao or "Publicação no DJEN")[:50]
                 ),
                 "descricao": descricao,
@@ -1137,13 +1136,12 @@ class DJENService:
                     numero=exemplo.numero_processo_mascara
                     or mascarar_cnj(numero)
                     or numero,
-                    # `processos` tem colunas legadas em latin1 no MySQL.
-                    vara=djen_html.para_latin1(
+                    vara=djen_html.corrigir_c1(
                         djen_html.corrigir_caixa(exemplo.nome_orgao)
                     )[:200]
                     if exemplo.nome_orgao
                     else None,
-                    identificacao=djen_html.para_latin1(
+                    identificacao=djen_html.corrigir_c1(
                         djen_html.corrigir_caixa(exemplo.nome_classe)
                     ),
                     partes=[ParteInput(id_atendido=id_atendido)] if id_atendido is not None else [],

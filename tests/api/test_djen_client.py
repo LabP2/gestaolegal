@@ -10,9 +10,9 @@ import pytest
 from gestaolegal.integrations import djen_client
 from gestaolegal.integrations.djen_client import DJENClient, DJENError, RespostaHTTP
 from gestaolegal.integrations.djen_html import (
+    corrigir_c1,
     corrigir_caixa,
     html_seguro,
-    para_latin1,
     resumo,
     texto_plano,
 )
@@ -255,14 +255,13 @@ class TestHTML:
         assert corrigir_caixa("Procedimento Comum Cível") == "Procedimento Comum Cível"
         assert corrigir_caixa(None) is None
 
-    def test_para_latin1_cabe_no_cp1252(self):
+    def test_corrigir_c1_preserva_o_resto(self):
         # U+0096 é o travessão do cp1252 lido como latin1 na origem.
-        assert para_latin1("Orcri \x96 Lav.") == "Orcri – Lav."
-        assert para_latin1("5ª Vara, São Paulo, “aspas” — ok") == "5ª Vara, São Paulo, “aspas” — ok"
-        saida = para_latin1("≥ ő 😀 \x81")
-        assert saida == "? o ? "
-        saida.encode("cp1252")
-        assert para_latin1(None) is None
+        assert corrigir_c1("Orcri \x96 Lav.") == "Orcri – Lav."
+        assert corrigir_c1("5ª Vara, São Paulo, “aspas” — ok") == "5ª Vara, São Paulo, “aspas” — ok"
+        # U+0081 não existe no cp1252: sai.
+        assert corrigir_c1("≥ ő 😀 ж \x81") == "≥ ő 😀 ж "
+        assert corrigir_c1(None) is None
 
 
 def test_paginacao_completa_nao_entra_em_loop_se_api_repetir_pagina():
