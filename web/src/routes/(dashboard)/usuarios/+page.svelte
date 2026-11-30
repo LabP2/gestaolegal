@@ -4,9 +4,9 @@
 	import type { PageProps } from './$types';
 	import Eye from '@lucide/svelte/icons/eye';
 	import Edit from '@lucide/svelte/icons/edit';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { USER_ROLE_OPTIONS, USER_ROLE_BADGE_MAP } from '#lib/constants/index.ts';
-	import { api } from '#lib/api-client.ts';
+	import UsuarioStatus from '#lib/components/usuario-status.svelte';
+	import type { User } from '#lib/types/index.ts';
 	import Input from '#lib/components/ui/input/input.svelte';
 	import { page } from '$app/state';
 	import * as Select from '#lib/components/ui/select/index.ts';
@@ -38,6 +38,10 @@
 
 	const canManageUsers = $derived(data.canManageUsers ?? me.urole === 'admin');
 </script>
+
+{#snippet statusCell(user: User)}
+	<UsuarioStatus {user} proprio={user.id === me.id} />
+{/snippet}
 
 <div class="space-y-6">
 	<div class="flex items-center justify-between">
@@ -110,7 +114,7 @@
 							class: 'w-[120px]',
 							badgeMap: USER_ROLE_BADGE_MAP
 						},
-						{ header: 'Status', key: 'status', type: 'status', class: 'w-[100px]' },
+						{ header: 'Status', key: 'status', cell: statusCell, class: 'w-[120px]' },
 						{ header: 'Data de Entrada', key: 'data_entrada', type: 'date', class: 'w-[150px]' }
 					]}
 					actions={{
@@ -126,16 +130,6 @@
 								href: (u) => `/usuarios/${u.id}/editar`,
 								icon: Edit,
 								show: () => canManageUsers
-							},
-							{
-								title: 'Desativar',
-								icon: Trash2,
-								show: (u) => u.status && canManageUsers,
-								onClick: async (u) => {
-									await api.delete(`user/${u.id}`);
-									applyFilters();
-								},
-								class: 'h-8 w-8 p-0 text-destructive hover:text-destructive'
 							}
 						]
 					}}

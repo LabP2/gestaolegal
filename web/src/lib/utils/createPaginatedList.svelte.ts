@@ -14,7 +14,9 @@ export function usePaginatedFilters<TFilters extends Record<string, any>>(
 	function updateBrowserUrl(params: URLSearchParams) {
 		goto(`${page.url.pathname}?${params.toString()}`, {
 			replace: true,
-			reset: false
+			reset: false,
+			// Mesma URL não recarrega sozinha; sem isto a lista fica antiga após desativar.
+			refreshAll: page.url.searchParams.toString() === params.toString()
 		});
 	}
 

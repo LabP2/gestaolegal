@@ -119,6 +119,43 @@ def test_delete_user(
     assert data["status"] is False
 
 
+def test_reativar_usuario_desativado_volta_a_entrar(
+    client: FlaskClient, auth_headers: dict[str, str], sample_user_data: dict[str, Any]
+) -> None:
+    sample_user_data["email"] = "reativar@gl.com"
+    uid = _create_user(client, auth_headers, sample_user_data)["id"]
+    client.put(
+        f"/api/user/{uid}/password",
+        json={"newPassword": "senha-nova-1", "fromAdmin": True},
+        headers=auth_headers,
+    )
+    login = {"email": "reativar@gl.com", "password": "senha-nova-1"}
+
+    client.delete(f"/api/user/{uid}", headers=auth_headers)
+    assert client.post("/api/auth/login", json=login).status_code == 401
+
+    response = client.post(f"/api/user/{uid}/reativar", headers=auth_headers)
+    assert response.status_code == 200
+    assert client.post("/api/auth/login", json=login).status_code == 200
+
+
+def test_reativar_usuario_exige_admin(
+    client: FlaskClient, non_admin_auth_headers: dict[str, str]
+) -> None:
+    assert client.post("/api/user/1/reativar").status_code == 401
+    assert (
+        client.post("/api/user/1/reativar", headers=non_admin_auth_headers).status_code
+        == 403
+    )
+
+
+def test_reativar_usuario_inexistente_responde_404(
+    client: FlaskClient, auth_headers: dict[str, str]
+) -> None:
+    response = client.post("/api/user/987654/reativar", headers=auth_headers)
+    assert response.status_code == 404
+
+
 def test_delete_user_inexistente_responde_404(
     client: FlaskClient, auth_headers: dict[str, str]
 ) -> None:

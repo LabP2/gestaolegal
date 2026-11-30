@@ -295,6 +295,11 @@ class UsuarioService:
             logger.warning(f"Soft delete failed for user with id: {user_id}")
         return result
 
+    def reactivate(self, user_id: int) -> None:
+        logger.info(f"Reactivating user with id: {user_id}")
+        if not self.repository.reactivate(user_id):
+            raise NotFoundException(resource="User", resource_id=user_id)
+
     def change_password(
         self,
         user_id: int,

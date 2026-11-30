@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import type { Snippet } from 'svelte';
 	import type { BadgeVariant } from '#lib/components/ui/badge/index.ts';
 
 	export type Column = {
@@ -9,6 +10,8 @@
 		badgeMap?: Record<string | number, { text: string; variant: BadgeVariant; class?: string }>;
 		// Largura máxima do texto truncado nas colunas do tipo 'preview' (padrão 280px).
 		previewClass?: string;
+		// Conteúdo próprio da célula; substitui a formatação por tipo.
+		cell?: Snippet<[any]>;
 	};
 </script>
 
@@ -197,7 +200,9 @@
 			{#each data.items as item (item.id)}
 				<Table.Row>
 					{#each columns as column}
-						{#if column.type === 'mono'}
+						{#if column.cell}
+							<Table.Cell class={column.class}>{@render column.cell(item)}</Table.Cell>
+						{:else if column.type === 'mono'}
 							<Table.Cell class={column.class}>
 								<span class="font-mono text-sm">
 									{String(getNestedValue(item, column.key) ?? '')}

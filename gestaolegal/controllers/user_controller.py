@@ -150,6 +150,13 @@ def delete(id: int):
     return success_response(message="Usuário desativado com sucesso")
 
 
+@user_controller.route("/<int:id>/reativar", methods=["POST"])
+@authorized("admin")
+def reactivate(id: int):
+    UsuarioService().reactivate(id)
+    return success_response(message="Usuário reativado com sucesso")
+
+
 @user_controller.route("/<int:id>/password", methods=["PUT"])
 @authenticated
 def change_password(id: int):
