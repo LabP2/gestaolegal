@@ -99,7 +99,11 @@
 			);
 			const n = resultado.reduce((total, r) => total + r.encontradas, 0);
 			const vinculadas = resultado.reduce((total, r) => total + (r.vinculadas ?? 0), 0);
-			if (resultado.some((r) => r.status !== 'ok'))
+			if (n === 0 && resultado.some((r) => r.status === 'erro'))
+				toast.error(
+					'Não foi possível consultar o DJEN. Tente novamente; o motivo está em Logs de varredura.'
+				);
+			else if (resultado.some((r) => r.status !== 'ok'))
 				toast.warning(`Busca incompleta. ${n} resultados recebidos. Consulte os logs.`);
 			else
 				toast.success(

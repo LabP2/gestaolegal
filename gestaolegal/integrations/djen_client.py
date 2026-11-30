@@ -36,10 +36,15 @@ MAX_TENTATIVAS = 4
 # O contador do limite voltou ao máximo em menos de um minuto (plano, §1).
 ESPERA_LIMITE_S = 60.0
 BACKOFF_429_S = 15.0
+ESPERA_REDE_S = 2.0
 
 
 class DJENError(RuntimeError):
     """Falha de rede, resposta inesperada ou limite de taxa esgotado."""
+
+
+class DJENRedeError(DJENError):
+    """Falha de rede rápida (DNS, conexão recusada): vale tentar de novo."""
 
 
 @dataclass
@@ -69,7 +74,10 @@ def transporte_urllib(url: str, timeout: float) -> RespostaHTTP:
             erro.read() or b"",
         )
     except (urllib.error.URLError, TimeoutError, OSError) as erro:
-        raise DJENError(f"Falha de rede ao consultar o DJEN: {erro}") from erro
+        # Repetir um timeout de 30 s estouraria o limite do gunicorn.
+        lenta = isinstance(getattr(erro, "reason", erro), TimeoutError)
+        tipo = DJENError if lenta else DJENRedeError
+        raise tipo(f"Falha de rede ao consultar o DJEN: {erro}") from erro
 
 
 # Pontos de substituição para os testes (conftest troca por um transporte que
@@ -262,9 +270,18 @@ class DJENClient:
         url = f"{self.base_url}{CAMINHO}?{urllib.parse.urlencode(params)}"
         transporte = self._transporte or _transporte
         dormir = self._dormir or _dormir
+        repetiu_rede = False
         for tentativa in range(1, self.max_tentativas + 1):
             self.requisicoes += 1
-            resposta = transporte(url, TIMEOUT_S)
+            try:
+                resposta = transporte(url, TIMEOUT_S)
+            except DJENRedeError as erro:
+                if repetiu_rede:
+                    raise
+                repetiu_rede = True
+                logger.warning(f"DJEN: {erro}; tentando de novo")
+                dormir(ESPERA_REDE_S)
+                continue
             if resposta.status == 429:
                 espera = _retry_after(resposta.headers) or BACKOFF_429_S * tentativa
                 logger.warning(f"DJEN: 429 (tentativa {tentativa}); aguardando {espera:.0f}s")
