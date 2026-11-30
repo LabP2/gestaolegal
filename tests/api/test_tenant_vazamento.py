@@ -509,6 +509,7 @@ ROTAS: dict[tuple[str, str], Rota] = {
         "id", {"id": "usuario"}, json=lambda _: {"nome": "Alterado"}, motivos=frozenset({MOTIVO_EMAIL_UNICO})
     ),
     ("DELETE", "/api/user/<int:id>"): Rota("id", {"id": "usuario"}),
+    ("POST", "/api/user/<int:id>/reativar"): Rota("id", {"id": "usuario"}),
     ("PUT", "/api/user/<int:id>/password"): Rota(
         "id", {"id": "usuario"}, json=lambda _: {"newPassword": "senhanova123", "fromAdmin": True}
     ),

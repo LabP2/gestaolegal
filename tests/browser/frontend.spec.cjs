@@ -231,6 +231,79 @@ test("parte sem triagem abre sem inventar CPF e exige preenchimento", async ({
   );
   expect(writes).toHaveLength(0);
 });
+async function setupListaUsuarios(page, falhar = false) {
+  await setup(page);
+  const outra = { ...structuredClone(user), id: 2, nome: "Outra Pessoa" };
+  const chamadas = [];
+  await page.route(/\/api\/user\/2(\/reativar)?$/, (r) => {
+    chamadas.push(`${r.request().method()} ${new URL(r.request().url()).pathname}`);
+    if (falhar)
+      return r.fulfill({ status: 400, json: { success: false, error: { message: "Falha controlada" } } });
+    outra.status = r.request().method() === "POST";
+    return r.fulfill({ json: { success: true, data: null } });
+  });
+  await page.route(/\/api\/user\/?\?/, (r) => {
+    const inativos = new URL(r.request().url()).searchParams.get("show_inactive") === "true";
+    const items = outra.status || inativos ? [user, outra] : [user];
+    return r.fulfill({ json: { success: true, data: { items, total: items.length, page: 1, per_page: 10, total_pages: 1 } } });
+  });
+  return chamadas;
+}
+for (const inativos of [false, true])
+  test(`usuários: desativar e reativar pelo interruptor, com inativos ${inativos}`, async ({ page }) => {
+    const chamadas = await setupListaUsuarios(page);
+    await page.goto(`/usuarios?search=Outra&show_inactive=${inativos}&funcao=all`);
+    const linha = page.getByRole("row", { name: /Outra Pessoa/ });
+    const modal = page.getByRole("alertdialog");
+    await linha.getByRole("switch").click();
+    await expect(modal).toContainText("Desativar Outra Pessoa?");
+    await modal.getByRole("button", { name: "Cancelar" }).click();
+    await expect(linha.getByRole("switch")).toBeChecked();
+    expect(chamadas).toEqual([]);
+
+    await linha.getByRole("switch").click();
+    await modal.getByRole("button", { name: "Desativar" }).click();
+    await expect(page.locator("[data-sonner-toast]")).toContainText(["desativada"]);
+    expect(chamadas).toEqual(["DELETE /api/user/2"]);
+    if (!inativos) return expect(linha).toHaveCount(0);
+    await expect(linha.getByRole("switch")).not.toBeChecked();
+    await expect(linha).toContainText("Inativo");
+
+    await linha.getByRole("switch").click();
+    await modal.getByRole("button", { name: "Reativar" }).click();
+    await expect(linha.getByRole("switch")).toBeChecked();
+    expect(chamadas[1]).toBe("POST /api/user/2/reativar");
+  });
+test("usuários: erro ao desativar avisa e mantém ativo; própria conta fica travada", async ({ page }) => {
+  await setupListaUsuarios(page, true);
+  await page.goto("/usuarios?search=Outra&show_inactive=false&funcao=all");
+  const linha = page.getByRole("row", { name: /Outra Pessoa/ });
+  await linha.getByRole("switch").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Desativar" }).click();
+  await expect(page.locator("[data-sonner-toast]")).toContainText(["Falha controlada"]);
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(linha.getByRole("switch")).toBeChecked();
+  await expect(page.getByRole("row", { name: /Admin Teste/ }).getByRole("switch")).toBeDisabled();
+});
+test("casos: desativar com filtro já aplicado atualiza a lista", async ({ page }) => {
+  await setup(page);
+  let ativo = true;
+  await page.route(/\/api\/caso\/21$/, (r) => {
+    ativo = false;
+    return r.fulfill({ json: { success: true, data: null } });
+  });
+  await page.route(/\/api\/caso\/?\?/, (r) =>
+    r.fulfill({ json: { success: true, data: { items: ativo ? [caso] : [], total: 1, page: 1, per_page: 10, total_pages: 1 } } }),
+  );
+  await page.goto("/casos");
+  // O primeiro filtro põe os parâmetros no endereço; a partir daí a URL não muda mais.
+  await page.locator('input[type="text"], input[placeholder]').last().fill("x");
+  await expect(page).toHaveURL(/\?/);
+  const lixeira = page.locator("tbody tr button.text-destructive");
+  await lixeira.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Desativar" }).click();
+  await expect(lixeira).toHaveCount(0);
+});
 test("usuário mantém rascunho e mostra erro da API", async ({ page }) => {
   const { writes } = await setup(page, { failSave: true });
   await page.goto("/usuarios/1/editar");

@@ -129,3 +129,9 @@ class UserRepository(BaseRepository):
         ).values(status=False)
         result = self.session.execute(stmt)
         return result.rowcount > 0
+
+    def reactivate(self, id: int) -> bool:
+        stmt = self.escopo(
+            sql_update(usuarios).where(usuarios.c.id == id), usuarios
+        ).values(status=True)
+        return self.session.execute(stmt).rowcount > 0
