@@ -16,8 +16,8 @@ notificacao_controller = Blueprint("notificacao", __name__)
 @authenticated
 def listar():
     user = RequestContext.get_current_user()
-    page = request.args.get("page", default=1, type=int)
-    per_page = request.args.get("per_page", default=10, type=int)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=10, type=int), 1), 100)
     # nao (padrão) = só as ativas; sim = só as arquivadas; todas = as duas.
     arquivadas = request.args.get("arquivadas", default="nao", type=str)
     if arquivadas not in ("nao", "sim", "todas"):

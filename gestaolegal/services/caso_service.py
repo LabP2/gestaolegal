@@ -5,7 +5,7 @@ from flask import current_app
 from werkzeug.datastructures import FileStorage
 
 from gestaolegal.common import PageParams, PaginatedResult
-from gestaolegal.database.session import transaction
+from gestaolegal.database.session import get_session, transaction
 from gestaolegal.exceptions import (
     DatabaseException,
     FileOperationException,
@@ -560,6 +560,9 @@ class CasoService:
                 f"Erro ao substituir o arquivo: {e}", operation="upload"
             )
 
+        # Dentro de uma requisição transaction() não confirma; o anexo antigo
+        # só sai do volume depois que o banco aponta para o novo.
+        get_session().commit()
         antigo = arquivo.link_arquivo
         if antigo and antigo != nova_ref:
             self._remover_do_volume(antigo, contexto=f"anexo {arquivo_id} substituído")
@@ -607,6 +610,7 @@ class CasoService:
                 f"Erro ao deletar arquivo do banco de dados: {str(e)}"
             )
 
+        get_session().commit()
         self._remover_do_volume(
             arquivo.link_arquivo, contexto=f"anexo {arquivo_id} excluído"
         )

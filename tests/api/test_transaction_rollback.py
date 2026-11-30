@@ -210,3 +210,62 @@ class TestTransactionIsolation:
         assert caso1["id"] != caso2["id"]
         assert caso1["area_direito"] == "penal"
         assert caso2["area_direito"] == "trabalhista"
+
+
+# Auditoria 28/11/2026: um errorhandler que trata a exceção faz o teardown
+# receber exception=None; sem o rollback do after_request, o commit gravava
+# a escrita parcial de uma requisição respondida com erro.
+
+
+def test_lote_de_presenca_com_id_invalido_nao_grava_nada(
+    client: FlaskClient, auth_headers: dict[str, str], app
+) -> None:
+    from datetime import datetime, timedelta
+
+    from sqlalchemy import select
+
+    from gestaolegal.database.session import get_session
+    from gestaolegal.database.tables import registro_entrada
+    from gestaolegal.utils.request_context import sem_tenant
+    from tests.api.conftest import TEST_ADMIN_EMAIL
+    from tests.api.test_presenca_api import _id_do_usuario, _inserir_registro
+
+    uid = _id_do_usuario(app, TEST_ADMIN_EMAIL)
+    ontem = datetime.now() - timedelta(days=1)
+    pid = _inserir_registro(
+        app, uid, ontem.replace(hour=9), ontem.replace(hour=12), status=False
+    )
+    r = client.post(
+        "/api/presenca/confirmacao",
+        json={
+            "presencas": [
+                {"id": pid, "confirmacao": "confirmar"},
+                {"id": 999999, "confirmacao": "confirmar"},
+            ]
+        },
+        headers=auth_headers,
+    )
+    assert r.status_code == 404
+    with app.app_context(), sem_tenant("teste: leitura direta"):
+        confirmacao = get_session().execute(
+            select(registro_entrada.c.confirmacao).where(registro_entrada.c.id == pid)
+        ).scalar()
+    assert confirmacao == "aberto"
+
+
+def test_edicao_de_processo_recusada_nao_troca_partes(
+    client: FlaskClient, auth_headers: dict[str, str]
+) -> None:
+    from tests.api.test_processos_avulsos import parte, processo_sem_caso
+
+    a, b = parte(client, auth_headers), parte(client, auth_headers)
+    p1 = processo_sem_caso(client, auth_headers, [a["id"]])
+    p2 = processo_sem_caso(client, auth_headers, [a["id"]])
+    r = client.put(
+        f"/api/processos/{p2['id']}",
+        json={"numero": p1["numero"], "partes": [{"id_atendido": b["id"]}]},
+        headers=auth_headers,
+    )
+    assert r.status_code == 400
+    d = get_success_data(client.get(f"/api/processos/{p2['id']}", headers=auth_headers))
+    assert [x["id_atendido"] for x in d["partes"]] == [a["id"]]

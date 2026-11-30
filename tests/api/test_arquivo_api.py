@@ -268,3 +268,31 @@ class TestVolume:
         monkeypatch.setattr(ArquivoRepository, "create", explode)
         assert _criar(client, auth_headers).status_code == 500
         assert os.listdir(arquivos_dir) == []
+
+
+@pytest.mark.parametrize("acao", ["excluir", "substituir"])
+def test_arquivo_so_sai_do_disco_depois_do_commit(client, auth_headers, monkeypatch, acao):
+    from gestaolegal.database.session import get_session
+    from gestaolegal.services.arquivo_service import ArquivoService
+
+    criado = get_success_data(_criar(client, auth_headers))
+    url = f"/api/arquivo/{criado['id']}"
+    transacao_aberta = []
+    original = ArquivoService._remover_do_volume
+
+    def espiar(ref, contexto):
+        transacao_aberta.append(get_session().in_transaction())
+        return original(ref, contexto)
+
+    monkeypatch.setattr(ArquivoService, "_remover_do_volume", staticmethod(espiar))
+    if acao == "excluir":
+        r = client.delete(url, headers=auth_headers)
+    else:
+        r = client.put(
+            url,
+            data={"titulo": "Regimento", "arquivo": (BytesIO(b"v2"), "v2.pdf")},
+            headers=auth_headers,
+            content_type="multipart/form-data",
+        )
+    assert r.status_code == 200
+    assert transacao_aberta == [False]

@@ -85,8 +85,8 @@ def _oab(valor: str | None) -> str | None:
 @authorized(*PAPEIS_LEITURA)
 @djen_habilitado
 def listar_publicacoes():
-    page = request.args.get("page", default=1, type=int)
-    per_page = min(request.args.get("per_page", default=20, type=int), 100)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=20, type=int), 1), 100)
     caso_id = request.args.get("caso_id", default=None, type=int)
     processo_id = request.args.get("processo_id", default=None, type=int)
     filtros: dict[str, Any] = {

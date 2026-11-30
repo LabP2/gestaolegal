@@ -20,8 +20,8 @@ PAPEIS_EXCLUEM = ("admin", "prof", "colab_proj")
 @arquivo_controller.route("/", methods=["GET"])
 @authenticated
 def listar():
-    page = request.args.get("page", default=1, type=int)
-    per_page = request.args.get("per_page", default=10, type=int)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=10, type=int), 1), 100)
     search = request.args.get("search", default="", type=str)
     result = ArquivoService().search(
         PageParams(page=page, per_page=per_page), search=search

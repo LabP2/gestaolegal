@@ -35,8 +35,8 @@ def _exigir_atendido(id: int) -> None:
 @atendido_controller.route("/", methods=["GET"])
 @authenticated
 def get():
-    page = request.args.get("page", default=1, type=int)
-    per_page = request.args.get("per_page", default=10, type=int)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=10, type=int), 1), 100)
     search = request.args.get("search", default="", type=str)
     tipo_busca = request.args.get("tipo_busca", default="todos", type=str)
     show_inactive = request.args.get(

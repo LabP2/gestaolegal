@@ -462,3 +462,46 @@ def test_execucoes_isoladas_entre_npjs(client, auth_headers, headers_outro, app,
     res = client.get(BASE + "/execucoes", headers=headers_outro)
     assert res.status_code == 200
     assert meus["total"] >= 1 and res.json["data"]["total"] == 0
+
+
+def test_consulta_manual_antiga_e_interrompida(app):
+    from datetime import timedelta
+
+    from sqlalchemy import insert, select
+
+    from gestaolegal.database.session import get_session
+    from gestaolegal.database.tables import djen_consultas
+    from gestaolegal.repositories.djen_monitoramento_repository import (
+        DjenMonitoramentoRepository,
+    )
+    from gestaolegal.utils.request_context import contexto_tenant
+    from gestaolegal.utils.tempo import agora_utc
+
+    with app.test_request_context(), contexto_tenant(1):
+        session = get_session()
+        ids = []
+        for minutos in (20, 1):
+            ids.append(
+                session.execute(
+                    insert(djen_consultas).values(
+                        tenant_id=1,
+                        unidade_id=1,
+                        origem="processo",
+                        parametros={},
+                        inicio=agora_utc() - timedelta(minutes=minutos),
+                        status="executando",
+                        modo="manual",
+                    )
+                ).lastrowid
+            )
+        session.commit()
+        DjenMonitoramentoRepository().interromper_anteriores()
+        session.commit()
+        status = dict(
+            session.execute(
+                select(djen_consultas.c.id, djen_consultas.c.status).where(
+                    djen_consultas.c.tenant_id == 1, djen_consultas.c.id.in_(ids)
+                )
+            ).all()
+        )
+    assert status == {ids[0]: "interrompida", ids[1]: "executando"}

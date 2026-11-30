@@ -56,8 +56,8 @@ def _corpo() -> dict[str, Any]:
 @processo_controller.route("", methods=["GET"])
 @authorized(*PAPEIS_LEITURA)
 def listar():
-    page = request.args.get("page", default=1, type=int)
-    per_page = min(request.args.get("per_page", default=20, type=int), 100)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=20, type=int), 1), 100)
     resultado = ProcessoService().listar(
         RequestContext.get_current_user(),
         RequestContext.get_unidade_ativa(),

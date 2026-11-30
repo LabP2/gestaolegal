@@ -155,3 +155,39 @@ def test_worker_recupera_execucao_abandonada_e_registra_timeout(
         ctx = DjenContextoService().obter(cid, UNIDADE_BH)
         assert ctx["treino_status"] == "erro"
         assert "10 minutos" in ctx["treino_erro"]
+
+
+def test_treino_travado_e_falhado_pelo_relogio_utc(app, client, auth_headers, djen, monkeypatch):
+    import time
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from gestaolegal.database.tables import djen_contextos
+    from gestaolegal.utils.tempo import agora_utc
+    from scripts.processar_djen_modelos import ciclo
+
+    # O servidor pode rodar em Brasília; o banco guarda UTC.
+    monkeypatch.setenv("TZ", "America/Sao_Paulo")
+    time.tzset()
+    try:
+        cid = criar(client, auth_headers)
+        with app.test_request_context(), contexto_tenant(TENANT_DAJ):
+            session = get_session()
+            session.execute(
+                update(djen_contextos)
+                .where(djen_contextos.c.tenant_id == TENANT_DAJ, djen_contextos.c.id == cid)
+                .values(
+                    treino_status="executando",
+                    treino_token="teste-utc",
+                    treino_iniciado_em=agora_utc() - timedelta(minutes=20),
+                )
+            )
+            session.commit()
+        runner = Mock()
+        ciclo(app, executar=runner)
+        with app.test_request_context(), contexto_tenant(TENANT_DAJ):
+            assert DjenContextoService().obter(cid, UNIDADE_BH)["treino_status"] == "erro"
+    finally:
+        monkeypatch.undo()
+        time.tzset()
