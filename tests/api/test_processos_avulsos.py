@@ -146,14 +146,14 @@ def test_papeis_iguais_aos_da_lista_do_djen():
 
 class TestParteSemTriagem:
     def test_cadastro_simplificado(self, client, auth_headers):
-        a = parte(client, auth_headers, cpf="12345678901", obs="Procuradoria")
+        a = parte(client, auth_headers, cpf="12345678901", obs="Procuradoria ж")
         assert a["sem_triagem"] is True
         assert a["cpf"] == "123.456.789-01"
         assert a["unidade_id"] == UNIDADE_BH
         assert a["data_nascimento"] is None and a["email"] is None and a["celular"] is None
         assert a["assistido"] is None
         ficha = get_success_data(client.get(f"/api/atendido/{a['id']}", headers=auth_headers))
-        assert ficha["sem_triagem"] is True and ficha["obs"] == "Procuradoria"
+        assert ficha["sem_triagem"] is True and ficha["obs"] == "Procuradoria ж"
         # Conta como assistido na lista, sem ter ficha de assistido.
         lista = get_success_data(
             client.get(
@@ -752,8 +752,7 @@ class TestImportacao:
         p = get_success_data(client.get(f"/api/processos/{criado}", headers=auth_headers))
         assert p["id_caso"] is None and p["numero_cnj"] == novo and p["numero"] == mascara(novo)
         assert p["especie"] == "Outros"
-        # Coluna legada em latin1: o que o cp1252 não tem vira "?".
-        assert p["vara"] == "23ª VARA FEDERAL – BH ?"
+        assert p["vara"] == "23ª VARA FEDERAL – BH ≥"
         assert [x["id_atendido"] for x in p["partes"]] == [nova_parte["id"]]
         assert _eventos_djen() == []
 

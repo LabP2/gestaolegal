@@ -10,7 +10,6 @@ em entidades) ou como texto simples. É conteúdo de terceiros:
   o resumo do evento e para a busca.
 """
 
-import unicodedata
 from html import escape
 from html.parser import HTMLParser
 
@@ -114,13 +113,11 @@ def corrigir_caixa(texto: str | None) -> str | None:
     return texto.upper()
 
 
-def para_latin1(texto: str | None) -> str | None:
-    """Adapta o texto às colunas legadas em latin1 (`eventos.descricao`, `tipo`).
+def corrigir_c1(texto: str | None) -> str | None:
+    """Conserta os caracteres de controle C1 (U+0080 a U+009F) do DJEN.
 
-    O latin1 do MySQL é o cp1252. Caracteres de controle C1 (U+0080 a U+009F)
-    chegam no DJEN quando a origem leu cp1252 como latin1 (o travessão vira
-    U+0096): voltam ao caractere certo. O que o cp1252 não tem perde o acento,
-    se for o caso, ou vira "?"; sem isso o INSERT falha com o erro 1366.
+    Chegam quando a origem leu cp1252 como latin1: o travessão vira U+0096. O
+    que não existe no cp1252 sai do texto.
     """
     if not texto:
         return texto
@@ -131,16 +128,5 @@ def para_latin1(texto: str | None) -> str | None:
                 c = bytes([ord(c)]).decode("cp1252")
             except UnicodeDecodeError:
                 continue
-        try:
-            c.encode("cp1252")
-        except UnicodeEncodeError:
-            base = "".join(
-                b for b in unicodedata.normalize("NFKD", c) if not unicodedata.combining(b)
-            )
-            try:
-                base.encode("cp1252")
-                c = base
-            except UnicodeEncodeError:
-                c = "?"
         saida.append(c)
     return "".join(saida)
