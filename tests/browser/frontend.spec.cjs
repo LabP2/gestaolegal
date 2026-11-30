@@ -821,6 +821,25 @@ test('DJEN: detalhes do acervo usam o ID operacional correto e preservam filtros
   expect(state.errors).toEqual([]);
 });
 
+for (const [nome, resultado, aviso] of [
+  ['falha total', [{ status: 'erro', encontradas: 0, vinculadas: 0 }], 'Não foi possível consultar o DJEN'],
+  ['falha depois de receber parte', [{ status: 'erro', encontradas: 3, vinculadas: 0 }], 'Busca incompleta. 3 resultados'],
+])
+  test(`DJEN: aviso da busca manual com ${nome}`, async ({ page }) => {
+    await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+    await page.route('**/api/djen/monitoramentos**', async route => {
+      const url = new URL(route.request().url());
+      const data = url.pathname.endsWith('/logs')
+        ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } : [];
+      await route.fulfill({ json: { success: true, data } });
+    });
+    await page.route('**/api/djen/monitoramentos/buscar', route =>
+      route.fulfill({ json: { success: true, data: resultado } }));
+    await page.goto('/djen/monitoramento?aba=processo');
+    await page.getByPlaceholder('0000000-00.0000.0.00.0000').fill('1000001-11.2026.8.13.0001');
+    await page.getByRole('button', { name: /todas as publicações|histórico/i }).first().click();
+    await expect(page.locator('[data-sonner-toast]')).toContainText([aviso]);
+  });
 test('DJEN: monitoramento por nome explica tribunal obrigatório e permite corrigir', async ({ page }) => {
   const { errors } = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const actions = [];

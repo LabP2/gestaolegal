@@ -1,6 +1,8 @@
 """Cliente do DJEN e tratamento do HTML, com transporte falso (sem rede)."""
 
 import json
+import socket
+import urllib.error
 from datetime import date
 
 import pytest
@@ -144,6 +146,48 @@ class TestCliente:
         transporte.falhar.add(NUMERO)
         with pytest.raises(DJENError):
             DJENClient(transporte=transporte, dormir=Dormir()).buscar_por_processo(NUMERO)
+
+    def test_falha_de_rede_passageira_tenta_de_novo(self):
+        respostas = [djen_client.DJENRedeError("DNS"), resposta([item_djen(1, NUMERO)])]
+
+        def transporte(url, timeout):
+            r = respostas.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        dormir = Dormir()
+        itens = DJENClient(transporte=transporte, dormir=dormir).buscar_por_processo(NUMERO)
+        assert [i.id_djen for i in itens] == [1]
+        assert dormir.esperas == [djen_client.ESPERA_REDE_S]
+
+    def test_falha_de_rede_persistente_desiste_na_segunda(self):
+        def transporte(url, timeout):
+            raise djen_client.DJENRedeError("DNS")
+
+        cliente = DJENClient(transporte=transporte, dormir=Dormir())
+        with pytest.raises(DJENError, match="DNS"):
+            cliente.buscar_por_processo(NUMERO)
+        assert cliente.requisicoes == 2
+
+    @pytest.mark.parametrize(
+        "erro,tipo",
+        [
+            (urllib.error.URLError(socket.gaierror(-3, "DNS")), djen_client.DJENRedeError),
+            (ConnectionResetError("reset"), djen_client.DJENRedeError),
+            # Repetir um timeout de 30 s estouraria o limite do gunicorn.
+            (urllib.error.URLError(TimeoutError("timed out")), DJENError),
+            (TimeoutError("timed out"), DJENError),
+        ],
+    )
+    def test_so_falha_de_rede_rapida_pode_ser_repetida(self, monkeypatch, erro, tipo):
+        def urlopen(*args, **kwargs):
+            raise erro
+
+        monkeypatch.setattr(djen_client.urllib.request, "urlopen", urlopen)
+        with pytest.raises(DJENError) as capturado:
+            djen_client.transporte_urllib("https://exemplo.invalid", 30)
+        assert type(capturado.value) is tipo
 
     def test_resposta_que_nao_e_json(self):
         cliente = DJENClient(
