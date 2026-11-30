@@ -1,23 +1,10 @@
 <script lang="ts">
 	import ProcessoForm from '#lib/forms/processo-form.svelte';
 	import type { PageData } from './$types';
-	import { toast } from 'svelte-sonner';
 	import Button from '#lib/components/ui/button/button.svelte';
 
 	let { data }: { data: PageData } = $props();
 	const { processo } = $derived(data);
-
-	function onUpdate(data: any) {
-		toast.success('Processo atualizado com sucesso');
-	}
-
-	function onError(error: App.Error | Error | string) {
-		if (typeof error === 'string') {
-			toast.error(error);
-			return;
-		}
-		toast.error(error.message as string);
-	}
 </script>
 
 <div class="min-h-screen bg-background">
@@ -41,8 +28,6 @@
 			data={data.form}
 			casoId={processo.id_caso ?? undefined}
 			processoId={processo.id}
-			{onUpdate}
-			{onError}
 			isCreateMode={false}
 		/>
 	{/key}

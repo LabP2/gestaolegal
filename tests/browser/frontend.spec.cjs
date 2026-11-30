@@ -1686,3 +1686,49 @@ test('DJEN fora da demonstração: sem nota de publicações fictícias', async 
   await expect(page.getByTestId('aviso-djen-demo')).toHaveCount(0);
   expect(state.errors).toEqual([]);
 });
+async function setupProcesso(page, falhar = false) {
+  const estado = {
+    processo: { id: 51, id_caso: 21, especie: "Ação", numero: null, identificacao: "Processo Teste", link: null, status: true },
+    errors: (await setup(page)).errors,
+  };
+  await page.route("**/api/caso/21/processos/51", async (route) => {
+    const req = route.request();
+    if (req.method() === "PUT") {
+      if (falhar)
+        return route.fulfill({ status: 400, json: { success: false, error: { message: "Link recusado" } } });
+      Object.assign(estado.processo, req.postDataJSON());
+    }
+    return route.fulfill({ json: { success: true, data: estado.processo } });
+  });
+  return estado;
+}
+test("processo de caso: salvar volta para a visualização com o valor novo e um aviso só", async ({ page }) => {
+  const { errors } = await setupProcesso(page);
+  await page.goto("/casos/21/processos/51");
+  await page.locator('a[href="/casos/21/processos/51/editar"]').click();
+  await page.locator('[name="link"]').fill("https://www.tjmg.jus.br");
+  await page.getByRole("button", { name: "Salvar Alterações" }).click();
+  await expect(page).toHaveURL(/\/casos\/21\/processos\/51$/);
+  await expect(page.locator('a[href="https://www.tjmg.jus.br"]')).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+test("processo de caso: erro ao salvar mantém a edição e mostra um aviso só", async ({ page }) => {
+  await setupProcesso(page, true);
+  await page.goto("/casos/21/processos/51/editar");
+  await page.locator('[name="link"]').fill("javascript:alert(1)");
+  await page.getByRole("button", { name: "Salvar Alterações" }).click();
+  await expect(page.locator("[data-sonner-toast]")).toContainText(["Link recusado"]);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
+  await expect(page).toHaveURL(/\/editar$/);
+});
+test("edição de usuário leva à troca de senha sem pedir confirmação quando nada mudou", async ({ page }) => {
+  await setup(page, { user2: { ...structuredClone(user), id: 2, nome: "Outra Pessoa" } });
+  let confirmacoes = 0;
+  page.on("dialog", (d) => { confirmacoes++; d.accept(); });
+  await page.goto("/usuarios/2/editar");
+  await expect(page.locator('[name="nome"]')).toHaveValue("Outra Pessoa");
+  await page.getByRole("link", { name: "Alterar Senha" }).click();
+  await expect(page).toHaveURL(/\/usuarios\/2\/alterar-senha$/);
+  expect(confirmacoes).toBe(0);
+});
