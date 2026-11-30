@@ -2,8 +2,11 @@
 	import UserForm from '#lib/forms/user-form.svelte';
 	import type { PageData } from './$types';
 	import Button from '#lib/components/ui/button/button.svelte';
+	import KeyIcon from '@lucide/svelte/icons/key';
 
 	let { data }: { data: PageData } = $props();
+
+	const isOwnProfile = $derived(data.user.id === data.me.id);
 </script>
 
 <div class="min-h-screen bg-background">
@@ -16,7 +19,18 @@
 					</h1>
 					<p class="mt-2 text-muted-foreground">Atualize as informações do usuário no sistema</p>
 				</div>
-				<Button variant="outline" href="/usuarios">Voltar</Button>
+				<div class="flex gap-2">
+					{#if isOwnProfile || data.me.urole === 'admin'}
+						<Button
+							href={`/usuarios/${isOwnProfile ? 'eu' : data.user.id}/alterar-senha`}
+							variant="outline"
+						>
+							<KeyIcon />
+							Alterar Senha
+						</Button>
+					{/if}
+					<Button variant="outline" href="/usuarios">Voltar</Button>
+				</div>
 			</div>
 		</div>
 	</div>
