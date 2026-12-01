@@ -24,7 +24,7 @@
 	import type { BadgeVariant } from '#lib/components/ui/badge/index.ts';
 	import { toast } from 'svelte-sonner';
 	import { api, apiFetch } from '#lib/api-client.ts';
-	import { ApiException } from '#lib/types/index.ts';
+	import { ApiException, CASO_PAPEIS_ANEXAM, CASO_PAPEIS_GEREM_ANEXOS } from '#lib/types/index.ts';
 	import LembreteDialog from '#lib/components/lembrete-dialog.svelte';
 	import type { Lembrete } from '#lib/types/index.ts';
 	import { refreshAll } from '$app/navigation';
@@ -156,6 +156,8 @@
 	];
 
 	const isAdmin = $derived(data.me?.urole === 'admin');
+	const podeAnexar = $derived(CASO_PAPEIS_ANEXAM.includes(data.me?.urole ?? ''));
+	const podeGerirAnexos = $derived(CASO_PAPEIS_GEREM_ANEXOS.includes(data.me?.urole ?? ''));
 
 	// Regra herdada da v2: só o admin ou quem criou o evento pode excluí-lo.
 	function podeExcluirEvento(evento: Evento): boolean {
@@ -494,15 +496,17 @@
 			<Card.Header>
 				<Card.Title class="flex items-center justify-between">
 					<span>Arquivos</span>
-					<Button
-						variant="default"
-						size="sm"
-						onclick={() => fileInput?.click()}
-						disabled={isUploading}
-					>
-						<Upload class="mr-2 h-4 w-4" />
-						{isUploading ? 'Enviando...' : 'Upload'}
-					</Button>
+					{#if podeAnexar}
+						<Button
+							variant="default"
+							size="sm"
+							onclick={() => fileInput?.click()}
+							disabled={isUploading}
+						>
+							<Upload class="mr-2 h-4 w-4" />
+							{isUploading ? 'Enviando...' : 'Upload'}
+						</Button>
+					{/if}
 				</Card.Title>
 			</Card.Header>
 			<Card.Content>
@@ -541,18 +545,20 @@
 									>
 										<Download class="h-4 w-4" />
 									</Button>
-									<Button
-										variant="ghost"
-										size="sm"
-										onclick={() => startReplace(arquivo.id)}
-										disabled={isUploading}
-										title="Substituir arquivo"
-									>
-										<RefreshCw class="h-4 w-4" />
-									</Button>
-									<Button variant="ghost" size="sm" onclick={() => handleDelete(arquivo.id)}>
-										<Trash2 class="h-4 w-4 text-destructive" />
-									</Button>
+									{#if podeGerirAnexos}
+										<Button
+											variant="ghost"
+											size="sm"
+											onclick={() => startReplace(arquivo.id)}
+											disabled={isUploading}
+											title="Substituir arquivo"
+										>
+											<RefreshCw class="h-4 w-4" />
+										</Button>
+										<Button variant="ghost" size="sm" onclick={() => handleDelete(arquivo.id)}>
+											<Trash2 class="h-4 w-4 text-destructive" />
+										</Button>
+									{/if}
 								</div>
 							</div>
 						{/each}

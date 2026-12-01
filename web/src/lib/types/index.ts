@@ -23,6 +23,7 @@ export type { Paginated, PaginationMeta } from './paginated';
 export type { Endereco } from './endereco';
 export type { Unidade } from './unidade';
 export type { Caso, ListCaso } from './caso';
+export { CASO_PAPEIS_ANEXAM, CASO_PAPEIS_GEREM_ANEXOS } from './caso';
 export type {
 	Processo,
 	ListProcesso,

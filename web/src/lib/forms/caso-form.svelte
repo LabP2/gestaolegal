@@ -36,6 +36,7 @@
 		casoId,
 		caso,
 		currentUserId,
+		podeAnexar = false,
 		usuarios = [],
 		assistidos = []
 	}: {
@@ -44,6 +45,7 @@
 		casoId?: number;
 		caso?: Caso;
 		currentUserId?: number;
+		podeAnexar?: boolean;
 		onUpdate?: (data: any) => void;
 		onError?: (error: any) => void;
 		usuarios?: UserOption[];
@@ -350,7 +352,7 @@
 		{/if}
 	</FormSection>
 
-	{#if isCreateMode}
+	{#if isCreateMode && podeAnexar}
 		<FormSection
 			title="Arquivos"
 			description="Anexe arquivos PDF (máx. 10 MB cada) a este caso"
