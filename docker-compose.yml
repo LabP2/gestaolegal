@@ -3,7 +3,7 @@
 # Banco e uploads são externos: prepare os volumes antes da primeira subida.
 services:
   web:
-    image: ghcr.io/gestaolegalufmg/gestaolegal-web:${IMAGE_TAG:?Defina IMAGE_TAG com a versão ou SHA publicado}
+    image: ghcr.io/labp2/gestaolegal-web:${IMAGE_TAG:?Defina IMAGE_TAG com a versão ou SHA publicado}
     restart: unless-stopped
     ports:
       - "127.0.0.1:${WEB_PORT:-5001}:80"
@@ -11,7 +11,7 @@ services:
       - api
 
   migrate:
-    image: ghcr.io/gestaolegalufmg/gestaolegal-api:${IMAGE_TAG:?Defina IMAGE_TAG com a versão ou SHA publicado}
+    image: ghcr.io/labp2/gestaolegal-api:${IMAGE_TAG:?Defina IMAGE_TAG com a versão ou SHA publicado}
     env_file: [.env]
     entrypoint: []
     environment: &api_environment
@@ -27,7 +27,7 @@ services:
     restart: "on-failure:3"
 
   api:
-    image: ghcr.io/gestaolegalufmg/gestaolegal-api:${IMAGE_TAG:?Defina IMAGE_TAG com a versão ou SHA publicado}
+    image: ghcr.io/labp2/gestaolegal-api:${IMAGE_TAG:?Defina IMAGE_TAG com a versão ou SHA publicado}
     env_file: [.env]
     environment: *api_environment
     restart: unless-stopped
@@ -49,7 +49,7 @@ services:
 
   djen-worker:
     entrypoint: []
-    image: ghcr.io/gestaolegalufmg/gestaolegal-api:${IMAGE_TAG:?Defina IMAGE_TAG com a versão ou SHA publicado}
+    image: ghcr.io/labp2/gestaolegal-api:${IMAGE_TAG:?Defina IMAGE_TAG com a versão ou SHA publicado}
     command: ["python", "scripts/agendar_djen.py"]
     env_file: [.env]
     environment: *api_environment
