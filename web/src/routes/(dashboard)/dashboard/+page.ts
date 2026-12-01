@@ -1,4 +1,5 @@
 import { api } from '#lib/api-client.ts';
+import { unidadeAtivaId } from '#lib/stores/unidade.ts';
 import { DASHBOARD_PAPEIS, type Dashboard } from '#lib/types/index.ts';
 import { error } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
@@ -16,10 +17,12 @@ export const load: PageLoad = async ({ fetch, parent, url }) => {
 		orientador: url.searchParams.get('orientador') ?? '',
 		estagiario: url.searchParams.get('estagiario') ?? ''
 	};
+	// Lida antes da consulta: é a unidade a que os números pertencem.
+	const unidadeId = unidadeAtivaId();
 	const dashboard = await api.get<Dashboard>(
 		`relatorio/dashboard?${new URLSearchParams(filtros)}`,
 		{},
 		fetch
 	);
-	return { dashboard, filtros };
+	return { dashboard, filtros, unidadeId };
 };

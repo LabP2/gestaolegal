@@ -10,6 +10,7 @@
 	import type { QuantidadePorArea } from '#lib/types/index.ts';
 	import { goto } from '$app/navigation';
 	import { navigating, page } from '$app/state';
+	import { onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import type { PageData } from './$types';
 
@@ -18,7 +19,9 @@
 	const TODOS = 'todos';
 
 	const dashboard = $derived(data.dashboard);
-	const unidade = $derived(data.me.unidades?.find((u) => u.id === $unidadeAtiva));
+	const unidade = $derived(data.me.unidades?.find((u) => u.id === data.unidadeId));
+	// Na troca de unidade o seletor muda antes de os números chegarem.
+	const atualizando = $derived(!!navigating.to || data.unidadeId !== $unidadeAtiva);
 	// Rascunho local: só navega quando o período fica válido.
 	let dataInicio = $derived(data.filtros.data_inicio);
 	let dataFinal = $derived(data.filtros.data_final);
@@ -56,22 +59,41 @@
 		{ rotulo: 'Usuários ativos na unidade', valor: dashboard.totais.usuarios_ativos }
 	]);
 
+	let espera: ReturnType<typeof setTimeout> | undefined;
+	onDestroy(() => clearTimeout(espera));
+
 	function filtrar(mudancas: Record<string, string>) {
-		const params = new URLSearchParams(page.url.search);
+		// Um filtro escolhido durante o carregamento do anterior soma-se a ele.
+		const destino = navigating.to?.url;
+		const params = new URLSearchParams(
+			destino?.pathname === page.url.pathname ? destino.search : page.url.search
+		);
+		if (espera && periodoValido()) {
+			mudancas = { data_inicio: dataInicio, data_final: dataFinal, ...mudancas };
+		}
+		clearTimeout(espera);
+		espera = undefined;
 		for (const [chave, valor] of Object.entries(mudancas)) {
 			if (valor && valor !== TODOS) params.set(chave, valor);
 			else params.delete(chave);
 		}
-		goto(`/dashboard?${params}`, { reset: false });
+		goto(`/dashboard?${params}`, { reset: false, replace: true });
 	}
 
-	function filtrarPeriodo() {
-		if (!dataInicio || !dataFinal) return;
-		if (dataInicio > dataFinal) {
-			toast.error('A data final deve ser maior ou igual à data inicial.');
-			return;
-		}
-		filtrar({ data_inicio: dataInicio, data_final: dataFinal });
+	function periodoValido(): boolean {
+		// Ano ainda sendo digitado chega como 0002, 0020, 0202.
+		return dataInicio >= '1900' && dataFinal >= '1900' && dataInicio <= dataFinal;
+	}
+
+	// O campo de data dispara a cada tecla: espera a digitação terminar.
+	function agendarPeriodo() {
+		clearTimeout(espera);
+		espera = setTimeout(() => {
+			espera = undefined;
+			if (periodoValido()) filtrar({ data_inicio: dataInicio, data_final: dataFinal });
+			else if (dataFinal >= '1900' && dataInicio > dataFinal)
+				toast.error('A data final deve ser maior ou igual à data inicial.');
+		}, 600);
 	}
 
 	function nomeArea(area: string): string {
@@ -128,22 +150,22 @@
 	</section>
 {/snippet}
 
-<div class="w-full min-w-0 space-y-6" aria-busy={!!navigating.to}>
+<div class="w-full min-w-0 space-y-6" aria-busy={atualizando}>
 	<div class="flex flex-wrap items-baseline justify-between gap-2">
 		<h1 class="text-3xl font-bold tracking-tight">Dashboard</h1>
 		<p class="text-muted-foreground" role="status">
-			{#if navigating.to}Atualizando...{:else if unidade}Unidade: {unidade.nome}{/if}
+			{#if atualizando}Atualizando...{:else if unidade}Unidade: {unidade.nome}{/if}
 		</p>
 	</div>
 
 	<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
 		<div class="space-y-1">
 			<Label for="data-inicio">Data Inicial</Label>
-			<Input id="data-inicio" type="date" bind:value={dataInicio} onchange={filtrarPeriodo} />
+			<Input id="data-inicio" type="date" bind:value={dataInicio} onchange={agendarPeriodo} />
 		</div>
 		<div class="space-y-1">
 			<Label for="data-final">Data Final</Label>
-			<Input id="data-final" type="date" bind:value={dataFinal} onchange={filtrarPeriodo} />
+			<Input id="data-final" type="date" bind:value={dataFinal} onchange={agendarPeriodo} />
 		</div>
 		{#each seletores as seletor (seletor.parametro)}
 			{@const valor = data.filtros[seletor.parametro]}

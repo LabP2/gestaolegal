@@ -1959,3 +1959,74 @@ test("dashboard: papel sem acesso não vê menu e recebe 403", async ({ page }) 
   await expect(page.getByText("Acesso negado")).toBeVisible();
   expect(consultas).toHaveLength(0);
 });
+
+test("dashboard: troca de unidade não mostra números antigos com o nome novo", async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: "Nova Lima", sigla: "NL", ativa: true }];
+  await setup(page, { user: { ...user, urole: "prof", unidades: duas } });
+  await page.route("**/api/relatorio/dashboard**", async (route) => {
+    const nl = route.request().headers()["x-unidade-id"] === "2";
+    if (nl) await new Promise((r) => setTimeout(r, 2000));
+    await route.fulfill({
+      json: { success: true, data: { ...dashboardDados, sem_estagiario: nl ? 99 : 4 } },
+    });
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByText("Unidade: Belo Horizonte")).toBeVisible();
+  await page.getByLabel("Unidade ativa").click();
+  await page.getByRole("option", { name: "Nova Lima" }).click();
+  await expect(page.getByText("Atualizando...")).toBeVisible({ timeout: 1500 });
+  await expect(page.getByText("Unidade: Nova Lima")).toHaveCount(0);
+  await expect(page.getByText("sem estagiário: 99")).toBeVisible();
+  await expect(page.getByText("Unidade: Nova Lima")).toBeVisible();
+});
+
+test("dashboard: digitar a data consulta uma vez e não avisa no meio", async ({ page }) => {
+  const { consultas } = await dashboardSetup(page);
+  await page.goto("/dashboard?data_inicio=2024-01-01&data_final=2026-06-30");
+  await expect(cargaDashboard(page)).toBeVisible();
+  await page.getByLabel("Data Final").focus();
+  // Dia e mês iguais: a ordem dos campos depende do idioma do navegador.
+  await page.keyboard.type("02022025", { delay: 120 });
+  await expect(page).toHaveURL(/data_final=2025-02-02/);
+  await page.waitForTimeout(800);
+  expect(consultas).toHaveLength(2);
+  await expect(page.getByText(/data final deve ser maior/i)).toHaveCount(0);
+});
+
+test("dashboard: segundo filtro durante o carregamento preserva o primeiro", async ({ page }) => {
+  const { consultas } = await dashboardSetup(page);
+  await page.route("**/api/relatorio/dashboard**", async (route) => {
+    if (route.request().url().includes("areas=penal"))
+      await new Promise((r) => setTimeout(r, 2500));
+    await route.fallback();
+  });
+  await page.goto("/dashboard");
+  await page.getByLabel("Área do Direito", { exact: true }).click();
+  await page.getByRole("option", { name: "Penal" }).click();
+  await page.getByLabel("Estagiário", { exact: true }).click();
+  await page.getByRole("option", { name: "Ana" }).click();
+  await expect(page).toHaveURL(/areas=penal.*estagiario=2/, { timeout: 8000 });
+  expect(consultas.at(-1).get("areas")).toBe("penal");
+  expect(consultas.at(-1).get("estagiario")).toBe("2");
+});
+
+test("dashboard: data recém-digitada não se perde ao escolher outro filtro", async ({ page }) => {
+  await dashboardSetup(page);
+  await page.goto("/dashboard?data_inicio=2026-01-01&data_final=2026-06-30");
+  await page.getByLabel("Data Inicial").fill("2026-03-01");
+  await page.getByLabel("Estagiário", { exact: true }).click();
+  await page.getByRole("option", { name: "Ana" }).click();
+  await expect(page).toHaveURL(/estagiario=2/);
+  await page.waitForTimeout(900);
+  await expect(page).toHaveURL(/data_inicio=2026-03-01.*estagiario=2/);
+});
+
+test("dashboard: sair logo após mudar a data não volta para o dashboard", async ({ page }) => {
+  await dashboardSetup(page);
+  await page.goto("/dashboard?data_inicio=2026-01-01&data_final=2026-06-30");
+  await page.getByLabel("Data Inicial").fill("2026-03-01");
+  await page.getByRole("link", { name: "Sobre" }).click();
+  await expect(page).toHaveURL(/\/sobre$/);
+  await page.waitForTimeout(900);
+  await expect(page).toHaveURL(/\/sobre$/);
+});
