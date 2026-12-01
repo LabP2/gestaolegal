@@ -8,6 +8,7 @@ from gestaolegal.utils.api_response import success_response
 relatorio_controller = Blueprint("relatorio_api", __name__)
 
 ALLOWED_ROLES = ("admin", "orient", "colab_ext")
+DASHBOARD_ROLES = ("admin", "orient", "prof")
 
 
 def _params() -> tuple[str, str, str | None]:
@@ -42,6 +43,20 @@ def casos_por_status():
 def casos_por_orientacao():
     data_inicio, data_final, areas = _params()
     result = RelatorioService().casos_por_orientacao(data_inicio, data_final, areas)
+    return success_response(data=result)
+
+
+@relatorio_controller.route("/dashboard", methods=["GET"])
+@authorized(*DASHBOARD_ROLES)
+def dashboard():
+    data_inicio, data_final, areas = _params()
+    result = RelatorioService().dashboard(
+        data_inicio,
+        data_final,
+        areas,
+        orientador=request.args.get("orientador"),
+        estagiario=request.args.get("estagiario"),
+    )
     return success_response(data=result)
 
 

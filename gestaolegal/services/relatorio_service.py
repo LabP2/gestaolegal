@@ -72,6 +72,109 @@ class RelatorioService:
         )
         return {"items": rows, "total": sum(r["quantidade"] for r in rows)}
 
+    # --- dashboard --------------------------------------------------------------
+
+    @staticmethod
+    def _parse_id(valor: str | None, campo: str) -> int | None:
+        if not valor:
+            return None
+        try:
+            return int(valor)
+        except ValueError:
+            raise ValidationException("Usuário inválido.", field=campo)
+
+    def dashboard(
+        self,
+        data_inicio: str,
+        data_final: str,
+        areas: str | None,
+        orientador: str | None,
+        estagiario: str | None,
+    ) -> dict:
+        """Carga atual por estagiário e totais do período, na unidade ativa.
+
+        A área corta as contagens. Orientador e estagiário só escolhem quais
+        linhas aparecem: a carga de cada uma continua inteira, para que ninguém
+        sobrecarregado pareça livre.
+        """
+        id_orientador = self._parse_id(orientador, "orientador")
+        id_estagiario = self._parse_id(estagiario, "estagiario")
+        casos_area = self.casos_cadastrados(data_inicio, data_final, areas)
+        orientacoes_area = self.casos_por_orientacao(data_inicio, data_final, areas)
+        areas_filtro = self._parse_areas(areas)
+        unidade_id = self._unidade()
+
+        em_andamento = self.repository.casos_em_andamento(unidade_id)
+        com_caso = {c["id_estagiario"] for c in em_andamento} - {None}
+        orientadores = {c["id_orientador"] for c in em_andamento} - {None}
+        usuarios = self.repository.usuarios_do_dashboard(
+            unidade_id, com_caso | orientadores
+        )
+
+        linhas = {
+            u["id"]: {
+                "id_usuario": u["id"],
+                "nome": u["nome"],
+                "ativos": 0,
+                "aguardando": 0,
+                "total": 0,
+                "disponivel": bool(u["status"] and u["vinculado"]),
+            }
+            for u in usuarios
+            if u["id"] in com_caso
+            or (u["urole"] == "estag_direito" and u["status"] and u["vinculado"])
+        }
+        sem_estagiario = 0
+        do_orientador = set()
+        for caso in em_andamento:
+            if caso["id_orientador"] == id_orientador:
+                do_orientador.add(caso["id_estagiario"])
+            if areas_filtro and caso["area_direito"] not in areas_filtro:
+                continue
+            if caso["id_estagiario"] is None:
+                sem_estagiario += caso["quantidade"]
+                continue
+            linha = linhas[caso["id_estagiario"]]
+            aguardando = caso["situacao_deferimento"] == "aguardando_deferimento"
+            linha["aguardando" if aguardando else "ativos"] += caso["quantidade"]
+            linha["total"] += caso["quantidade"]
+
+        carga = [
+            linha
+            for linha in linhas.values()
+            if (id_orientador is None or linha["id_usuario"] in do_orientador)
+            and (id_estagiario is None or linha["id_usuario"] == id_estagiario)
+        ]
+        # A consulta já vem por nome e id; a ordenação estável mantém o desempate.
+        carga.sort(key=lambda linha: -linha["total"])
+
+        filtro_pessoa = id_orientador is not None or id_estagiario is not None
+        return {
+            "totais": {
+                "casos": casos_area["total"],
+                "orientacoes": orientacoes_area["total"],
+                "usuarios_ativos": sum(
+                    1 for u in usuarios if u["status"] and u["vinculado"]
+                ),
+            },
+            "carga": carga,
+            "sem_estagiario": None if filtro_pessoa else sem_estagiario,
+            "casos_por_area": casos_area["items"],
+            "orientacoes_por_area": orientacoes_area["items"],
+            "opcoes": {
+                "orientadores": [
+                    {"id": u["id"], "nome": u["nome"]}
+                    for u in usuarios
+                    if u["id"] in orientadores
+                ],
+                "estagiarios": [
+                    {"id": u["id"], "nome": u["nome"]}
+                    for u in usuarios
+                    if u["id"] in linhas
+                ],
+            },
+        }
+
     # --- horários de chegada e saída -----------------------------------------
 
     @staticmethod
