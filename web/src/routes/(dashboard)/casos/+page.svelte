@@ -28,6 +28,7 @@
 
 	const situacaoFilterOptions = [
 		{ value: 'todos', label: 'Todos' },
+		{ value: 'em_andamento', label: 'Em andamento' },
 		...SITUACAO_DEFERIMENTO_OPTIONS
 	];
 
@@ -39,6 +40,7 @@
 		situacao_deferimento: string;
 		participante: string;
 		criado_por: string;
+		estagiario: string;
 	};
 
 	function filtrosDaUrl(url: URL): CasoFilters {
@@ -51,7 +53,8 @@
 			situacao_deferimento: q.get('situacao_deferimento') ?? 'todos',
 			// Links antigos usavam ?user=me (só o responsável).
 			participante: q.get('participante') ?? (q.get('user') === 'me' ? 'me' : ''),
-			criado_por: q.get('criado_por') ?? ''
+			criado_por: q.get('criado_por') ?? '',
+			estagiario: q.get('estagiario') ?? ''
 		};
 	}
 
@@ -64,7 +67,8 @@
 			show_inactive: f.show_inactive ? 'true' : 'false',
 			situacao_deferimento: f.situacao_deferimento,
 			participante: f.participante,
-			criado_por: f.criado_por
+			criado_por: f.criado_por,
+			estagiario: f.estagiario
 		})
 	});
 
@@ -175,6 +179,20 @@
 							/>
 							<span class="text-sm">Cadastrados por mim</span>
 						</label>
+						{#if filters.estagiario}
+							<label class="flex cursor-pointer items-center gap-2">
+								<Checkbox
+									checked
+									onCheckedChange={() => {
+										setFilters({ estagiario: '' });
+										applyFilters();
+									}}
+								/>
+								<span class="text-sm">
+									Estagiário: {casos.items[0]?.estagiario?.nome ?? 'selecionado no dashboard'}
+								</span>
+							</label>
+						{/if}
 						<label class="flex cursor-pointer items-center gap-2">
 							<Checkbox
 								bind:checked={filters.show_inactive}

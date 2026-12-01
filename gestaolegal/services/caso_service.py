@@ -14,7 +14,7 @@ from gestaolegal.exceptions import (
     ValidationException,
 )
 from gestaolegal.models.arquivo_caso import ArquivoCaso
-from gestaolegal.models.caso import Caso
+from gestaolegal.models.caso import SITUACOES_EM_ANDAMENTO, Caso
 from gestaolegal.models.caso_input import CasoCreateInput, CasoUpdateInput
 from gestaolegal.models.user import User
 from gestaolegal.repositories.arquivo_caso_repository import ArquivoCasoRepository
@@ -93,6 +93,7 @@ class CasoService:
         criado_por: int | None = None,
         numero_caso: int | None = None,
         participante: int | None = None,
+        estagiario: int | None = None,
     ) -> PaginatedResult[Caso]:
         logger.info(
             f"Searching casos with search: '{search}', situacao_deferimento: {situacao_deferimento}, responsible_user: {responsible_user}, show_inactive: {show_inactive}, atendido_id: {atendido_id}, page: {page_params['page']}, per_page: {page_params['per_page']}"
@@ -117,7 +118,15 @@ class CasoService:
             caso_ids = self.repository.find_caso_ids_by_atendido_id(atendido_id) or [-1]
             clauses.append(WhereClause(column="id", operator="in", value=caso_ids))
 
-        if situacao_deferimento and situacao_deferimento != "todos":
+        if situacao_deferimento == "em_andamento":
+            clauses.append(
+                WhereClause(
+                    column="situacao_deferimento",
+                    operator="in",
+                    value=list(SITUACOES_EM_ANDAMENTO),
+                )
+            )
+        elif situacao_deferimento and situacao_deferimento != "todos":
             clauses.append(
                 WhereClause(
                     column="situacao_deferimento",
@@ -138,6 +147,11 @@ class CasoService:
         if criado_por is not None:
             clauses.append(
                 WhereClause(column="id_criado_por", operator="==", value=criado_por)
+            )
+
+        if estagiario is not None:
+            clauses.append(
+                WhereClause(column="id_estagiario", operator="==", value=estagiario)
             )
 
         if participante is not None:

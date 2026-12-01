@@ -12,6 +12,7 @@ from gestaolegal.database.tables import (
     usuarios,
     usuarios_unidades,
 )
+from gestaolegal.models.caso import SITUACOES_EM_ANDAMENTO
 from gestaolegal.repositories.repository import BaseRepository
 
 
@@ -128,12 +129,7 @@ class RelatorioRepository(BaseRepository):
             select(*colunas, func.count().label("quantidade"))
             .where(casos.c.status.is_(True))
             .where(casos.c.unidade_id == unidade_id)
-            # "deferido" é legado, mas a API ainda aceita gravá-lo.
-            .where(
-                casos.c.situacao_deferimento.in_(
-                    ("ativo", "deferido", "aguardando_deferimento")
-                )
-            )
+            .where(casos.c.situacao_deferimento.in_(SITUACOES_EM_ANDAMENTO))
             .group_by(*colunas)
         )
         stmt = self.escopo(stmt, casos)

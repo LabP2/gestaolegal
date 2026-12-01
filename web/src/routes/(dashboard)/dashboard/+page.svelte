@@ -96,12 +96,17 @@
 		}, 600);
 	}
 
+	// O mesmo recorte da barra (em andamento, como estagiário), sem o filtro de área.
+	function linkCasos(idUsuario: number): string {
+		return `/casos?estagiario=${idUsuario}&situacao_deferimento=em_andamento`;
+	}
+
 	function nomeArea(area: string): string {
 		return areaLabels[area] ?? area;
 	}
 </script>
 
-{#snippet tabela(colunas: string[], linhas: (string | number)[][])}
+{#snippet tabela(colunas: string[], linhas: (string | number)[][], links: string[] = [])}
 	<details class="mt-2 text-sm">
 		<summary class="cursor-pointer text-muted-foreground">Ver tabela</summary>
 		<Table.Root>
@@ -117,7 +122,11 @@
 					<Table.Row>
 						{#each linha as valor, i (i)}
 							<Table.Cell class={i ? 'text-right tabular-nums' : 'whitespace-normal'}>
-								{valor}
+								{#if i === 0 && links[l]}
+									<a href={links[l]} class="underline underline-offset-4">{valor}</a>
+								{:else}
+									{valor}
+								{/if}
 							</Table.Cell>
 						{/each}
 					</Table.Row>
@@ -217,7 +226,7 @@
 					{/if}
 				</Card.Title>
 				<Card.Description>
-					Casos em andamento, sem considerar o período.
+					Casos em andamento, sem considerar o período. Clique no nome para ver os casos.
 					{#if data.filtros.areas}
 						Carga parcial: só os casos da área selecionada.
 					{/if}
@@ -234,13 +243,15 @@
 							{ nome: 'Ativo', valores: carga.map((c) => c.ativos) },
 							{ nome: 'Aguardando Deferimento', valores: carga.map((c) => c.aguardando) }
 						]}
+						aoClicarCategoria={(i) => goto(linkCasos(carga[i].id_usuario))}
 					/>
 					{#if carga.some((c) => !c.disponivel)}
 						<p class="text-xs text-muted-foreground">* inativo ou sem vínculo com a unidade</p>
 					{/if}
 					{@render tabela(
 						['Estagiário', 'Ativo', 'Aguardando Deferimento', 'Total'],
-						carga.map((c) => [c.rotulo, c.ativos, c.aguardando, c.total])
+						carga.map((c) => [c.rotulo, c.ativos, c.aguardando, c.total]),
+						carga.map((c) => linkCasos(c.id_usuario))
 					)}
 				{/if}
 			</Card.Content>

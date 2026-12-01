@@ -1903,6 +1903,34 @@ test("dashboard: filtro de estagiário atualiza URL, requisição, gráfico e ta
   expect(errors).toEqual([]);
 });
 
+for (const origem of ["gráfico", "tabela"])
+  test(`dashboard: clicar no nome do estagiário (${origem}) abre os casos dele`, async ({ page }) => {
+    const { errors } = await dashboardSetup(page);
+    const consultas = [];
+    await page.route(/\/api\/caso\/?\?/, async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      consultas.push(params);
+      const items = [{ ...caso, estagiario: { id: 3, nome: "Bruno" } }];
+      await route.fulfill({ json: { success: true, data: { items, total: 1, total_pages: 1, page: 1 } } });
+    });
+    await page.goto("/dashboard");
+    const carga = cargaDashboard(page);
+    if (origem === "gráfico") {
+      // Segunda linha: confere que o índice clicado é o do nome, com o eixo invertido.
+      await carga.locator("[role=img] text", { hasText: "Bruno" }).click();
+    } else {
+      await carga.getByText("Ver tabela").click();
+      await carga.getByRole("link", { name: /^Bruno/ }).click();
+    }
+    await expect(page).toHaveURL(/\/casos\?estagiario=3&situacao_deferimento=em_andamento$/);
+    expect(consultas.at(-1).get("estagiario")).toBe("3");
+    expect(consultas.at(-1).get("situacao_deferimento")).toBe("em_andamento");
+    await expect(page.getByLabel("Deferimento")).toHaveText("Em andamento");
+    await page.getByRole("checkbox", { name: "Estagiário: Bruno" }).click();
+    await expect(page).not.toHaveURL(/estagiario=/);
+    expect(errors).toEqual([]);
+  });
+
 test("dashboard: filtro de área avisa que a carga é parcial", async ({ page }) => {
   const { consultas } = await dashboardSetup(page);
   await page.goto("/dashboard");

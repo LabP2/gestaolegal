@@ -10,11 +10,13 @@
 	let {
 		rotulo,
 		categorias,
-		series
+		series,
+		aoClicarCategoria
 	}: {
 		rotulo: string;
 		categorias: string[];
 		series: { nome: string; valores: number[] }[];
+		aoClicarCategoria?: (indice: number) => void;
 	} = $props();
 
 	// O ECharts não resolve oklch nem variáveis CSS. Pares validados para
@@ -31,6 +33,7 @@
 		const instancia = init(elemento, undefined, { renderer: 'svg' });
 		const observador = new ResizeObserver(() => instancia.resize());
 		observador.observe(elemento);
+		instancia.on('click', { componentType: 'yAxis' }, (p) => aoClicarCategoria?.(p.dataIndex));
 		grafico = instancia;
 		return () => {
 			observador.disconnect();
@@ -67,6 +70,7 @@
 				yAxis: {
 					type: 'category',
 					inverse: true,
+					triggerEvent: !!aoClicarCategoria,
 					// Acima das barras: a borda que separa os segmentos cobriria o eixo.
 					z: 10,
 					data: categorias,
