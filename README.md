@@ -350,6 +350,24 @@ docker compose -f docker-compose.dev.yml up -d --build djen-worker
 
 ---
 
+## Releases
+
+O número é `3.5.<PR>`: o último termo é o número do PR de versão, que é o último
+a entrar antes da release.
+
+1. Abra o PR de versão e use o número dele em `web/package.json` (fonte da página
+   Sobre), `web/package-lock.json`, `pyproject.toml`, `uv.lock` e no texto
+   esperado em `tests/browser/frontend.spec.cjs`.
+2. Com o CI verde, faça o merge no `master` e espere o CI do `master`.
+3. Crie a release `v3.5.<PR>` no commit desse merge, com as mudanças desde a
+   release anterior e, se houver, as migrations e os cuidados para atualizar.
+4. Confira as imagens `3.5.<PR>` da API e do front no GHCR.
+
+O push no `master` publica `latest` e o SHA curto. A tag `v*` publica a imagem
+com o número dela e não altera `latest`. Nenhum dos dois faz deploy em servidor.
+
+---
+
 ## Documentação
 
 - 📖 [Wiki do Projeto](https://github.com/gestaolegalufmg/gestaolegal/wiki) - Documentação completa
