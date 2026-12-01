@@ -1824,3 +1824,138 @@ test("edição de usuário leva à troca de senha sem pedir confirmação quando
   await expect(page).toHaveURL(/\/usuarios\/2\/alterar-senha$/);
   expect(confirmacoes).toBe(0);
 });
+
+const dashboardDados = {
+  totais: { casos: 12, orientacoes: 8, usuarios_ativos: 5 },
+  carga: [
+    { id_usuario: 2, nome: "Ana", ativos: 10, aguardando: 3, total: 13, disponivel: true },
+    { id_usuario: 3, nome: "Bruno", ativos: 5, aguardando: 1, total: 6, disponivel: false },
+    { id_usuario: 4, nome: "Caio", ativos: 0, aguardando: 0, total: 0, disponivel: true },
+  ],
+  sem_estagiario: 4,
+  casos_por_area: [{ area_direito: "civel", quantidade: 12 }],
+  orientacoes_por_area: [{ area_direito: "penal", quantidade: 8 }],
+  opcoes: {
+    orientadores: [{ id: 9, nome: "Olívia" }],
+    estagiarios: [
+      { id: 2, nome: "Ana" },
+      { id: 3, nome: "Bruno" },
+      { id: 4, nome: "Caio" },
+    ],
+  },
+};
+async function dashboardSetup(page, { urole = "prof", responder } = {}) {
+  const state = await setup(page, { user: { ...user, urole } });
+  const consultas = [];
+  await page.route("**/api/relatorio/dashboard**", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    consultas.push(params);
+    const resposta = responder?.(params) ?? { data: dashboardDados };
+    await route.fulfill(
+      resposta.status
+        ? { status: resposta.status, json: { success: false, error: { message: "Falha controlada" } } }
+        : { json: { success: true, data: resposta.data } },
+    );
+  });
+  return { ...state, consultas };
+}
+const cargaDashboard = (page) => page.getByRole("region", { name: "Carga por estagiário" });
+
+test("dashboard: mostra carga, sem estagiário e tabela equivalente", async ({ page }) => {
+  const { errors, consultas } = await dashboardSetup(page);
+  await page.goto("/dashboard");
+  const carga = cargaDashboard(page);
+  await expect(carga.getByText("sem estagiário: 4")).toBeVisible();
+  await expect(carga.locator("[role=img]")).toContainText("* Bruno");
+  await expect(carga.getByText("* inativo ou sem vínculo com a unidade")).toBeVisible();
+  await carga.getByText("Ver tabela").click();
+  await expect(carga.getByRole("row", { name: /^Ana 10 3 13$/ })).toBeVisible();
+  await expect(
+    carga.getByRole("row", { name: /^Bruno \(inativo ou sem vínculo\) 5 1 6$/ }),
+  ).toBeVisible();
+  await expect(carga.getByRole("row", { name: /^Caio 0 0 0$/ })).toBeVisible();
+  await expect(page.locator("[role=img] svg")).toHaveCount(3);
+  await expect(page.getByRole("link", { name: "Dashboard" }).first()).toBeVisible();
+  expect(consultas[0].get("data_inicio")).toMatch(/^\d{4}-01-01$/);
+  expect(errors).toEqual([]);
+});
+
+test("dashboard: filtro de estagiário atualiza URL, requisição, gráfico e tabela", async ({ page }) => {
+  const { consultas, errors } = await dashboardSetup(page, {
+    responder: (p) => ({
+      data: p.get("estagiario")
+        ? { ...dashboardDados, carga: [dashboardDados.carga[0]], sem_estagiario: null }
+        : dashboardDados,
+    }),
+  });
+  await page.goto("/dashboard");
+  const carga = cargaDashboard(page);
+  await carga.getByText("Ver tabela").click();
+  await expect(carga.locator("[role=img]")).toContainText("Bruno");
+  await page.getByLabel("Estagiário", { exact: true }).click();
+  await page.getByRole("option", { name: "Ana" }).click();
+  await expect(page).toHaveURL(/estagiario=2/);
+  await expect(carga.getByRole("row", { name: /Bruno/ })).toHaveCount(0);
+  await expect(carga.getByRole("row", { name: /^Ana 10 3 13$/ })).toBeVisible();
+  await expect(carga.locator("[role=img]")).not.toContainText("Bruno");
+  await expect(carga.getByText(/sem estagiário:/)).toHaveCount(0);
+  expect(consultas.at(-1).get("estagiario")).toBe("2");
+  expect(errors).toEqual([]);
+});
+
+test("dashboard: filtro de área avisa que a carga é parcial", async ({ page }) => {
+  const { consultas } = await dashboardSetup(page);
+  await page.goto("/dashboard");
+  await expect(cargaDashboard(page)).toBeVisible();
+  await expect(page.getByText(/carga parcial/i)).toHaveCount(0);
+  await page.getByLabel("Área do Direito", { exact: true }).click();
+  await page.getByRole("option", { name: "Penal" }).click();
+  await expect(page.getByText(/carga parcial/i)).toBeVisible();
+  expect(consultas.at(-1).get("areas")).toBe("penal");
+});
+
+test("dashboard: período invertido avisa e não consulta", async ({ page }) => {
+  const { consultas } = await dashboardSetup(page);
+  await page.goto("/dashboard?data_inicio=2026-01-01&data_final=2026-06-30");
+  await expect(cargaDashboard(page)).toBeVisible();
+  await page.getByLabel("Data Inicial").fill("2026-12-01");
+  await page.getByLabel("Data Inicial").blur();
+  await expect(page.getByText(/data final deve ser maior/i)).toBeVisible();
+  expect(consultas).toHaveLength(1);
+});
+
+test("dashboard: sem dados mostra vazio", async ({ page }) => {
+  const { errors } = await dashboardSetup(page, {
+    responder: () => ({
+      data: {
+        totais: { casos: 0, orientacoes: 0, usuarios_ativos: 0 },
+        carga: [],
+        sem_estagiario: 0,
+        casos_por_area: [],
+        orientacoes_por_area: [],
+        opcoes: { orientadores: [], estagiarios: [] },
+      },
+    }),
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByText("Nenhum estagiário encontrado.")).toBeVisible();
+  await expect(page.getByText("Nenhum registro no período.")).toHaveCount(2);
+  await expect(page.locator("[role=img] svg")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("dashboard: erro da API mostra a tela de erro", async ({ page }) => {
+  await dashboardSetup(page, { responder: () => ({ status: 500 }) });
+  await page.goto("/dashboard");
+  await expect(page.getByText("Erro do servidor")).toBeVisible();
+});
+
+test("dashboard: papel sem acesso não vê menu e recebe 403", async ({ page }) => {
+  const { consultas } = await dashboardSetup(page, { urole: "estag_direito" });
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Notificações" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Dashboard" })).toHaveCount(0);
+  await page.goto("/dashboard");
+  await expect(page.getByText("Acesso negado")).toBeVisible();
+  expect(consultas).toHaveLength(0);
+});

@@ -23,6 +23,8 @@ export type { Paginated, PaginationMeta } from './paginated';
 export type { Endereco } from './endereco';
 export type { Unidade } from './unidade';
 export type { Caso, ListCaso } from './caso';
+export type { Dashboard, QuantidadePorArea } from './dashboard';
+export { DASHBOARD_PAPEIS } from './dashboard';
 export type {
 	Processo,
 	ListProcesso,
