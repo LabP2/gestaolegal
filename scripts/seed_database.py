@@ -41,6 +41,15 @@ from sqlalchemy.exc import SQLAlchemyError
 metadata = runpy.run_path(
     str(Path(__file__).resolve().parents[1] / "gestaolegal/database/tables.py")
 )["metadata"]
+# Mesmo motivo: a convenção de horários (instantes em UTC) sem o pacote.
+_tempo = runpy.run_path(
+    str(Path(__file__).resolve().parents[1] / "gestaolegal/utils/tempo.py")
+)
+agora_utc = _tempo["agora_utc"]
+brasilia_para_utc = _tempo["brasilia_para_utc"]
+utc_para_brasilia = _tempo["utc_para_brasilia"]
+intervalo_utc_do_dia = _tempo["intervalo_utc_do_dia"]
+dia_util_anterior = _tempo["dia_util_anterior"]
 
 TENANT_PADRAO_SLUG = "daj-ufmg"
 
@@ -238,6 +247,20 @@ class Seed:
             return existente.get("id")
         return self.inserir(tabela, {**dados, **chave})
 
+    def garantir_um(self, nome_tabela: str, chave: dict, **dados):
+        """Insere se não há nenhuma linha com a chave.
+
+        Para tabelas em que o uso da demo cria outras linhas com a mesma chave
+        (fila, ponto, notificações), caso em que `garantir` falharia.
+        """
+        if not self.existe(nome_tabela):
+            return
+        tabela = metadata.tables[nome_tabela]
+        reais = {c.name for c in self._colunas(tabela)}
+        filtro = {k: v for k, v in {**chave, "tenant_id": self.tenant_id}.items() if k in reais}
+        if self.conn.execute(select(tabela.c.id).filter_by(**filtro)).first() is None:
+            self.inserir(tabela, {**dados, **chave})
+
     def endereco(self):
         return self.inserir(metadata.tables["enderecos"], {
             "logradouro": "Rua de Demonstração", "numero": "100",
@@ -245,11 +268,12 @@ class Seed:
             "cidade": "Belo Horizonte", "estado": "MG",
         })
 
-    def carregar(self, senha: str, sigla: str | None, hoje: date):
+    def carregar(self, senha: str, sigla: str | None, hoje: date, agora: datetime):
+        """`agora` é o instante da carga, em UTC; `hoje` é o dia de Brasília."""
         if self.demo.unidade is not None:
             nome_unidade, sigla_unidade = self.demo.unidade
             self.garantir("unidades", {"sigla": sigla_unidade}, nome=nome_unidade,
-                          ativa=True, criado=datetime.combine(hoje, time(9)))
+                          ativa=True, criado=agora)
         unidades = metadata.tables["unidades"]
         query = (
             select(unidades)
@@ -262,7 +286,8 @@ class Seed:
         if not selecionadas:
             raise ValueError("Nenhuma unidade ativa selecionada. Aplique as migrations e confira --unidade.")
 
-        agora = datetime.combine(hoje, time(9))
+        # Horários agendados por pessoas ficam em Brasília (ver utils/tempo.py).
+        agendado = datetime.combine(hoje, time(9))
         usuarios = {}
         base_cpf = self.demo.base_cpf_usuarios
         for numero_usuario, (papel, nome) in enumerate(self.demo.contas, start=1):
@@ -308,8 +333,9 @@ class Seed:
             id_usuario=usuarios["orient"], ativo=False, criado_em=agora,
             id_criado_por=usuarios["admin"], unidade_id=selecionadas[0]["id"])
 
-        for unidade in selecionadas:
+        for posicao, unidade in enumerate(selecionadas):
             unidade_id = unidade["id"]
+            atendidos_unidade = []
             for uid in usuarios.values():
                 self.garantir("usuarios_unidades", {"usuario_id": uid, "unidade_id": unidade_id})
             admin, orient, estag = (usuarios[p] for p in ("admin", "orient", "estag_direito"))
@@ -334,6 +360,7 @@ class Seed:
                     celular="(31) 90000-0000", estado_civil="solteiro", como_conheceu="assist",
                     procurou_outro_local="nao", pj_constituida="nao", status=1,
                     obs=MARCA, endereco_id=self.endereco())
+                atendidos_unidade.append(atendido)
                 if indice <= 10:
                     self.garantir("assistidos", {"id_atendido": atendido},
                         sexo="F" if indice % 2 else "M", profissao="Autônomo",
@@ -367,13 +394,15 @@ class Seed:
                     ("reuniao", -7, "Entrevista inicial"),
                     ("audencia", 7, "Audiência de conciliação"),
                 ), start=1):
-                    self.garantir("eventos", {"id_caso": caso, "descricao": f"[{MARCA}] {descricao}"},
+                    evento = self.garantir("eventos", {"id_caso": caso, "descricao": f"[{MARCA}] {descricao}"},
                         unidade_id=unidade_id, num_evento=numero, tipo=tipo,
                         data_evento=hoje + timedelta(days=dias), data_criacao=agora,
                         id_criado_por=admin, id_usuario_responsavel=estag, status=True)
-                self.garantir("lembretes", {"id_caso": caso, "descricao": f"[{MARCA}] Conferir documentos"},
+                # Vale o último evento: a audiência, que ainda vai acontecer.
+                lembrete = self.garantir("lembretes", {"id_caso": caso, "descricao": f"[{MARCA}] Conferir documentos"},
                     unidade_id=unidade_id, num_lembrete=1, id_do_criador=orient,
-                    id_usuario=estag, data_criacao=agora, data_lembrete=agora + timedelta(days=3), status=True)
+                    id_usuario=estag, data_criacao=agora, data_lembrete=agendado + timedelta(days=3), status=True)
+                self.notificacoes(caso, evento, lembrete, nome, hoje, agora, admin, orient, estag)
                 orientacao = self.garantir("orientacao_juridica", {
                     "unidade_id": unidade_id, "descricao": f"[{MARCA}] Orientação: {assunto}"},
                     area_direito=area, sub_area="familia" if area == "civel" else None,
@@ -382,7 +411,7 @@ class Seed:
                     "id_orientacaoJuridica": orientacao, "id_atendido": atendido})
 
             escala = self.garantir("plantao", {"unidade_id": unidade_id, "nome": f"[{MARCA}] Escala demonstrativa"},
-                data_abertura=agora - timedelta(days=7), data_fechamento=agora + timedelta(days=7),
+                data_abertura=agendado - timedelta(days=7), data_fechamento=agendado + timedelta(days=7),
                 legado=False, cancelado=False)
             # Datas ancoradas na primeira execução mantêm a reexecução idempotente.
             abertura = self.buscar(metadata.tables["plantao"], {"id": escala})["data_abertura"]
@@ -391,7 +420,50 @@ class Seed:
             for uid in (orient, estag):
                 self.garantir("dias_marcados_plantao", {"plantao_id": escala, "id_usuario": uid, "data_marcada": dia},
                     unidade_id=unidade_id, confirmacao="aberto", status=True)
+            self.fila(unidade_id, atendidos_unidade, hoje, agora)
+            # Um turno por unidade: as mesmas contas atuam em todas.
+            self.ponto(unidade_id, (orient, estag), hoje, 8 if posicao % 2 == 0 else 13)
 
+    def fila(self, unidade_id: int, atendidos: list[int], hoje: date, agora: datetime):
+        """Fila do dia da carga: três aguardando, um chamado e um cancelado."""
+        if not self.existe("fila_atendimentos"):
+            return
+        # A fila é do dia de Brasília: logo após a meia-noite, não volta à véspera.
+        inicio, _ = intervalo_utc_do_dia(hoje)
+        # (senha, prioridade, psicologia, status, minutos antes da carga)
+        for atendido, (senha, prioridade, psicologia, status, minutos) in zip(atendidos, (
+            ("N01", 0, 0, 1, 50), ("N02", 0, 0, 2, 40), ("P01", 1, 0, 0, 30),
+            ("N03", 0, 1, 0, 20), ("S01", 2, 0, 0, 10),
+        )):
+            self.garantir_um("fila_atendimentos", {"id_atendido": atendido, "unidade_id": unidade_id},
+                senha=senha, prioridade=prioridade, psicologia=psicologia, status=status,
+                data_criacao=max(inicio, agora - timedelta(minutes=minutos)),
+                data_saida=max(inicio, agora - timedelta(minutes=5)) if status else None)
+
+    def ponto(self, unidade_id: int, usuarios: Sequence[int], hoje: date, hora: int):
+        """Presença do último dia útil, à espera da conferência."""
+        dia = dia_util_anterior(hoje)
+        for uid in usuarios:
+            self.garantir_um("registro_entrada", {"id_usuario": uid, "unidade_id": unidade_id},
+                data_entrada=brasilia_para_utc(datetime.combine(dia, time(hora))),
+                data_saida=brasilia_para_utc(datetime.combine(dia, time(hora + 4))),
+                status=False, confirmacao="aberto")
+
+    def notificacoes(self, caso: int, evento: int, lembrete: int, cliente: str,
+                     hoje: date, agora: datetime, admin: int, orient: int, estag: int):
+        """Avisos que a aplicação criaria para os registros do caso."""
+        for executor, destino, tipo, referencia, acao, detalhe in (
+            (admin, orient, "caso", None, f"Cadastrado no caso {caso}", cliente),
+            (admin, estag, "caso", None, f"Cadastrado no caso {caso}", cliente),
+            (admin, estag, "evento", evento, f"Cadastrado no evento 2 do caso {caso}",
+             "Audiência de conciliação"),
+            (orient, estag, "lembrete", lembrete, f"Cadastrado no lembrete 1 do caso {caso}",
+             "Conferir documentos"),
+        ):
+            self.garantir_um("notificacao", {"id_usu_notificar": destino, "tipo": tipo,
+                                             "id_caso": caso, "id_referencia": referencia},
+                id_executor_acao=executor, acao=acao, detalhe=detalhe,
+                data=hoje, data_criacao=agora, lida=False)
 
     def numerar_processo(self, processo_id: int, numero: str):
         """Dá número CNJ ao processo do seed que ainda não tem.
@@ -471,15 +543,20 @@ def seed_database(engine: Engine, *, senha: str, sigla: str | None = None,
     if desconhecidos:
         # Só os NPJs de demonstração: semear um NPJ real misturaria dados fictícios.
         raise ValueError("Tenant fora da demonstração: " + ", ".join(desconhecidos))
-    hoje = hoje or date.today()
+    if hoje is None:
+        # Sem microssegundos: o MySQL arredondaria para o segundo seguinte.
+        agora = agora_utc().replace(microsecond=0)
+        hoje = utc_para_brasilia(agora).date()
+    else:
+        agora = brasilia_para_utc(datetime.combine(hoje, time(9)))
     criados: Counter[str] = Counter()
     with engine.connect() as conn:
         with conn.begin() as transaction:
-            garantir_plataforma_admin(conn, senha_plataforma, datetime.combine(hoje, time(9)), criados)
+            garantir_plataforma_admin(conn, senha_plataforma, agora, criados)
             for slug in dict.fromkeys(tenants):
                 demo = TENANTS_DEMO[slug]
-                tenant_id = garantir_tenant(conn, demo, datetime.combine(hoje, time(9)), criados)
-                Seed(conn, tenant_id, demo, criados).carregar(senhas.get(slug, senha), sigla, hoje)
+                tenant_id = garantir_tenant(conn, demo, agora, criados)
+                Seed(conn, tenant_id, demo, criados).carregar(senhas.get(slug, senha), sigla, hoje, agora)
             if dry_run:
                 transaction.rollback()
         return criados

@@ -128,6 +128,7 @@ def test_wrapper_sequence(tmp_path, monkeypatch, fail_at, expected):
 set -eu
 case "$*" in
   *--check) step=check ;;
+  *" ps "*) cat "$TEST_ATIVOS" 2>/dev/null || true; exit 0 ;;
   *" stop "*) step=stop ;;
   *" start "*) step=start ;;
   *semear-demo*) step=semear ;;
@@ -139,11 +140,56 @@ if [ "$step" = "$FAIL_AT" ]; then exit 1; fi
     binary.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     monkeypatch.setenv("TEST_LOG", str(tmp_path / "calls"))
+    monkeypatch.setenv("TEST_ATIVOS", str(tmp_path / "ativos"))
     monkeypatch.setenv("FAIL_AT", fail_at)
     result = subprocess.run(["bash", str(scripts / "reset_demo.sh")], cwd="/tmp",
                             capture_output=True, text=True)
     assert (result.returncode == 0) == (fail_at in ("", "semear")), result.stderr
     assert (tmp_path / "calls").read_text().splitlines() == expected
+
+
+def test_wrapper_para_e_religa_workers_ativos(tmp_path, monkeypatch):
+    import os
+    import shutil
+    import subprocess
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copy(resetter.ROOT / "scripts/reset_demo.sh", scripts)
+    binary = tmp_path / "docker"
+    # Simula o estado: depois do stop, o ps não lista mais os workers.
+    binary.write_text('''#!/usr/bin/env bash
+set -eu
+args="$*"
+case "$args" in
+  *" ps "*) cat "$TEST_ATIVOS"; exit 0 ;;
+  *--check) exit 0 ;;
+  *" stop "*) echo "stop ${args##* stop }" >> "$TEST_LOG"; : > "$TEST_ATIVOS" ;;
+  *" start "*) echo "start ${args##* start }" >> "$TEST_LOG" ;;
+  *semear-demo*) exit 0 ;;
+  *) if [ -n "$FAIL_AT" ]; then exit 1; fi ;;
+esac
+''')
+    binary.chmod(0o755)
+    ativos, log = tmp_path / "ativos", tmp_path / "calls"
+    ativos.write_text("api\ndb\ndjen-worker\n")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("TEST_LOG", str(log))
+    monkeypatch.setenv("TEST_ATIVOS", str(ativos))
+
+    def executar(fail_at):
+        monkeypatch.setenv("FAIL_AT", fail_at)
+        log.write_text("")
+        result = subprocess.run(["bash", str(scripts / "reset_demo.sh")], cwd="/tmp",
+                                capture_output=True, text=True)
+        return result.returncode, log.read_text().splitlines()
+
+    # Falha: API e worker ficam parados.
+    assert executar("reset") == (1, ["stop api djen-worker"])
+    # A nova execução ainda sabe qual worker religar, e não liga o que estava parado.
+    assert executar("") == (0, ["stop api djen-worker", "start api djen-worker"])
+    # A lista não sobra para a próxima execução.
+    assert executar("") == (0, ["stop api", "start api"])
 
 
 def _resultado(scalar=None, slugs=()):
