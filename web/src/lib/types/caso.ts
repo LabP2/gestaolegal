@@ -49,3 +49,8 @@ export interface ArquivoCaso {
 	link_arquivo: string;
 	indisponivel_origem: boolean;
 }
+
+/** Papéis que anexam arquivos ao caso (mesma regra do backend). */
+export const CASO_PAPEIS_ANEXAM = ['admin', 'orient', 'prof', 'estag_direito', 'colab_ext'];
+/** Papéis que substituem e excluem arquivos do caso. */
+export const CASO_PAPEIS_GEREM_ANEXOS = ['admin', 'orient', 'prof'];
