@@ -9,6 +9,10 @@ if TYPE_CHECKING:
     from gestaolegal.models.user import UserInfo
 
 
+# "deferido" é legado, mas a API ainda aceita gravá-lo.
+SITUACOES_EM_ANDAMENTO = ("ativo", "deferido", "aguardando_deferimento")
+
+
 @dataclass
 class Caso:
     id_usuario_responsavel: int

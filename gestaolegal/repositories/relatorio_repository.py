@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from gestaolegal.database.tables import (
@@ -10,7 +10,9 @@ from gestaolegal.database.tables import (
     orientacao_juridica,
     registro_entrada,
     usuarios,
+    usuarios_unidades,
 )
+from gestaolegal.models.caso import SITUACOES_EM_ANDAMENTO
 from gestaolegal.repositories.repository import BaseRepository
 
 
@@ -113,6 +115,50 @@ class RelatorioRepository(BaseRepository):
             {"area_direito": row.area_direito, "quantidade": row.quantidade}
             for row in results
         ]
+
+    # --- dashboard --------------------------------------------------------------
+
+    def casos_em_andamento(self, unidade_id: int) -> list[dict]:
+        colunas = (
+            casos.c.id_estagiario,
+            casos.c.id_orientador,
+            casos.c.area_direito,
+            casos.c.situacao_deferimento,
+        )
+        stmt = (
+            select(*colunas, func.count().label("quantidade"))
+            .where(casos.c.status.is_(True))
+            .where(casos.c.unidade_id == unidade_id)
+            .where(casos.c.situacao_deferimento.in_(SITUACOES_EM_ANDAMENTO))
+            .group_by(*colunas)
+        )
+        stmt = self.escopo(stmt, casos)
+        return [dict(row) for row in self.session.execute(stmt).mappings().all()]
+
+    def usuarios_do_dashboard(self, unidade_id: int, ids: set[int]) -> list[dict]:
+        """Usuários vinculados à unidade, mais os de `ids` (mesmo sem vínculo)."""
+        vinculado = usuarios_unidades.c.usuario_id.is_not(None)
+        stmt = (
+            select(
+                usuarios.c.id,
+                usuarios.c.nome,
+                usuarios.c.urole,
+                usuarios.c.status,
+                vinculado.label("vinculado"),
+            )
+            .outerjoin(
+                usuarios_unidades,
+                and_(
+                    usuarios_unidades.c.usuario_id == usuarios.c.id,
+                    usuarios_unidades.c.unidade_id == unidade_id,
+                    self.no_tenant(usuarios_unidades),
+                ),
+            )
+            .where(or_(vinculado, usuarios.c.id.in_(ids)))
+            .order_by(usuarios.c.nome.asc(), usuarios.c.id.asc())
+        )
+        stmt = self.escopo(stmt, usuarios)
+        return [dict(row) for row in self.session.execute(stmt).mappings().all()]
 
     # --- horários de chegada e saída -----------------------------------------
 

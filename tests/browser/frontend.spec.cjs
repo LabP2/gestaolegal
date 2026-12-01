@@ -1824,3 +1824,237 @@ test("edição de usuário leva à troca de senha sem pedir confirmação quando
   await expect(page).toHaveURL(/\/usuarios\/2\/alterar-senha$/);
   expect(confirmacoes).toBe(0);
 });
+
+const dashboardDados = {
+  totais: { casos: 12, orientacoes: 8, usuarios_ativos: 5 },
+  carga: [
+    { id_usuario: 2, nome: "Ana", ativos: 10, aguardando: 3, total: 13, disponivel: true },
+    { id_usuario: 3, nome: "Bruno", ativos: 5, aguardando: 1, total: 6, disponivel: false },
+    { id_usuario: 4, nome: "Caio", ativos: 0, aguardando: 0, total: 0, disponivel: true },
+  ],
+  sem_estagiario: 4,
+  casos_por_area: [{ area_direito: "civel", quantidade: 12 }],
+  orientacoes_por_area: [{ area_direito: "penal", quantidade: 8 }],
+  opcoes: {
+    orientadores: [{ id: 9, nome: "Olívia" }],
+    estagiarios: [
+      { id: 2, nome: "Ana" },
+      { id: 3, nome: "Bruno" },
+      { id: 4, nome: "Caio" },
+    ],
+  },
+};
+async function dashboardSetup(page, { urole = "prof", responder } = {}) {
+  const state = await setup(page, { user: { ...user, urole } });
+  const consultas = [];
+  await page.route("**/api/relatorio/dashboard**", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    consultas.push(params);
+    const resposta = responder?.(params) ?? { data: dashboardDados };
+    await route.fulfill(
+      resposta.status
+        ? { status: resposta.status, json: { success: false, error: { message: "Falha controlada" } } }
+        : { json: { success: true, data: resposta.data } },
+    );
+  });
+  return { ...state, consultas };
+}
+const cargaDashboard = (page) => page.getByRole("region", { name: "Carga por estagiário" });
+
+test("dashboard: mostra carga, sem estagiário e tabela equivalente", async ({ page }) => {
+  const { errors, consultas } = await dashboardSetup(page);
+  await page.goto("/dashboard");
+  const carga = cargaDashboard(page);
+  await expect(carga.getByText("sem estagiário: 4")).toBeVisible();
+  await expect(carga.locator("[role=img]")).toContainText("* Bruno");
+  await expect(carga.getByText("* inativo ou sem vínculo com a unidade")).toBeVisible();
+  await carga.getByText("Ver tabela").click();
+  await expect(carga.getByRole("row", { name: /^Ana 10 3 13$/ })).toBeVisible();
+  await expect(
+    carga.getByRole("row", { name: /^Bruno \(inativo ou sem vínculo\) 5 1 6$/ }),
+  ).toBeVisible();
+  await expect(carga.getByRole("row", { name: /^Caio 0 0 0$/ })).toBeVisible();
+  await expect(page.locator("[role=img] svg")).toHaveCount(3);
+  await expect(page.getByRole("link", { name: "Dashboard" }).first()).toBeVisible();
+  expect(consultas[0].get("data_inicio")).toMatch(/^\d{4}-01-01$/);
+  expect(errors).toEqual([]);
+});
+
+test("dashboard: filtro de estagiário atualiza URL, requisição, gráfico e tabela", async ({ page }) => {
+  const { consultas, errors } = await dashboardSetup(page, {
+    responder: (p) => ({
+      data: p.get("estagiario")
+        ? { ...dashboardDados, carga: [dashboardDados.carga[0]], sem_estagiario: null }
+        : dashboardDados,
+    }),
+  });
+  await page.goto("/dashboard");
+  const carga = cargaDashboard(page);
+  await carga.getByText("Ver tabela").click();
+  await expect(carga.locator("[role=img]")).toContainText("Bruno");
+  await page.getByLabel("Estagiário", { exact: true }).click();
+  await page.getByRole("option", { name: "Ana" }).click();
+  await expect(page).toHaveURL(/estagiario=2/);
+  await expect(carga.getByRole("row", { name: /Bruno/ })).toHaveCount(0);
+  await expect(carga.getByRole("row", { name: /^Ana 10 3 13$/ })).toBeVisible();
+  await expect(carga.locator("[role=img]")).not.toContainText("Bruno");
+  await expect(carga.getByText(/sem estagiário:/)).toHaveCount(0);
+  expect(consultas.at(-1).get("estagiario")).toBe("2");
+  expect(errors).toEqual([]);
+});
+
+for (const origem of ["gráfico", "tabela"])
+  test(`dashboard: clicar no nome do estagiário (${origem}) abre os casos dele`, async ({ page }) => {
+    const { errors } = await dashboardSetup(page);
+    const consultas = [];
+    await page.route(/\/api\/caso\/?\?/, async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      consultas.push(params);
+      const items = [{ ...caso, estagiario: { id: 3, nome: "Bruno" } }];
+      await route.fulfill({ json: { success: true, data: { items, total: 1, total_pages: 1, page: 1 } } });
+    });
+    await page.goto("/dashboard");
+    const carga = cargaDashboard(page);
+    if (origem === "gráfico") {
+      // Segunda linha: confere que o índice clicado é o do nome, com o eixo invertido.
+      await carga.locator("[role=img] text", { hasText: "Bruno" }).click();
+    } else {
+      await carga.getByText("Ver tabela").click();
+      await carga.getByRole("link", { name: /^Bruno/ }).click();
+    }
+    await expect(page).toHaveURL(/\/casos\?estagiario=3&situacao_deferimento=em_andamento$/);
+    expect(consultas.at(-1).get("estagiario")).toBe("3");
+    expect(consultas.at(-1).get("situacao_deferimento")).toBe("em_andamento");
+    await expect(page.getByLabel("Deferimento")).toHaveText("Em andamento");
+    await page.getByRole("checkbox", { name: "Estagiário: Bruno" }).click();
+    await expect(page).not.toHaveURL(/estagiario=/);
+    expect(errors).toEqual([]);
+  });
+
+test("dashboard: filtro de área avisa que a carga é parcial", async ({ page }) => {
+  const { consultas } = await dashboardSetup(page);
+  await page.goto("/dashboard");
+  await expect(cargaDashboard(page)).toBeVisible();
+  await expect(page.getByText(/carga parcial/i)).toHaveCount(0);
+  await page.getByLabel("Área do Direito", { exact: true }).click();
+  await page.getByRole("option", { name: "Penal" }).click();
+  await expect(page.getByText(/carga parcial/i)).toBeVisible();
+  expect(consultas.at(-1).get("areas")).toBe("penal");
+});
+
+test("dashboard: período invertido avisa e não consulta", async ({ page }) => {
+  const { consultas } = await dashboardSetup(page);
+  await page.goto("/dashboard?data_inicio=2026-01-01&data_final=2026-06-30");
+  await expect(cargaDashboard(page)).toBeVisible();
+  await page.getByLabel("Data Inicial").fill("2026-12-01");
+  await page.getByLabel("Data Inicial").blur();
+  await expect(page.getByText(/data final deve ser maior/i)).toBeVisible();
+  expect(consultas).toHaveLength(1);
+});
+
+test("dashboard: sem dados mostra vazio", async ({ page }) => {
+  const { errors } = await dashboardSetup(page, {
+    responder: () => ({
+      data: {
+        totais: { casos: 0, orientacoes: 0, usuarios_ativos: 0 },
+        carga: [],
+        sem_estagiario: 0,
+        casos_por_area: [],
+        orientacoes_por_area: [],
+        opcoes: { orientadores: [], estagiarios: [] },
+      },
+    }),
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByText("Nenhum estagiário encontrado.")).toBeVisible();
+  await expect(page.getByText("Nenhum registro no período.")).toHaveCount(2);
+  await expect(page.locator("[role=img] svg")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("dashboard: erro da API mostra a tela de erro", async ({ page }) => {
+  await dashboardSetup(page, { responder: () => ({ status: 500 }) });
+  await page.goto("/dashboard");
+  await expect(page.getByText("Erro do servidor")).toBeVisible();
+});
+
+test("dashboard: papel sem acesso não vê menu e recebe 403", async ({ page }) => {
+  const { consultas } = await dashboardSetup(page, { urole: "estag_direito" });
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Notificações" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Dashboard" })).toHaveCount(0);
+  await page.goto("/dashboard");
+  await expect(page.getByText("Acesso negado")).toBeVisible();
+  expect(consultas).toHaveLength(0);
+});
+
+test("dashboard: troca de unidade não mostra números antigos com o nome novo", async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: "Nova Lima", sigla: "NL", ativa: true }];
+  await setup(page, { user: { ...user, urole: "prof", unidades: duas } });
+  await page.route("**/api/relatorio/dashboard**", async (route) => {
+    const nl = route.request().headers()["x-unidade-id"] === "2";
+    if (nl) await new Promise((r) => setTimeout(r, 2000));
+    await route.fulfill({
+      json: { success: true, data: { ...dashboardDados, sem_estagiario: nl ? 99 : 4 } },
+    });
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByText("Unidade: Belo Horizonte")).toBeVisible();
+  await page.getByLabel("Unidade ativa").click();
+  await page.getByRole("option", { name: "Nova Lima" }).click();
+  await expect(page.getByText("Atualizando...")).toBeVisible({ timeout: 1500 });
+  await expect(page.getByText("Unidade: Nova Lima")).toHaveCount(0);
+  await expect(page.getByText("sem estagiário: 99")).toBeVisible();
+  await expect(page.getByText("Unidade: Nova Lima")).toBeVisible();
+});
+
+test("dashboard: digitar a data consulta uma vez e não avisa no meio", async ({ page }) => {
+  const { consultas } = await dashboardSetup(page);
+  await page.goto("/dashboard?data_inicio=2024-01-01&data_final=2026-06-30");
+  await expect(cargaDashboard(page)).toBeVisible();
+  await page.getByLabel("Data Final").focus();
+  // Dia e mês iguais: a ordem dos campos depende do idioma do navegador.
+  await page.keyboard.type("02022025", { delay: 120 });
+  await expect(page).toHaveURL(/data_final=2025-02-02/);
+  await page.waitForTimeout(800);
+  expect(consultas).toHaveLength(2);
+  await expect(page.getByText(/data final deve ser maior/i)).toHaveCount(0);
+});
+
+test("dashboard: segundo filtro durante o carregamento preserva o primeiro", async ({ page }) => {
+  const { consultas } = await dashboardSetup(page);
+  await page.route("**/api/relatorio/dashboard**", async (route) => {
+    if (route.request().url().includes("areas=penal"))
+      await new Promise((r) => setTimeout(r, 2500));
+    await route.fallback();
+  });
+  await page.goto("/dashboard");
+  await page.getByLabel("Área do Direito", { exact: true }).click();
+  await page.getByRole("option", { name: "Penal" }).click();
+  await page.getByLabel("Estagiário", { exact: true }).click();
+  await page.getByRole("option", { name: "Ana" }).click();
+  await expect(page).toHaveURL(/areas=penal.*estagiario=2/, { timeout: 8000 });
+  expect(consultas.at(-1).get("areas")).toBe("penal");
+  expect(consultas.at(-1).get("estagiario")).toBe("2");
+});
+
+test("dashboard: data recém-digitada não se perde ao escolher outro filtro", async ({ page }) => {
+  await dashboardSetup(page);
+  await page.goto("/dashboard?data_inicio=2026-01-01&data_final=2026-06-30");
+  await page.getByLabel("Data Inicial").fill("2026-03-01");
+  await page.getByLabel("Estagiário", { exact: true }).click();
+  await page.getByRole("option", { name: "Ana" }).click();
+  await expect(page).toHaveURL(/estagiario=2/);
+  await page.waitForTimeout(900);
+  await expect(page).toHaveURL(/data_inicio=2026-03-01.*estagiario=2/);
+});
+
+test("dashboard: sair logo após mudar a data não volta para o dashboard", async ({ page }) => {
+  await dashboardSetup(page);
+  await page.goto("/dashboard?data_inicio=2026-01-01&data_final=2026-06-30");
+  await page.getByLabel("Data Inicial").fill("2026-03-01");
+  await page.getByRole("link", { name: "Sobre" }).click();
+  await expect(page).toHaveURL(/\/sobre$/);
+  await page.waitForTimeout(900);
+  await expect(page).toHaveURL(/\/sobre$/);
+});

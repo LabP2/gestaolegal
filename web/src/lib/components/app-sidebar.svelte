@@ -16,7 +16,8 @@
 	import NewspaperIcon from '@lucide/svelte/icons/newspaper';
 	import ScaleIcon from '@lucide/svelte/icons/scale';
 	import InfoIcon from '@lucide/svelte/icons/info';
-	import { PROCESSO_PAPEIS_SEM_CASO } from '#lib/types/index.ts';
+	import DashboardIcon from '@lucide/svelte/icons/layout-dashboard';
+	import { DASHBOARD_PAPEIS, PROCESSO_PAPEIS_SEM_CASO } from '#lib/types/index.ts';
 
 	type NavItem = ItemComPapeis & {
 		title: string;
@@ -158,6 +159,13 @@
 			url: '/unidades',
 			icon: BuildingIcon,
 			roles: ['admin'],
+			items: []
+		},
+		{
+			title: 'Dashboard',
+			url: '/dashboard',
+			icon: DashboardIcon,
+			roles: DASHBOARD_PAPEIS,
 			items: []
 		},
 		{

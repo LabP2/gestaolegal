@@ -1655,6 +1655,36 @@ def test_filter_user_continua_so_responsavel_e_lista_traz_estagiario(
     assert caso["estagiario"]["nome"]
 
 
+def test_filter_casos_em_andamento_do_estagiario(
+    client: FlaskClient,
+    auth_headers: dict[str, str],
+    non_admin_id: int,
+    sample_caso_data: dict[str, Any],
+) -> None:
+    def criar(situacao: str, **papeis: int) -> int:
+        dados = {**sample_caso_data, "id_usuario_responsavel": 1, **papeis}
+        dados["situacao_deferimento"] = situacao
+        return get_success_data(client.post("/api/caso/", json=dados, headers=auth_headers))["id"]
+
+    em_andamento = [
+        criar(situacao, id_estagiario=non_admin_id)
+        for situacao in ("ativo", "deferido", "aguardando_deferimento")
+    ]
+    arquivado = criar("arquivado", id_estagiario=non_admin_id)
+    # Mesma pessoa em outro papel não entra na carga de estagiário.
+    outro_papel = criar("ativo", id_orientador=non_admin_id)
+    # O banco é compartilhado: compara só os casos criados aqui.
+    criados = {*em_andamento, arquivado, outro_papel}
+
+    estagiario = f"per_page=100&estagiario={non_admin_id}"
+    listados = criados & set(_ids_listados(client, auth_headers, estagiario))
+    assert listados == {*em_andamento, arquivado}
+    listados = criados & set(
+        _ids_listados(client, auth_headers, f"{estagiario}&situacao_deferimento=em_andamento")
+    )
+    assert listados == set(em_andamento)
+
+
 def test_upload_arquivo_too_large_returns_portuguese_message(
     client: FlaskClient,
     auth_headers: dict[str, str],

@@ -26,6 +26,7 @@
 		"@tailwindcss/vite": "^4.3.5",
 		"bits-ui": "^2.11.4",
 		"clsx": "^2.1.1",
+		"echarts": "6.1.0",
 		"esbuild": "^0.28.2",
 		"formsnap": "^2.1.0",
 		"mode-watcher": "^1.1.0",

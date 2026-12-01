@@ -11,6 +11,8 @@
 	import UserIcon from '@lucide/svelte/icons/user';
 	import UserCogIcon from '@lucide/svelte/icons/user-cog';
 	import UsersIcon from '@lucide/svelte/icons/users';
+	import DashboardIcon from '@lucide/svelte/icons/layout-dashboard';
+	import { DASHBOARD_PAPEIS } from '#lib/types/index.ts';
 	import type { Component } from 'svelte';
 	import type { PageData } from './$types';
 
@@ -32,6 +34,7 @@
 		{ href: '/plantao/orientacoes-juridicas', icon: FileTextIcon, label: 'Ori. Jurídicas' },
 		{ href: '/notificacoes', icon: BellIcon, label: 'Notificações' },
 		{ href: '/arquivos', icon: FolderIcon, label: 'Arquivos' },
+		{ href: '/dashboard', icon: DashboardIcon, label: 'Dashboard', roles: DASHBOARD_PAPEIS },
 		{
 			href: '/relatorios',
 			icon: ChartBarIcon,

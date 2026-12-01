@@ -487,6 +487,7 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("GET", "/api/relatorio/casos-por-status"): Rota("colecao", query=PERIODO),
     ("GET", "/api/relatorio/casos-por-orientacao"): Rota("colecao", query=PERIODO),
     ("GET", "/api/relatorio/horarios"): Rota("colecao", query=PERIODO),
+    ("GET", "/api/relatorio/dashboard"): Rota("colecao", query=PERIODO),
     # --- roteiro ---
     ("GET", "/api/roteiro"): Rota("colecao"),
     ("PUT", "/api/roteiro/"): Rota("escrita", json=lambda _: {"area_direito": "civel", "link": "https://outro-npj.br"}),
