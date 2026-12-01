@@ -252,10 +252,12 @@ executa depois do seed.
 
 ### Reset automático do banco de demo
 
-`scripts/reset_demo.sh` para a API, **apaga e recria o banco inteiro**, com
-todos os NPJs, aplica as migrations e executa `seed_database.py` nos dois NPJs
+`scripts/reset_demo.sh` para a API e os workers do DJEN ativos, **apaga e recria
+o banco inteiro**, com todos os NPJs, aplica as migrations e executa `seed_database.py` nos dois NPJs
 de demonstração. Em seguida roda `flask djen semear-demo` (veja acima); se
-essa etapa falhar, a API sobe sem as publicações fictícias. As contas e senhas voltam aos valores do seed a cada execução.
+essa etapa falhar, a API sobe sem as publicações fictícias. Só voltam os workers
+que estavam ativos; se o reset falhar, a lista fica em `.reset-demo.workers`
+para a próxima execução. As contas e senhas voltam aos valores do seed a cada execução.
 
 As senhas seguem as mesmas variáveis do seed (`SEED_PASSWORD`,
 `SEED_PASSWORD_DAJ_UFMG`, `SEED_PASSWORD_NPJ_DEMO` e
