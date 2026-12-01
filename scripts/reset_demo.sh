@@ -15,10 +15,20 @@ semear=("${compose[@]}" run --rm --no-deps -T --entrypoint flask "$service" --ap
 
 # Valida o alvo antes de interromper a API.
 "${run[@]}" --check
-"${compose[@]}" stop "$service"
-# Se falhar, deixa a API parada para não servir um banco parcial.
+# Os workers do DJEN também usam o banco. Só voltam os que estavam ativos; a
+# lista fica em arquivo para uma nova execução após falha ainda religá-los.
+lista=.reset-demo.workers
+ativos="$("${compose[@]}" ps --services --status running --status restarting)"
+for worker in djen-worker djen-ml-worker; do
+  if grep -qx "$worker" <<< "$ativos"; then echo "$worker" >> "$lista"; fi
+done
+workers=()
+if [ -f "$lista" ]; then mapfile -t workers < <(sort -u "$lista"); fi
+"${compose[@]}" stop "$service" "${workers[@]}"
+# Se falhar, deixa a API e os workers parados para não servir um banco parcial.
 "${run[@]}"
 # Publicações fictícias são acessório: se falharem, a demo sobe sem elas.
 "${semear[@]}" || echo 'reset-demo: publicações fictícias do DJEN não foram criadas.'
-"${compose[@]}" start "$service"
+"${compose[@]}" start "$service" "${workers[@]}"
+rm -f "$lista"
 echo 'reset-demo: API iniciada.'

@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import bcrypt
 import pytest
@@ -543,3 +543,87 @@ def test_cli_recusa_senha_curta(cli, monkeypatch, capsys, variavel):
     assert main([]) == 1
     cli.assert_not_called()
     assert variavel in capsys.readouterr().err
+
+
+def linhas(engine, tabela):
+    with engine.connect() as conn:
+        return conn.execute(select(metadata.tables[tabela])).mappings().all()
+
+
+def fixar_agora(monkeypatch, agora):
+    monkeypatch.setattr("scripts.seed_database.agora_utc", lambda: agora)
+
+
+def test_instantes_em_utc_e_dia_de_brasilia(engine, monkeypatch):
+    # 22h30 de 30/11 em Brasília; em UTC já é 01/12.
+    agora = datetime(2026, 12, 1, 1, 30)
+    fixar_agora(monkeypatch, agora)
+    seed_database(engine, senha="123456")
+    for tabela in ("casos", "eventos", "lembretes", "orientacao_juridica", "notificacao"):
+        assert {r["data_criacao"] for r in linhas(engine, tabela)} == {agora}, tabela
+    assert {u["criado"] for u in linhas(engine, "usuarios")} == {agora}
+    assert {u["data_entrada"] for u in linhas(engine, "usuarios")} == {date(2026, 11, 30)}
+    assert {n["data"] for n in linhas(engine, "notificacao")} == {date(2026, 11, 30)}
+    # Agendados por pessoas: horário de Brasília, como digitado.
+    assert {p["data_abertura"] for p in linhas(engine, "plantao")} == {datetime(2026, 11, 23, 9)}
+    assert {r["data_lembrete"] for r in linhas(engine, "lembretes")} == {datetime(2026, 12, 3, 9)}
+
+
+@pytest.mark.parametrize("agora", [
+    datetime(2026, 12, 1, 3, 2),  # 0h02 em Brasília, horário do reset
+    datetime(2026, 12, 2, 2, 59),  # 23h59 em Brasília
+])
+def test_fila_fica_no_dia_de_brasilia_e_nunca_no_futuro(engine, monkeypatch, agora):
+    fixar_agora(monkeypatch, agora)
+    seed_database(engine, senha="123456")
+    fila = linhas(engine, "fila_atendimentos")
+    assert len(fila) == 10
+    inicio = datetime(2026, 12, 1, 3)
+    for item in fila:
+        assert inicio <= item["data_criacao"] <= agora < inicio + timedelta(days=1)
+        assert (item["data_saida"] is None) == (item["status"] == 0)
+        if item["data_saida"]:
+            assert item["data_criacao"] <= item["data_saida"] <= agora
+    for unidade in (7, 12):
+        assert sorted(i["senha"] for i in fila if i["unidade_id"] == unidade) == [
+            "N01", "N02", "N03", "P01", "S01"]
+
+
+def test_ponto_do_ultimo_dia_util_em_utc(engine):
+    # Segunda-feira: a conferência olha para a sexta.
+    seed_database(engine, senha="123456", hoje=date(2026, 11, 30))
+    ponto = linhas(engine, "registro_entrada")
+    assert len(ponto) == 4
+    assert {p["data_entrada"] for p in ponto} == {
+        datetime(2026, 11, 27, 11), datetime(2026, 11, 27, 16)}
+    assert all(p["data_saida"] - p["data_entrada"] == timedelta(hours=4) for p in ponto)
+    assert not any(p["status"] for p in ponto)
+
+
+def test_notificacoes_apontam_para_registros_do_caso(engine):
+    seed_database(engine, senha="123456")
+    avisos = linhas(engine, "notificacao")
+    assert len(avisos) == 16
+    eventos = {e["id"]: e for e in linhas(engine, "eventos")}
+    lembretes = {item["id"]: item for item in linhas(engine, "lembretes")}
+    for aviso in avisos:
+        assert aviso["id_executor_acao"] != aviso["id_usu_notificar"]
+        alvo = {"evento": eventos, "lembrete": lembretes}.get(aviso["tipo"])
+        if alvo:
+            assert alvo[aviso["id_referencia"]]["id_caso"] == aviso["id_caso"]
+        if aviso["tipo"] == "evento":
+            evento = alvo[aviso["id_referencia"]]
+            assert evento["tipo"] == "audencia" and evento["num_evento"] == 2
+
+
+def test_reexecucao_tolera_fila_ponto_e_avisos_criados_no_uso(engine):
+    seed_database(engine, senha="123456")
+    with engine.begin() as conn:
+        for nome in ("fila_atendimentos", "registro_entrada", "notificacao"):
+            tabela = metadata.tables[nome]
+            for linha in conn.execute(select(tabela)).mappings().all():
+                conn.execute(tabela.insert().values(
+                    **{k: v for k, v in linha.items() if k != "id"}))
+    antes = snapshot(engine)
+    assert not seed_database(engine, senha="123456")
+    assert snapshot(engine) == antes

@@ -72,19 +72,15 @@ definição de senha, reaproveitando a infraestrutura de
 `paridade-v2-v3.md`.
 
 
-## Permissões: deferimento e arquivos de casos
+## Permissões: deferimento de casos
 
 As rotas de edição, deferimento e indeferimento de casos continuam exigindo
 apenas autenticação, sem a restrição por papel pedida no
-[#203](https://github.com/gestaolegalufmg/gestaolegal/issues/203). Upload,
-substituição e exclusão de arquivos de casos também continuam sem listas
-específicas de papéis, conforme
-[#159](https://github.com/gestaolegalufmg/gestaolegal/issues/159).
+[#203](https://github.com/gestaolegalufmg/gestaolegal/issues/203).
 
-O filtro por unidade e o armazenamento privado não substituem essas regras.
-É preciso definir a política de acesso e aplicá-la na API e na interface.
-A wiki descreve o comportamento implementado; isso não encerra os pedidos
-de alteração das permissões.
+O filtro por unidade não substitui essa regra. É preciso definir a política de
+acesso e aplicá-la na API e na interface. A wiki descreve o comportamento
+implementado; isso não encerra os pedidos de alteração das permissões.
 
 ## Formulários: especificação e preservação de dados
 

@@ -190,6 +190,7 @@ scripts/helton/obra/arquivar-plano.sh
 
 # Lock local do reset de demonstração
 .reset-demo.lock
+.reset-demo.workers
 reset-demo.log
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).

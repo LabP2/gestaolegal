@@ -25,6 +25,7 @@ export type { Unidade } from './unidade';
 export type { Caso, ListCaso } from './caso';
 export type { Dashboard, QuantidadePorArea } from './dashboard';
 export { DASHBOARD_PAPEIS } from './dashboard';
+export { CASO_PAPEIS_ANEXAM, CASO_PAPEIS_GEREM_ANEXOS } from './caso';
 export type {
 	Processo,
 	ListProcesso,

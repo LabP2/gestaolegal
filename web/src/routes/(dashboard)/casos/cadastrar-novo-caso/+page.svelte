@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CasoForm from '#lib/forms/caso-form.svelte';
+	import { CASO_PAPEIS_ANEXAM } from '#lib/types/index.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -21,6 +22,7 @@
 			onError={handleError}
 			isCreateMode={true}
 			currentUserId={data.me?.id}
+			podeAnexar={CASO_PAPEIS_ANEXAM.includes(data.me?.urole ?? '')}
 			usuarios={data.usuarios}
 			assistidos={data.assistidos}
 		/>

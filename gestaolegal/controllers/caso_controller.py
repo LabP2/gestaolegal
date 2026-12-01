@@ -31,6 +31,11 @@ from gestaolegal.utils.StringBool import StringBool
 
 caso_controller = Blueprint("caso_api", __name__)
 
+# Arquivos do caso (#159): todos veem e baixam; colaborador de projeto não mexe.
+# Substituir apaga o PDF anterior do volume, por isso segue a regra de excluir.
+PAPEIS_ANEXAM = ("admin", "orient", "prof", "estag_direito", "colab_ext")
+PAPEIS_GEREM_ANEXOS = ("admin", "orient", "prof")
+
 
 def _anexos_do_form() -> list[FileStorage]:
     # Aceita também o nome singular usado por clientes anteriores.
@@ -438,7 +443,7 @@ def get_arquivos_by_caso(caso_id: int):
 
 
 @caso_controller.route("/<int:caso_id>/arquivos", methods=["POST"])
-@authenticated
+@authorized(*PAPEIS_ANEXAM)
 def upload_arquivo_caso(caso_id: int):
     caso_service = CasoService()
 
@@ -469,7 +474,7 @@ def download_arquivo_caso(caso_id: int, arquivo_id: int):
 
 
 @caso_controller.route("/<int:caso_id>/arquivos/<int:arquivo_id>", methods=["PUT"])
-@authenticated
+@authorized(*PAPEIS_GEREM_ANEXOS)
 def replace_arquivo_caso(caso_id: int, arquivo_id: int):
     caso_service = CasoService()
 
@@ -482,7 +487,7 @@ def replace_arquivo_caso(caso_id: int, arquivo_id: int):
 
 
 @caso_controller.route("/<int:caso_id>/arquivos/<int:arquivo_id>", methods=["DELETE"])
-@authenticated
+@authorized(*PAPEIS_GEREM_ANEXOS)
 def delete_arquivo_caso(caso_id: int, arquivo_id: int):
     caso_service = CasoService()
     caso_service.delete_arquivo(arquivo_id, caso_id)
