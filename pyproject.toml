@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gestaolegal"
-version = "3.5.1"
+version = "3.5.447"
 description = "Sistema de Gestão Legal"
 requires-python = ">=3.11"
 dependencies = [
