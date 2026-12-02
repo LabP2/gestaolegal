@@ -26,7 +26,7 @@ const baseUserFormSchema = z
 
 		status: z.boolean().default(true),
 
-		rg: z.string().min(1, 'RG é obrigatório').max(18, 'RG deve ter no máximo 18 caracteres'),
+		rg: z.string().max(18, 'RG deve ter no máximo 18 caracteres'),
 
 		cpf: z
 			.string()

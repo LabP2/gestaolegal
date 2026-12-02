@@ -63,7 +63,7 @@ const assistidoFieldsSchema = z
 			error: 'Selecione a raça/cor'
 		}),
 
-		rg: z.string().min(1, 'RG é obrigatório').max(50, 'RG deve ter no máximo 50 caracteres'),
+		rg: z.string().max(50, 'RG deve ter no máximo 50 caracteres'),
 
 		grau_instrucao: z.enum(
 			[

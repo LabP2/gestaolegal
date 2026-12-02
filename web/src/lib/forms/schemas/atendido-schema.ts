@@ -161,7 +161,6 @@ const baseAtendidoFormSchema = z
 					!!data.nome_repres_legal &&
 					!!data.cpf_repres_legal &&
 					!!data.contato_repres_legal &&
-					!!data.rg_repres_legal &&
 					!!data.nascimento_repres_legal
 				);
 			}

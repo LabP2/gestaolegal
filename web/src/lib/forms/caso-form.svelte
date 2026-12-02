@@ -105,39 +105,51 @@
 		resetForm: false,
 		taintedMessage: 'Tem certeza que deseja sair? Você perderá qualquer alteração não salva.',
 		onUpdate: async ({ form, result }) => {
-			try {
-				if (result.type === 'failure') {
-					toast.error('Por favor resolva os erros de preenchimento');
-					return;
-				}
+			if (result.type === 'failure') {
+				toast.error('Por favor resolva os erros de preenchimento');
+				return;
+			}
 
-				const responseData = isCreateMode
+			let responseData: Caso;
+			try {
+				responseData = isCreateMode
 					? await api.post<Caso>('caso', form.data)
 					: await api.put<Caso>(`caso/${casoId}`, form.data);
-
-				if (isCreateMode && selectedFiles.length > 0) {
-					await uploadArquivos(responseData.id);
-				}
-
-				toast.success(isCreateMode ? 'Caso criado com sucesso!' : 'Caso atualizado com sucesso!');
-
-				// Use custom onUpdate callback if provided
-				if (onUpdate) {
-					onUpdate(responseData);
-				} else {
-					// refreshAll so the destination view reloads fresh data instead of
-					// showing the pre-edit values from SvelteKit's cached load.
-					await goto(`/casos/${responseData.id}`, { refreshAll: true });
-				}
 			} catch (err) {
 				if (err instanceof ApiException) {
 					toast.error(err.message);
-					onError?.(err);
 				} else {
 					console.error('Caso form error:', err);
 					toast.error('Erro ao salvar caso. Por favor, tente novamente.');
-					onError?.(err);
 				}
+				onError?.(err);
+				return;
+			}
+
+			// Daqui em diante o caso já está gravado: nenhuma falha pode pedir
+			// "tente novamente", senão cada tentativa cria um caso duplicado.
+			if (isCreateMode && selectedFiles.length > 0) {
+				await uploadArquivos(responseData.id);
+			}
+
+			toast.success(
+				isCreateMode
+					? `Caso nº ${responseData.id} criado com sucesso!`
+					: 'Caso atualizado com sucesso!'
+			);
+
+			if (onUpdate) {
+				onUpdate(responseData);
+				return;
+			}
+			const destino = `/casos/${responseData.id}`;
+			try {
+				// refreshAll so the destination view reloads fresh data instead of
+				// showing the pre-edit values from SvelteKit's cached load.
+				await goto(destino, { refreshAll: true });
+			} catch (err) {
+				console.error('Falha ao abrir o caso salvo:', err);
+				location.assign(destino);
 			}
 		}
 	});
