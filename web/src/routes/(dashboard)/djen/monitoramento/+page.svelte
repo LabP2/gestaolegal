@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
 	import { api } from '#lib/api-client.ts';
 	import { definirUnidadeAtiva } from '#lib/stores/unidade.ts';
@@ -82,7 +83,8 @@
 		const tipoConsultado = item?.tipo || aba;
 		const numeroConsultado = (item?.valor || valor).replace(/\D/g, '');
 		ocupado = true;
-		buscaEmAndamento = (historico ? 'todo o histórico de ' : '') + (item?.valor || valor);
+		buscaEmAndamento =
+			(historico ? 'todo o histórico de ' : '') + formatarCnj(item?.valor || valor);
 		try {
 			const resultado = await api.post<
 				{ status: string; encontradas: number; vinculadas: number }[]
@@ -134,7 +136,7 @@
 		let falhas = 0;
 		try {
 			for (const [indice, pedido] of fila.entries()) {
-				buscaEmAndamento = `item ${indice + 1} de ${fila.length}: ${pedido.valor}`;
+				buscaEmAndamento = `item ${indice + 1} de ${fila.length}: ${formatarCnj(pedido.valor)}`;
 				try {
 					const resultados = await api.post<
 						{ status: string; encontradas: number; vinculadas: number }[]
@@ -281,7 +283,9 @@
 							</label>
 							<Input
 								id="monitoramento-item"
-								bind:value={valor}
+								bind:value={
+									() => valor, (v: string) => (valor = aba === 'oab' ? v : formatarCnj(v))
+								}
 								placeholder={aba === 'oab' ? '123456/MG' : '0000000-00.0000.0.00.0000'}
 							/>
 						</div>
@@ -349,9 +353,9 @@
 								href={`/processos/${item.processo_id}`}
 								onclick={() => definirUnidadeAtiva(item.unidade_id)}
 							>
-								{item.valor}
+								{formatarCnj(item.valor)}
 							</a>
-						{:else}<strong>{item.valor}</strong>{/if}
+						{:else}<strong>{formatarCnj(item.valor)}</strong>{/if}
 						<p class="text-sm text-muted-foreground">
 							{unidadeNome(item.unidade_id)} · {item.ativo ? 'Ativo' : 'Pausado'}{item.automatico
 								? ' · Cadastro automático'
@@ -454,7 +458,7 @@
 								: `${log.duracao_segundos}s`}
 						</p>
 						{#each Object.entries(log.parametros) as [chave, valor]}<p>
-								{chave}: {valor ?? 'Todos'}
+								{chave}: {valor == null ? 'Todos' : formatarCnj(String(valor))}
 							</p>{/each}{#if log.mensagem}<p class="text-destructive">{log.mensagem}</p>{/if}
 					</div>
 				</details>{:else}<p>Nenhuma consulta encontrada.</p>{/each}

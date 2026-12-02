@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -44,7 +45,7 @@
 
 	const info = $derived([
 		{ label: 'Espécie', value: processo.especie },
-		{ label: 'Número', value: processo.numero || 'Não informado' },
+		{ label: 'Número', value: formatarCnj(processo.numero) || 'Não informado' },
 		...(processo.vara ? [{ label: 'Vara', value: processo.vara }] : []),
 		...(processo.probabilidade ? [{ label: 'Probabilidade', value: processo.probabilidade }] : []),
 		...(processo.posicao_assistido
@@ -76,7 +77,7 @@
 		<div class="min-w-0">
 			<div class="flex flex-wrap items-center gap-3">
 				<h1 class="text-3xl font-bold tracking-tight break-all">
-					{processo.numero || processo.identificacao || `Processo #${processo.id}`}
+					{formatarCnj(processo.numero) || processo.identificacao || `Processo #${processo.id}`}
 				</h1>
 				<Badge variant={processo.status ? 'default' : 'secondary'}>
 					{processo.status ? 'Ativo' : 'Inativo'}

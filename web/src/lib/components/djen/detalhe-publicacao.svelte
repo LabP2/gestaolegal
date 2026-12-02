@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import type { Snippet } from 'svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -73,7 +74,7 @@
 				{/if}
 			</div>
 			<p class="font-mono text-sm">
-				{publicacao.numero_processo_mascara ?? publicacao.numero_processo}
+				{publicacao.numero_processo_mascara ?? formatarCnj(publicacao.numero_processo)}
 			</p>
 			<p class="text-sm text-muted-foreground">
 				{publicacao.data_disponibilizacao

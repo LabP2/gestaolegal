@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { api } from '#lib/api-client.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
@@ -110,7 +111,7 @@
 					{#each processos as p (p.id)}
 						<label class="flex cursor-pointer items-center gap-2 text-sm">
 							<input type="radio" name="vincular-processo" value={p.id} bind:group={processoId} />
-							<span class="font-mono">{p.numero || `Processo #${p.id}`}</span>
+							<span class="font-mono">{formatarCnj(p.numero) || `Processo #${p.id}`}</span>
 							{#if p.especie}<span class="text-muted-foreground">· {p.especie}</span>{/if}
 						</label>
 					{/each}

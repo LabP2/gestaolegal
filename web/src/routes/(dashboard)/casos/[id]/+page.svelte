@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { nomeOriginalArquivo } from '#lib/utils/arquivos.ts';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
@@ -442,7 +443,9 @@
 											href="/casos/{caso.id}/processos/{processo.id}"
 											class="block truncate font-medium hover:underline"
 										>
-											{processo.especie}{processo.numero ? ` · Nº ${processo.numero}` : ''}
+											{processo.especie}{processo.numero
+												? ` · Nº ${formatarCnj(processo.numero)}`
+												: ''}
 										</a>
 										<p class="truncate text-xs text-muted-foreground">
 											{#if processo.vara}{processo.vara}{/if}

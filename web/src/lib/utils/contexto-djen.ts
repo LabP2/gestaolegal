@@ -1,3 +1,4 @@
+import { formatarCnj } from './cnj.ts';
 import type { CriteriosContexto } from '#lib/types/djen.ts';
 import { formatDateOnly } from './date.ts';
 
@@ -23,7 +24,7 @@ export function sugerirNomeContexto(filtros: CriteriosContexto): string {
 	];
 	if (filtros.tribunal?.length) partes.push(filtros.tribunal.join(', '));
 	if (filtros.polo) partes.push(filtros.polo === 'A' ? 'Polo ativo' : 'Polo passivo');
-	if (filtros.numero_processo) partes.push(`Processo ${filtros.numero_processo}`);
+	if (filtros.numero_processo) partes.push(`Processo ${formatarCnj(filtros.numero_processo)}`);
 	if (filtros.oab) partes.push(`OAB ${filtros.oab}`);
 	if (filtros.fonte)
 		partes.push(`Consulta por ${(FONTES[filtros.fonte] ?? filtros.fonte).toLowerCase()}`);

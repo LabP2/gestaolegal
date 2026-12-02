@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import FiltroTribunais from './filtro-tribunais.svelte';
 	import DataTable from '#lib/components/data-table.svelte';
@@ -111,7 +112,7 @@
 		...publicacoes,
 		items: publicacoes.items.map((p) => ({
 			...p,
-			processo: p.numero_processo_mascara ?? p.numero_processo,
+			processo: p.numero_processo_mascara ?? formatarCnj(p.numero_processo),
 			caso: p.id_caso ? `#${p.id_caso}` : '—',
 			situacao_exibida: p.ativo ? p.situacao : 'cancelada'
 		}))

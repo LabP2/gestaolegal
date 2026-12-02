@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import DataTable from '#lib/components/data-table.svelte';
 	import Input from '#lib/components/ui/input/input.svelte';
@@ -68,7 +69,7 @@
 	const linhas = $derived.by(() => {
 		const items = processos.items.map((p) => ({
 			...p,
-			numero_exibido: p.numero || `Processo #${p.id}`,
+			numero_exibido: formatarCnj(p.numero) || `Processo #${p.id}`,
 			caso: p.id_caso ? `#${p.id_caso}` : 'Sem caso'
 		}));
 		// A API devolve a paginação plana (PaginaProcessos), que é o que o
