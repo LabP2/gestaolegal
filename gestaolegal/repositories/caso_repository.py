@@ -6,7 +6,7 @@ from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
 from gestaolegal.common import PaginatedResult
-from gestaolegal.database.tables import atendidos, casos, casos_atendidos
+from gestaolegal.database.tables import atendidos, casos, casos_atendidos, usuarios
 from gestaolegal.models.caso import Caso
 from gestaolegal.repositories.repository import (
     BaseRepository,
@@ -130,3 +130,13 @@ class CasoRepository(BaseRepository):
         return [
             row[0] for row in self.session.execute(stmt).all() if row[0] is not None
         ]
+
+    def find_ids_by_estagiario_nome(self, nome: str) -> list[int]:
+        """IDs dos casos cujo estagiário responsável tem nome contendo o termo."""
+        stmt = (
+            select(casos.c.id)
+            .join(usuarios, usuarios.c.id == casos.c.id_estagiario)
+            .where(usuarios.c.nome.ilike(f"%{nome}%"))
+        )
+        stmt = self.escopo(stmt, casos, usuarios)
+        return [row[0] for row in self.session.execute(stmt).all()]

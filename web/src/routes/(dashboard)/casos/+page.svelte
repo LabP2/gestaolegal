@@ -17,9 +17,11 @@
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import Checkbox from '#lib/components/ui/checkbox/checkbox.svelte';
 	import { usePaginatedFilters } from '#lib';
+	import { Combobox } from 'bits-ui';
+	import X from '@lucide/svelte/icons/x';
 
 	let { data }: PageProps = $props();
-	const { data: casos, me } = $derived(data);
+	const { data: casos, me, estagiarios } = $derived(data);
 	// A coluna "Assistido" usa os nomes das partes; o DataTable formata a lista.
 	const casosListados = $derived({
 		...casos,
@@ -72,6 +74,26 @@
 		})
 	});
 
+	let buscaEstagiario = $state('');
+	let estagiarioAberto = $state(false);
+	const normalizar = (texto: string) =>
+		texto
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.toLocaleLowerCase();
+	const nomeEstagiario = $derived(
+		estagiarios.find((u) => String(u.id) === filters.estagiario)?.nome ??
+			(filters.estagiario ? (casos.items[0]?.estagiario?.nome ?? '') : '')
+	);
+	const estagiariosFiltrados = $derived(
+		estagiarios.filter((u) => normalizar(u.nome).includes(normalizar(buscaEstagiario)))
+	);
+	function filtrarEstagiario(id: string) {
+		buscaEstagiario = '';
+		setFilters({ estagiario: id });
+		applyFilters();
+	}
+
 	// Clicar em "Gestão de casos" estando em "Meus casos" (ou voltar no navegador)
 	// mantém o mesmo componente; os filtros precisam seguir a nova URL. As
 	// navegações do próprio applyFilters (goto) já partem dos filtros atuais.
@@ -121,7 +143,7 @@
 						</div>
 						<div class="w-full min-w-0 flex-1 sm:min-w-80">
 							<label for="busca-casos" class="mb-1 block text-sm font-medium">
-								Descrição ou parte envolvida
+								Descrição, parte envolvida ou estagiário
 							</label>
 							<Input
 								id="busca-casos"
@@ -133,6 +155,65 @@
 								debounceMs={500}
 								placeholder="Buscar descrição ou nome..."
 							/>
+						</div>
+						<div class="w-full sm:w-64">
+							<label for="filtro-estagiario" class="mb-1 block text-sm font-medium">
+								Estagiário
+							</label>
+							<Combobox.Root
+								type="single"
+								value={filters.estagiario}
+								bind:open={estagiarioAberto}
+								items={estagiarios.map((u) => ({ value: String(u.id), label: u.nome }))}
+								inputValue={estagiarioAberto ? buscaEstagiario : nomeEstagiario}
+								allowDeselect={false}
+								onValueChange={filtrarEstagiario}
+								onOpenChange={(aberto) => {
+									if (!aberto) buscaEstagiario = '';
+								}}
+							>
+								<div class="flex items-center gap-1">
+									<Combobox.Input
+										id="filtro-estagiario"
+										placeholder="Todos"
+										class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+										oninput={(event) => {
+											buscaEstagiario = event.currentTarget.value;
+											estagiarioAberto = true;
+										}}
+									/>
+									{#if filters.estagiario}
+										<button
+											type="button"
+											class="shrink-0 rounded-md p-2 hover:bg-muted"
+											aria-label="Limpar filtro de estagiário"
+											onclick={() => filtrarEstagiario('')}
+										>
+											<X class="size-4" />
+										</button>
+									{/if}
+								</div>
+								<Combobox.Portal>
+									<Combobox.Content
+										sideOffset={4}
+										class="z-50 max-h-72 w-(--bits-combobox-anchor-width) min-w-60 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+									>
+										{#each estagiariosFiltrados as u (u.id)}
+											<Combobox.Item
+												value={String(u.id)}
+												label={u.nome}
+												class="cursor-pointer rounded-sm px-3 py-2 text-sm data-[highlighted]:bg-accent data-[selected]:font-semibold"
+											>
+												{u.nome}
+											</Combobox.Item>
+										{:else}
+											<p class="px-3 py-2 text-sm text-muted-foreground">
+												Nenhum estagiário encontrado.
+											</p>
+										{/each}
+									</Combobox.Content>
+								</Combobox.Portal>
+							</Combobox.Root>
 						</div>
 						<div>
 							<span class="mb-1 block text-sm font-medium">Deferimento</span>
@@ -179,20 +260,6 @@
 							/>
 							<span class="text-sm">Cadastrados por mim</span>
 						</label>
-						{#if filters.estagiario}
-							<label class="flex cursor-pointer items-center gap-2">
-								<Checkbox
-									checked
-									onCheckedChange={() => {
-										setFilters({ estagiario: '' });
-										applyFilters();
-									}}
-								/>
-								<span class="text-sm">
-									Estagiário: {casos.items[0]?.estagiario?.nome ?? 'selecionado no dashboard'}
-								</span>
-							</label>
-						{/if}
 						<label class="flex cursor-pointer items-center gap-2">
 							<Checkbox
 								bind:checked={filters.show_inactive}

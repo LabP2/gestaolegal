@@ -1935,3 +1935,23 @@ def test_listagem_de_casos_limita_per_page_e_page(
     r = client.get("/api/caso/?page=0", headers=auth_headers)
     assert r.status_code == 200
     assert get_success_data(r)["page"] == 1
+
+
+def test_busca_textual_casa_nome_do_estagiario(
+    client, auth_headers, estagiario_auth_headers, sample_caso_data
+):
+    clean_tables("casos_atendidos", "casos")
+    opcoes = get_success_data(client.get("/api/user/opcoes", headers=auth_headers))
+    estagiario = next(u for u in opcoes["items"] if u["nome"] == "Estagiário Teste")
+    com = get_success_data(client.post("/api/caso/", headers=auth_headers,
+        json={**sample_caso_data, "descricao": "Caso A", "id_estagiario": estagiario["id"]}))["id"]
+    get_success_data(client.post("/api/caso/", headers=auth_headers,
+        json={**sample_caso_data, "descricao": "Caso B"}))
+
+    def ids(**params):
+        response = client.get("/api/caso/", headers=auth_headers, query_string=params)
+        assert response.status_code == 200
+        return [row["id"] for row in get_success_data(response)["items"]]
+
+    assert ids(search="estagiário tes") == [com]
+    assert ids(estagiario=estagiario["id"]) == [com]

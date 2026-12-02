@@ -171,8 +171,11 @@ class CasoService:
                 WhereClause(column="descricao", operator="ilike", value=f"%{search}%")
             ]
 
-            # Também casa casos cujas partes envolvidas (clientes) têm o nome buscado.
-            caso_ids = self.repository.find_ids_by_atendido_nome(search)
+            # Também casa casos cujas partes envolvidas (clientes) ou cujo
+            # estagiário responsável têm o nome buscado.
+            caso_ids = self.repository.find_ids_by_atendido_nome(
+                search
+            ) + self.repository.find_ids_by_estagiario_nome(search)
             if caso_ids:
                 search_clauses.append(
                     WhereClause(column="id", operator="in", value=caso_ids)
