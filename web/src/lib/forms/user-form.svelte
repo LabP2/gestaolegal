@@ -11,7 +11,7 @@
 		SimpleDatePicker
 	} from '#lib/components/forms/index.ts';
 	import { userCreateFormSchema, type UserCreateFormSchema } from './schemas/user-schema';
-	import { booleanProxy, superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
+	import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
 	import {
 		USER_ROLE_OPTIONS,
@@ -78,9 +78,10 @@
 		}
 	});
 
-	const proxy = booleanProxy(userForm, 'bolsista');
-
 	const { form: formData, enhance } = userForm;
+
+	const bolsistaGet = () => String($formData.bolsista);
+	const bolsistaSet = (v: string) => ($formData.bolsista = v === 'true');
 
 	let unidades = $state<Unidade[]>([]);
 	const unidadeOptions = $derived(
@@ -380,11 +381,12 @@
 			placeholder="Digite as férias"
 		/>
 
+		<!-- Sem booleanProxy: ele converte 'false' em true (!!'false') e "Não" nunca desmarcava. -->
 		<SimpleSelect
 			label="É bolsista?"
 			name="bolsista"
 			form={userForm}
-			bind:value={$proxy}
+			bind:value={bolsistaGet, bolsistaSet}
 			options={BOOLEAN_OPTIONS}
 			placeholder="Selecione se é bolsista"
 		/>
