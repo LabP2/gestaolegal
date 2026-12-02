@@ -9,3 +9,10 @@ export function formatarCnj<T extends string | null | undefined>(valor: T): T | 
 	if (d.length !== 20) return valor;
 	return `${d.slice(0, 7)}-${d.slice(7, 9)}.${d.slice(9, 13)}.${d[13]}.${d.slice(14, 16)}.${d.slice(16)}`;
 }
+
+/** Máscara CNJ aplicada enquanto se digita; só para campos que aceitam apenas CNJ. */
+export function mascararCnjParcial(valor: string): string {
+	const d = valor.replace(/\D/g, '').slice(0, 20);
+	const separadores: Record<number, string> = { 7: '-', 9: '.', 13: '.', 14: '.', 16: '.' };
+	return [...d].map((c, i) => (i in separadores ? separadores[i] + c : c)).join('');
+}

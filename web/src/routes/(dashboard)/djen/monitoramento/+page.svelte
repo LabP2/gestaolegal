@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatarCnj } from '#lib/utils/cnj.ts';
+	import { formatarCnj, mascararCnjParcial } from '#lib/utils/cnj.ts';
 	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
 	import { api } from '#lib/api-client.ts';
 	import { definirUnidadeAtiva } from '#lib/stores/unidade.ts';
@@ -284,7 +284,7 @@
 							<Input
 								id="monitoramento-item"
 								bind:value={
-									() => valor, (v: string) => (valor = aba === 'oab' ? v : formatarCnj(v))
+									() => valor, (v: string) => (valor = aba === 'oab' ? v : mascararCnjParcial(v))
 								}
 								placeholder={aba === 'oab' ? '123456/MG' : '0000000-00.0000.0.00.0000'}
 							/>
