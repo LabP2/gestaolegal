@@ -123,15 +123,19 @@ const baseUserFormSchema = z
 
 		fim_bolsa: z.string().nullish()
 	})
-	.refine(
-		(data) => {
-			return data.bolsista ? data.tipo_bolsa && data.inicio_bolsa && data.fim_bolsa : true;
-		},
-		{
-			message: 'Preencha os campos referentes à bolsa',
-			path: ['tipo_bolsa', 'inicio_bolsa', 'fim_bolsa']
+	.superRefine((data, ctx) => {
+		// Um issue por campo: um path com três nomes vira caminho aninhado e o erro some da tela.
+		if (!data.bolsista) return;
+		for (const campo of ['tipo_bolsa', 'inicio_bolsa', 'fim_bolsa'] as const) {
+			if (!data[campo]) {
+				ctx.addIssue({
+					code: 'custom',
+					message: 'Preencha os campos referentes à bolsa',
+					path: [campo]
+				});
+			}
 		}
-	);
+	});
 
 const passwordSchema = z
 	.string()
