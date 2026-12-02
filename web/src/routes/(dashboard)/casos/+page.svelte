@@ -10,6 +10,7 @@
 		SITUACAO_DEFERIMENTO_OPTIONS
 	} from '#lib/constants/situacao-deferimento.ts';
 	import { AREA_BADGE_MAP } from '#lib/constants/index.ts';
+	import { colunaUnidade, unidadeAtiva } from '#lib/stores/unidade.ts';
 	import { api } from '#lib/api-client.ts';
 	import Input from '#lib/components/ui/input/input.svelte';
 	import { page } from '$app/state';
@@ -295,6 +296,7 @@
 				onPageChange={(page) => applyFilters({ page })}
 				columns={[
 					{ header: 'ID', key: 'id', class: 'w-[100px]' },
+					...colunaUnidade($unidadeAtiva, data.me.unidades),
 					{
 						header: 'Área do Direito',
 						key: 'area_direito',

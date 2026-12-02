@@ -59,7 +59,7 @@ class AssistenciaJudiciariaService:
     def find_by_id(self, id: int) -> AssistenciaJudiciariaDetail | None:
         logger.info(f"Finding assistencia judiciaria by id: {id}")
         assistencia = self.repository.find_by_id(
-            id, unidade_id=RequestContext.get_unidade_ativa()
+            id, unidade_id=RequestContext.get_unidades_visiveis()
         )
         if not assistencia:
             logger.warning(f"Assistencia judiciaria with id: {id} not found")
@@ -100,8 +100,8 @@ class AssistenciaJudiciariaService:
         clauses: list[WhereClause | ComplexWhereClause] = [
             WhereClause(
                 column="unidade_id",
-                operator="==",
-                value=RequestContext.get_unidade_ativa(),
+                operator="in",
+                value=RequestContext.get_unidades_visiveis(),
             )
         ]
 
@@ -296,7 +296,7 @@ class AssistenciaJudiciariaService:
         self, id_orientacao: int
     ) -> list[AssistenciaJudiciariaListItem]:
         assistencias = self.repository.get_assistencias_by_orientacao(
-            id_orientacao, unidade_id=RequestContext.get_unidade_ativa()
+            id_orientacao, unidade_id=RequestContext.get_unidades_visiveis()
         )
         endereco_ids = [a.endereco_id for a in assistencias if a.endereco_id]
         enderecos = self.endereco_repository.get_by_ids(endereco_ids)

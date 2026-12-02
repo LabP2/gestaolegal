@@ -6,8 +6,10 @@ import { api } from '#lib/api-client.ts';
 import { error } from '@sveltejs/kit';
 import { ApiException } from '#lib/types/index.ts';
 import type { UserOption } from '#lib/types/index.ts';
+import { exigirUnidade } from '#lib/stores/unidade.ts';
 
-export const load: PageLoad = async ({ fetch }) => {
+export const load: PageLoad = async ({ fetch, url }) => {
+	exigirUnidade(url);
 	try {
 		const form = await superValidate(zod4(casoCreateFormSchema));
 		const usersData = await api.get<{ items: UserOption[] }>('user/opcoes', {}, fetch);

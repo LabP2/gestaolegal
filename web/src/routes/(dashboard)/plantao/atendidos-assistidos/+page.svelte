@@ -16,6 +16,7 @@
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import Checkbox from '#lib/components/ui/checkbox/checkbox.svelte';
 	import { usePaginatedFilters } from '#lib';
+	import { colunaUnidade, unidadeAtiva } from '#lib/stores/unidade.ts';
 
 	let { data }: PageProps = $props();
 	const { atendidos, me } = $derived(data);
@@ -119,6 +120,7 @@
 				onPageChange={(page) => applyFilters({ page })}
 				columns={[
 					{ header: 'Nome', key: 'nome', class: 'w-[200px]' },
+					...colunaUnidade($unidadeAtiva, me.unidades),
 					{ header: 'CPF', key: 'cpf', class: 'w-[120px]' },
 					{ header: 'Contato', key: 'celular', class: 'w-[150px]' },
 					{ header: 'Status', key: 'status', type: 'status', class: 'w-[100px]' },

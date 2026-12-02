@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from gestaolegal.database.tables import unidades, usuarios_unidades
 from gestaolegal.models.unidade import Unidade
-from gestaolegal.repositories.repository import BaseRepository
+from gestaolegal.repositories.repository import BaseRepository, filtro_unidade
 from gestaolegal.utils.dataclass_utils import from_dict
 
 
@@ -76,7 +76,7 @@ class UnidadeRepository(BaseRepository):
         results = self.session.execute(stmt).all()
         return [from_dict(Unidade, dict(row._mapping)) for row in results]
 
-    def usuarios_da_unidade(self, unidade_id: int) -> list[int]:
+    def usuarios_da_unidade(self, unidade_id: int | list[int]) -> list[int]:
         """Ids dos usuários vinculados à unidade.
 
         Sentido inverso de `unidades_do_usuario`; devolve só os ids porque quem
@@ -85,7 +85,7 @@ class UnidadeRepository(BaseRepository):
         """
         stmt = self.escopo(
             select(usuarios_unidades.c.usuario_id).where(
-                usuarios_unidades.c.unidade_id == unidade_id
+                filtro_unidade(usuarios_unidades.c.unidade_id, unidade_id)
             ),
             usuarios_unidades,
         )

@@ -21,6 +21,7 @@ from gestaolegal.database.tables import (
 from gestaolegal.models.processo import ParteProcesso, Processo, ProcessoListItem
 from gestaolegal.exceptions import ValidationException
 from gestaolegal.repositories.repository import (
+    filtro_unidade,
     BaseRepository,
     CountParams,
     SearchParams,
@@ -194,7 +195,7 @@ class ProcessoRepository(BaseRepository):
     def listar(
         self,
         page_params: PageParams,
-        unidade_id: int,
+        unidade_id: int | list[int],
         participante_id: int | None = None,
         parte: str | None = None,
         numero: str | None = None,
@@ -224,7 +225,7 @@ class ProcessoRepository(BaseRepository):
                 func.count().over().label("total_count"),
             ),
             t,
-        ).where(t.c.unidade_id == unidade_id)
+        ).where(filtro_unidade(t.c.unidade_id, unidade_id))
         if participante_id is not None:
             stmt = stmt.where(t.c.id_caso.in_(self._casos_do_participante(participante_id)))
         if status is not None:

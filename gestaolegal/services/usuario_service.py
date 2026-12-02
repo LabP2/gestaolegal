@@ -85,7 +85,7 @@ class UsuarioService:
             # A cláusula entra na consulta (e não em pós-processamento da
             # página) para o total da paginação acompanhar o filtro.
             usuario_ids = self.unidade_repository.usuarios_da_unidade(
-                RequestContext.get_unidade_ativa()
+                RequestContext.get_unidades_visiveis()
             )
             clauses.append(WhereClause(column="id", operator="in", value=usuario_ids))
 

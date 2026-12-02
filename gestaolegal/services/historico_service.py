@@ -57,7 +57,7 @@ class HistoricoService:
         # Mesma regra dos eventos: caso de outro NPJ ou de outra unidade não
         # existe para quem pergunta, e a resposta é 404, não lista vazia.
         if not CasoRepository().find_by_id(
-            caso_id, unidade_id=RequestContext.get_unidade_ativa()
+            caso_id, unidade_id=RequestContext.get_unidades_visiveis()
         ):
             raise NotFoundException(resource="Caso", resource_id=caso_id)
         result = self.repository.get_by_caso(

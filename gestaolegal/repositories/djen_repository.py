@@ -27,7 +27,7 @@ from gestaolegal.models.djen import (
     OabMonitorada,
     SincronizacaoDJEN,
 )
-from gestaolegal.repositories.repository import BaseRepository
+from gestaolegal.repositories.repository import BaseRepository, filtro_unidade
 from gestaolegal.utils.dataclass_utils import from_dict
 
 # Read model joining the canonical content with operational state.
@@ -154,7 +154,7 @@ class DjenComunicacaoRepository(BaseRepository):
     def listar(
         self,
         page_params: PageParams,
-        unidade_id: int,
+        unidade_id: int | list[int],
         situacoes: tuple[str, ...],
         participante_id: int | None = None,
         inicio: date | None = None,
@@ -200,7 +200,7 @@ class DjenComunicacaoRepository(BaseRepository):
             func.count().over().label("total_count"),
         )
         stmt = self.escopo(stmt, t).where(
-            t.c.unidade_id == unidade_id, t.c.situacao.in_(situacoes)
+            filtro_unidade(t.c.unidade_id, unidade_id), t.c.situacao.in_(situacoes)
         )
         if participante_id is not None:
             meus_casos = self.escopo(
@@ -260,12 +260,12 @@ class DjenComunicacaoRepository(BaseRepository):
             per_page=page_params["per_page"],
         )
 
-    def valores_distintos(self, coluna: str, unidade_id: int) -> list[str]:
+    def valores_distintos(self, coluna: str, unidade_id: int | list[int]) -> list[str]:
         """Tribunais ou tipos já capturados na unidade, para os filtros."""
         col = self.dados.c[coluna]
         stmt = self.escopo(
             select(col)
-            .where(self.dados.c.unidade_id == unidade_id, col.is_not(None))
+            .where(filtro_unidade(self.dados.c.unidade_id, unidade_id), col.is_not(None))
             .distinct()
             .order_by(col),
             self.dados,

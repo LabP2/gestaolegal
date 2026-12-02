@@ -20,6 +20,7 @@ from gestaolegal.models.assistido import Assistido
 from gestaolegal.models.assistido_pessoa_juridica import AssistidoPessoaJuridica
 from gestaolegal.models.atendido import Atendido
 from gestaolegal.repositories.repository import (
+    filtro_unidade,
     BaseRepository,
     CountParams,
     GetParams,
@@ -86,10 +87,10 @@ class AtendidoRepository(BaseRepository):
             for n in nomes
         }
 
-    def find_by_id(self, id: int, unidade_id: int | None = None) -> Atendido | None:
+    def find_by_id(self, id: int, unidade_id: int | list[int] | None = None) -> Atendido | None:
         stmt = self.escopo(select(atendidos).where(atendidos.c.id == id), atendidos)
         if unidade_id is not None:
-            stmt = stmt.where(atendidos.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(atendidos.c.unidade_id, unidade_id))
         result = self.session.execute(stmt).one_or_none()
         return from_dict(Atendido, dict(result._mapping)) if result else None
 
@@ -181,6 +182,7 @@ class AtendidoRepository(BaseRepository):
             atendidos.c.data_nascimento,
             atendidos.c.endereco_id,
             atendidos.c.sem_triagem,
+            atendidos.c.unidade_id,
             func.count().over().label("total_count"),
             has_assistido.label("is_assistido"),
         )

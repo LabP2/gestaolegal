@@ -34,7 +34,7 @@ class LembreteService:
     def _caso_da_unidade_ativa(self, caso_id: int) -> Caso | None:
         """O lembrete pertence à unidade do caso, não à do header."""
         return self.caso_repository.find_by_id(
-            caso_id, unidade_id=RequestContext.get_unidade_ativa()
+            caso_id, unidade_id=RequestContext.get_unidades_visiveis()
         )
 
     def _to_list_item(self, lembrete) -> LembreteListItem:
@@ -71,13 +71,13 @@ class LembreteService:
             raise NotFoundException(resource="Caso", resource_id=caso_id)
 
         lembretes = self.repository.get_by_caso(
-            caso_id, unidade_id=RequestContext.get_unidade_ativa()
+            caso_id, unidade_id=RequestContext.get_unidades_visiveis()
         )
         return [self._to_list_item(lembrete) for lembrete in lembretes]
 
     def find_by_id(self, id: int) -> LembreteListItem | None:
         lembrete = self.repository.find_by_id(
-            id, unidade_id=RequestContext.get_unidade_ativa()
+            id, unidade_id=RequestContext.get_unidades_visiveis()
         )
         if not lembrete:
             return None
@@ -89,7 +89,7 @@ class LembreteService:
             return None
 
         lembrete = self.repository.find_by_id(
-            lembrete_id, unidade_id=RequestContext.get_unidade_ativa()
+            lembrete_id, unidade_id=RequestContext.get_unidades_visiveis()
         )
         if not lembrete or lembrete.id_caso != caso_id:
             return None

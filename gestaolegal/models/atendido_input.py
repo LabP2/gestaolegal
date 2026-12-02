@@ -21,6 +21,8 @@ class ListAtendido:
     sem_triagem: bool
 
     endereco: Endereco | None
+    # Mostrado na lista quando o usuário vê "Todas as unidades".
+    unidade_id: int | None = None
 
 
 class AtendidoCreateInput(BaseModel):

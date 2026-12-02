@@ -67,11 +67,11 @@ class EventoService:
     def _caso_da_unidade_ativa(self, caso_id: int) -> Caso | None:
         """O evento pertence à unidade do caso, não à do header.
 
-        Quem tem as duas unidades enxerga o caso de uma delas por vez; a agenda
-        e os eventos do caso seguem a unidade em que o caso foi aberto.
+        O caso é procurado nas unidades visíveis (a ativa, ou todas no modo
+        "todas"); a agenda e os eventos seguem a unidade em que o caso foi aberto.
         """
         return self.caso_repository.find_by_id(
-            caso_id, unidade_id=RequestContext.get_unidade_ativa()
+            caso_id, unidade_id=RequestContext.get_unidades_visiveis()
         )
 
     def _marcar_djen(self, eventos: list) -> None:
@@ -85,7 +85,7 @@ class EventoService:
     def find_by_id(self, id: int) -> Evento | None:
         logger.info(f"Finding evento by id: {id}")
         evento = self.repository.find_by_id(
-            id, unidade_id=RequestContext.get_unidade_ativa()
+            id, unidade_id=RequestContext.get_unidades_visiveis()
         )
         if evento:
             self._marcar_djen([evento])
@@ -120,7 +120,7 @@ class EventoService:
             caso_id,
             page_params,
             tipo,
-            unidade_id=RequestContext.get_unidade_ativa(),
+            unidade_id=RequestContext.get_unidades_visiveis(),
             origem=origem,
         )
 
@@ -172,7 +172,7 @@ class EventoService:
             return None
 
         evento = self.repository.find_by_id(
-            evento_id, unidade_id=RequestContext.get_unidade_ativa()
+            evento_id, unidade_id=RequestContext.get_unidades_visiveis()
         )
 
         if not evento:
