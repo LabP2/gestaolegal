@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import InfoCard from '#lib/components/ui/info-card.svelte';
@@ -50,7 +51,7 @@
 	const processInfoData = [
 		{ label: 'Espécie', value: especieLabels[processo.especie] || processo.especie },
 		...(processo.numero
-			? [{ label: 'Número do Processo', value: processo.numero.toString() }]
+			? [{ label: 'Número do Processo', value: formatarCnj(processo.numero.toString()) }]
 			: []),
 		...(processo.identificacao ? [{ label: 'Identificação', value: processo.identificacao }] : []),
 		...(processo.vara ? [{ label: 'Vara', value: processo.vara }] : []),
@@ -97,7 +98,7 @@
 		<div>
 			<div class="flex items-center gap-3">
 				<h1 class="text-3xl font-bold tracking-tight">
-					{processo.identificacao || `Processo Nº ${processo.numero}`}
+					{processo.identificacao || `Processo Nº ${formatarCnj(processo.numero)}`}
 				</h1>
 				<Badge variant={processo.status ? 'default' : 'secondary'}>
 					{processo.status ? 'Ativo' : 'Inativo'}

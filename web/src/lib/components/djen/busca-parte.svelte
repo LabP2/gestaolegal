@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -537,7 +538,7 @@
 										<div class="flex flex-wrap items-center gap-2 text-sm">
 											<span class="font-medium">{formatDateOnly(item.data_disponibilizacao)}</span>
 											<span class="font-mono">
-												{item.numero_processo_mascara || item.numero_processo}
+												{item.numero_processo_mascara || formatarCnj(item.numero_processo)}
 											</span>
 											{#if item.sigla_tribunal}
 												<Badge variant="outline">{item.sigla_tribunal}</Badge>

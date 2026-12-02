@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { api } from '#lib/api-client.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
@@ -75,7 +76,7 @@
 		const p = log.parametros;
 		const tipo = TIPOS[log.origem] ?? log.origem;
 		const tribunal = p.tribunal ? ` · ${p.tribunal}` : '';
-		return `${tipo}: ${p.valor ?? '—'}${tribunal}`;
+		return `${tipo}: ${p.valor == null ? '—' : formatarCnj(String(p.valor))}${tribunal}`;
 	}
 	function unidadeNome(id: number) {
 		return data.me.unidades?.find((u) => u.id === id)?.nome || `Unidade ${id}`;

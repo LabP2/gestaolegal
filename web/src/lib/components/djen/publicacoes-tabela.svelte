@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { page } from '$app/state';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import Eye from '@lucide/svelte/icons/eye';
@@ -81,7 +82,7 @@
 						</span>
 					</td>
 					<td class="col-span-2 lg:max-w-64 lg:p-3">
-						<span class="font-mono">{item.numero_processo}</span><span
+						<span class="font-mono">{formatarCnj(item.numero_processo)}</span><span
 							class="block truncate text-xs text-muted-foreground"
 							title={item.nome_orgao}
 						>
@@ -238,7 +239,7 @@
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if confirmacao}
-			<p class="font-mono text-sm">{confirmacao.numero_processo}</p>
+			<p class="font-mono text-sm">{formatarCnj(confirmacao.numero_processo)}</p>
 			<p class="text-sm">
 				{(confirmacao.atendidos_sugeridos ?? []).map((a) => a.nome).join(' · ') ||
 					'Nenhum atendido sugerido.'}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import Contextos from './contextos.svelte';
 	import ClassificarBotao from './classificar-botao.svelte';
 	import PublicacaoRodape from './publicacao-rodape.svelte';
@@ -1025,7 +1026,7 @@
 						/>
 						<div class="min-w-0 flex-1 space-y-2">
 							<div class="flex flex-wrap gap-3 text-sm">
-								<strong>{item.numero_processo}</strong><span>
+								<strong>{formatarCnj(item.numero_processo)}</strong><span>
 									{formatDateOnly(item.data_disponibilizacao)}
 								</span><span>{item.sigla_tribunal}</span>
 							</div>

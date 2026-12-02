@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import * as Form from '#lib/components/ui/form/index.js';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -126,8 +127,8 @@
 			label="Número"
 			name="numero"
 			form={processoForm}
-			bind:value={$formData.numero}
-			placeholder="Número do processo"
+			bind:value={() => $formData.numero ?? '', (v: string) => ($formData.numero = formatarCnj(v))}
+			placeholder="0000000-00.0000.0.00.0000"
 			type="text"
 		/>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import ProcessoForm from '#lib/forms/processo-form.svelte';
 	import PartesEditor, { type ParteEditavel } from '#lib/components/processos/partes-editor.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -35,7 +36,7 @@
 	<div class="mb-8 flex flex-wrap items-center justify-between gap-4">
 		<div>
 			<h1 class="text-3xl font-bold tracking-tight text-foreground">
-				Editar processo {processo.numero || `#${processo.id}`}
+				Editar processo {formatarCnj(processo.numero) || `#${processo.id}`}
 			</h1>
 			<p class="mt-2 text-muted-foreground">Processo sem caso</p>
 		</div>
