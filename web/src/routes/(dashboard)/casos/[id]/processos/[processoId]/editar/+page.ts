@@ -7,8 +7,10 @@ import { error } from '@sveltejs/kit';
 import { toISODateInput } from '#lib/utils/date.ts';
 import { ApiException } from '#lib/types/index.ts';
 import type { Processo } from '#lib/types/index.ts';
+import { exigirUnidade } from '#lib/stores/unidade.ts';
 
-export const load: PageLoad = async ({ params, fetch }) => {
+export const load: PageLoad = async ({ params, fetch, url }) => {
+	exigirUnidade(url);
 	try {
 		const processo = await api.get<Processo>(
 			`caso/${params.id}/processos/${params.processoId}`,

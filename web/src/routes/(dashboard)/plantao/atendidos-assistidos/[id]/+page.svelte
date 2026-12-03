@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import type { PageData } from './$types';
 	import Button from '#lib/components/ui/button/button.svelte';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -154,11 +155,15 @@
 				</div>
 				<div class="flex flex-wrap gap-2 lg:justify-end">
 					<Button variant="outline" href="/plantao/atendidos-assistidos">Voltar</Button>
-					<Button variant="default" onclick={() => (senhaModalOpen = true)}>
+					<Button variant="default" onclick={() => (senhaModalOpen = true)} {...$soConsulta}>
 						<ListPlus class="mr-2 h-4 w-4" />
 						Incluir na Fila de Atendimento
 					</Button>
-					<Button variant="default" href="/plantao/atendidos-assistidos/{atendido.id}/editar">
+					<Button
+						variant="default"
+						href="/plantao/atendidos-assistidos/{atendido.id}/editar"
+						{...$soConsulta}
+					>
 						<Edit class="mr-2 h-4 w-4" />
 						Editar
 					</Button>
@@ -167,6 +172,7 @@
 							variant="default"
 							class="bg-green-600 hover:bg-green-700"
 							href="/plantao/atendidos-assistidos/{atendido.id}/tornar-assistido"
+							{...$soConsulta}
 						>
 							<UserPlus class="mr-2 h-4 w-4" />
 							Tornar Assistido

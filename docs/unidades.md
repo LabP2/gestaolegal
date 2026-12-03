@@ -55,7 +55,21 @@ Colisões a tratar na importação:
 | 1 | Arquivos gerais (`arquivos`) | **Compartilhados** entre unidades, sem `unidade_id`. |
 | 2 | Assistências judiciárias | **Por unidade**, recebem `unidade_id`. |
 | 3 | Atendido vinculado a caso de outra unidade | **Permitido.** Atendido tem a unidade onde foi cadastrado e aparece só nessa listagem; o caso tem a dele e mostra o atendido normalmente. Os 3 CPFs repetidos viram um único cadastro. |
-| 4 | Visão do admin | **Escolhe unidade ativa como todos.** Tem acesso a todas, navega com uma por vez. Uma única regra de filtro para todos os papéis. |
+| 4 | Visão do admin | **Escolhe unidade ativa como todos.** Tem acesso a todas, navega com uma por vez. Uma única regra de filtro para todos os papéis. *Revista em 02/12/2026 (decisão 4-A abaixo).* |
+
+**Decisão 4-A (02/12/2026), revê a nº 4.** Quem tem mais de uma unidade ativa
+pode escolher **"Todas as unidades"** no seletor do topo, **só para consulta**:
+listagens, buscas, dashboard, relatórios e telas de detalhe mostram os dados de
+todas as unidades do usuário (nunca de unidade a que ele não pertence). Toda
+gravação continua exigindo uma unidade concreta: a API responde 400 ("Escolha
+uma unidade no topo para cadastrar ou alterar") e o front, nas telas de
+cadastro/edição e nas que são por unidade por natureza (plantão, escala,
+configuração de abertura, presença, fila e DJEN, exceto a lista e o detalhe de
+publicações), leva para um aviso que pede a unidade. Nas telas de consulta, os
+controles que gravam (novo, editar, excluir, upload, encaminhar, vincular,
+senha da fila) ficam desativados, com o motivo no próprio botão e numa faixa no
+topo; é conforto, quem recusa é a API. Como funciona: §4.6, item 5. A decisão
+nº 4 fica registrada acima como histórico.
 
 ## 4. Modelagem
 
@@ -147,6 +161,19 @@ A API é stateless (JWT + `RequestContext`). A unidade ativa vai em um header
 4. O login retorna a lista de unidades do usuário. O front guarda a escolhida
    (store + `localStorage`) e mostra um seletor no cabeçalho só para quem tem
    mais de uma. Trocar de unidade recarrega as listagens; não exige novo login.
+5. *(02/12/2026, decisão 4-A.)* `X-Unidade-Id: todas` vale para quem tem mais
+   de uma unidade **ativa** (senão 403). O `RequestContext` passa a ter duas
+   leituras: `get_unidades_visiveis()` (lista; a ativa, ou todas as ativas do
+   usuário) para filtrar leitura com `IN`, e `get_unidade_ativa()` para gravar
+   e para as telas por unidade, que no modo "todas" levanta 400. Numa
+   requisição de escrita (método diferente de GET/HEAD) em modo "todas" nem a
+   lista existe: qualquer acesso a dado de unidade responde 400, mesmo em
+   caminho de gravação que só filtra. Rotas de escrita que não tocam dado de
+   unidade (notificações, perfil, usuários, unidades, roteiro, arquivos gerais
+   e a rotina do DJEN, que é do NPJ inteiro) seguem funcionando.
+   `tests/api/test_todas_unidades_varredura.py` confere isso rota a rota, sobre
+   a mesma matriz de `test_tenant_vazamento.py`: rota nova entra na conferência
+   ao ser classificada lá.
 
 ## 5. Sequência de implementação
 
@@ -432,6 +459,8 @@ garantir que a base não andou nesse meio-tempo.
       ativa ou se algum precisa consolidar as duas. **Todos filtram pela unidade
       ativa** (as cinco consultas de `RelatorioRepository`). Não há relatório
       consolidado das duas unidades; se for preciso, é story nova.
+      *Atualização 02/12/2026:* com "Todas as unidades" (decisão 4-A), os
+      relatórios e o dashboard consolidam as unidades do usuário.
 - [x] Fusão de BH/Nova Lima concluída. A preparação de colisões da Fase B
       pertence ao histórico; o importador foi descontinuado, sem nova execução.
 - [ ] Rodar `make test` também sobre `tests/scripts/` (hoje só `tests/api/`; o

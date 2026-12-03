@@ -9,6 +9,7 @@ from gestaolegal.common import PaginatedResult
 from gestaolegal.database.tables import atendidos, casos, casos_atendidos, usuarios
 from gestaolegal.models.caso import Caso
 from gestaolegal.repositories.repository import (
+    filtro_unidade,
     BaseRepository,
     CountParams,
     SearchParams,
@@ -22,10 +23,10 @@ class CasoRepository(BaseRepository):
     def __init__(self):
         super().__init__()
 
-    def find_by_id(self, id: int, unidade_id: int | None = None) -> Caso | None:
+    def find_by_id(self, id: int, unidade_id: int | list[int] | None = None) -> Caso | None:
         stmt = self.escopo(select(casos).where(casos.c.id == id), casos)
         if unidade_id is not None:
-            stmt = stmt.where(casos.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(casos.c.unidade_id, unidade_id))
         result = self.session.execute(stmt).one_or_none()
         return from_dict(Caso, dict(result._mapping)) if result else None
 

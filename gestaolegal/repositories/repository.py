@@ -12,6 +12,13 @@ from gestaolegal.utils.request_context import RequestContext
 T = TypeVar("T", bound=BaseModel)
 
 
+def filtro_unidade(coluna: Any, unidade_id: int | list[int]) -> ColumnElement[bool]:
+    """`==` para uma unidade; `IN` para a lista do modo "todas as unidades"."""
+    if isinstance(unidade_id, list):
+        return coluna.in_(unidade_id)
+    return coluna == unidade_id
+
+
 class WhereClause(TypedDict):
     column: str
     operator: str

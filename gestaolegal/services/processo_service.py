@@ -63,7 +63,7 @@ class ProcessoService:
         """
         return (
             self.caso_repository.find_by_id(
-                caso_id, unidade_id=RequestContext.get_unidade_ativa()
+                caso_id, unidade_id=RequestContext.get_unidades_visiveis()
             )
             is not None
         )
@@ -243,7 +243,7 @@ class ProcessoService:
     def listar(
         self,
         user: UserInfo,
-        unidade_id: int,
+        unidade_id: int | list[int],
         page_params: PageParams,
         parte: str | None = None,
         numero: str | None = None,
@@ -274,14 +274,17 @@ class ProcessoService:
             item.total_publicacoes = publicacoes.get(item.id, 0)
         return resultado
 
-    def _visivel(self, processo_id: int, user: UserInfo, unidade_id: int) -> Processo:
+    def _visivel(
+        self, processo_id: int, user: UserInfo, unidade_id: int | list[int]
+    ) -> Processo:
         """O processo, se a unidade e o papel permitem vê-lo; senão 404.
 
         Mesma resposta para id inexistente, de outra unidade ou de outro NPJ.
         """
         participante = self._participante(user)
         processo = self.repository.find_by_id(processo_id)
-        if processo is None or processo.unidade_id != unidade_id:
+        unidades = unidade_id if isinstance(unidade_id, list) else [unidade_id]
+        if processo is None or processo.unidade_id not in unidades:
             raise NotFoundException(resource="Processo", resource_id=processo_id)
         if participante is not None and (
             processo.id_caso is None
@@ -290,7 +293,9 @@ class ProcessoService:
             raise NotFoundException(resource="Processo", resource_id=processo_id)
         return processo
 
-    def detalhe(self, processo_id: int, user: UserInfo, unidade_id: int) -> dict[str, Any]:
+    def detalhe(
+        self, processo_id: int, user: UserInfo, unidade_id: int | list[int]
+    ) -> dict[str, Any]:
         processo = self._visivel(processo_id, user, unidade_id)
         if processo.id_criado_por:
             processo.criado_por = User.to_info_optional(

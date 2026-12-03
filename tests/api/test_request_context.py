@@ -2,6 +2,7 @@ from dataclasses import fields
 
 import pytest
 
+from gestaolegal.exceptions import ValidationException
 from gestaolegal.models.user import UserInfo
 from gestaolegal.utils.request_context import (
     RequestContext,
@@ -43,6 +44,28 @@ def test_clear_zera_usuario_e_unidade():
         RequestContext.get_current_user()
     with pytest.raises(RuntimeError):
         RequestContext.get_unidade_ativa()
+    with pytest.raises(RuntimeError):
+        RequestContext.get_unidades_visiveis()
+
+
+def test_unidade_ativa_e_a_unica_visivel():
+    RequestContext.set_unidade_ativa(2)
+    assert RequestContext.get_unidades_visiveis() == [2]
+
+
+def test_modo_todas_le_varias_e_nao_grava():
+    RequestContext.set_todas_unidades([1, 2])
+
+    assert RequestContext.get_unidades_visiveis() == [1, 2]
+    with pytest.raises(ValidationException):
+        RequestContext.get_unidade_ativa()
+
+
+def test_modo_todas_em_gravacao_nao_le_nada():
+    RequestContext.set_todas_unidades([])
+
+    with pytest.raises(ValidationException):
+        RequestContext.get_unidades_visiveis()
 
 
 # --- Tenant -------------------------------------------------------------------

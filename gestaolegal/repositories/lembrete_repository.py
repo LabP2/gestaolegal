@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from gestaolegal.database.tables import lembretes
 from gestaolegal.models.lembrete import Lembrete
-from gestaolegal.repositories.repository import BaseRepository
+from gestaolegal.repositories.repository import BaseRepository, filtro_unidade
 from gestaolegal.utils.dataclass_utils import from_dict
 
 
@@ -16,10 +16,10 @@ class LembreteRepository(BaseRepository):
     def __init__(self):
         super().__init__()
 
-    def find_by_id(self, id: int, unidade_id: int | None = None) -> Lembrete | None:
+    def find_by_id(self, id: int, unidade_id: int | list[int] | None = None) -> Lembrete | None:
         stmt = self.escopo(select(lembretes).where(lembretes.c.id == id), lembretes)
         if unidade_id is not None:
-            stmt = stmt.where(lembretes.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(lembretes.c.unidade_id, unidade_id))
         result = self.session.execute(stmt).one_or_none()
         return from_dict(Lembrete, dict(result._mapping)) if result else None
 
@@ -27,13 +27,13 @@ class LembreteRepository(BaseRepository):
         self,
         caso_id: int,
         include_inactive: bool = False,
-        unidade_id: int | None = None,
+        unidade_id: int | list[int] | None = None,
     ) -> list[Lembrete]:
         stmt = self.escopo(
             select(lembretes).where(lembretes.c.id_caso == caso_id), lembretes
         )
         if unidade_id is not None:
-            stmt = stmt.where(lembretes.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(lembretes.c.unidade_id, unidade_id))
         if not include_inactive:
             stmt = stmt.where(lembretes.c.status == True)  # noqa: E712
         stmt = stmt.order_by(lembretes.c.data_criacao.desc())

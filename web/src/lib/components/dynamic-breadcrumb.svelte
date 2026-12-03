@@ -4,6 +4,7 @@
 
 	const routeMap: Record<string, { label: string; href?: string }> = {
 		'/': { label: 'Dashboard', href: '/' },
+		'/escolher-unidade': { label: 'Escolher unidade' },
 		'/usuarios': { label: 'Usuários', href: '/usuarios' },
 		'/usuarios/novo-usuario': { label: 'Novo Usuário', href: '/usuarios/novo-usuario' },
 		'/atendidos': { label: 'Atendidos e Assistidos', href: '/atendidos' },

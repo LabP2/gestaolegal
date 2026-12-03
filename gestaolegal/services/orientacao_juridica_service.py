@@ -45,7 +45,7 @@ class OrientacaoJuridicaService:
     def find_by_id(self, id: int) -> OrientacaoJuridicaDetail | None:
         logger.info(f"Finding orientacao juridica by id: {id}")
         orientacao = self.repository.find_by_id(
-            id, unidade_id=RequestContext.get_unidade_ativa()
+            id, unidade_id=RequestContext.get_unidades_visiveis()
         )
         if not orientacao:
             logger.warning(f"Orientacao juridica with id: {id} not found")
@@ -102,8 +102,8 @@ class OrientacaoJuridicaService:
         clauses: list[WhereClause | ComplexWhereClause] = [
             WhereClause(
                 column="unidade_id",
-                operator="==",
-                value=RequestContext.get_unidade_ativa(),
+                operator="in",
+                value=RequestContext.get_unidades_visiveis(),
             )
         ]
 

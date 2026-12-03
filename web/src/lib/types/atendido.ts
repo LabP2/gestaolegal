@@ -14,6 +14,7 @@ export interface ListAtendido {
 	is_assistido: boolean;
 	sem_triagem: boolean;
 	endereco: Endereco | null;
+	unidade_id: number | null;
 }
 
 export interface Atendido {

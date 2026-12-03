@@ -6,8 +6,10 @@ import type { PageLoad } from './$types';
 import { api } from '#lib/api-client.ts';
 import { ApiException } from '#lib/types/index.ts';
 import type { Atendido } from '#lib/types/index.ts';
+import { exigirUnidade } from '#lib/stores/unidade.ts';
 
-export const load: PageLoad = async ({ params, fetch }) => {
+export const load: PageLoad = async ({ params, fetch, url }) => {
+	exigirUnidade(url);
 	try {
 		const atendido = await api.get<Atendido>(`atendido/${params.id}`, {}, fetch);
 

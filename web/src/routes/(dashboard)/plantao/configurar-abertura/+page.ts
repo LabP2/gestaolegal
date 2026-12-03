@@ -1,10 +1,12 @@
 import { api } from '#lib/api-client.ts';
 import { ApiException, type ConfiguracaoPlantao } from '#lib/types/index.ts';
 import { error } from '@sveltejs/kit';
+import { exigirUnidade } from '#lib/stores/unidade.ts';
 
 const PAPEIS_PERMITIDOS = ['admin', 'colab_proj'];
 
 export const load = async ({ fetch, parent, url }) => {
+	exigirUnidade(url);
 	const { me } = await parent();
 	if (!PAPEIS_PERMITIDOS.includes(me.urole)) {
 		error(403, 'Você não tem permissão para acessar esta página. Contate o administrador.');

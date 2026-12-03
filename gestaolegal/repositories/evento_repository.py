@@ -8,6 +8,7 @@ from gestaolegal.common import PageParams, PaginatedResult
 from gestaolegal.database.tables import eventos, arquivos_evento
 from gestaolegal.models.evento import Evento
 from gestaolegal.repositories.repository import (
+    filtro_unidade,
     BaseRepository,
     CountParams,
     SearchParams,
@@ -21,10 +22,10 @@ class EventoRepository(BaseRepository):
     def __init__(self):
         super().__init__()
 
-    def find_by_id(self, id: int, unidade_id: int | None = None) -> Evento | None:
+    def find_by_id(self, id: int, unidade_id: int | list[int] | None = None) -> Evento | None:
         stmt = self.escopo(select(eventos).where(eventos.c.id == id), eventos)
         if unidade_id is not None:
-            stmt = stmt.where(eventos.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(eventos.c.unidade_id, unidade_id))
         result = self.session.execute(stmt).one_or_none()
         return from_dict(Evento, dict(result._mapping)) if result else None
 
@@ -62,7 +63,7 @@ class EventoRepository(BaseRepository):
         caso_id: int,
         page_params: PageParams,
         tipo: str | None = None,
-        unidade_id: int | None = None,
+        unidade_id: int | list[int] | None = None,
         origem: str | None = None,
     ) -> PaginatedResult[Evento]:
         """Eventos ativos do caso, opcionalmente filtrados por tipo.
@@ -74,7 +75,7 @@ class EventoRepository(BaseRepository):
         stmt = stmt.where(eventos.c.id_caso == caso_id, eventos.c.status.is_(True))
         stmt = self.escopo(stmt, eventos)
         if unidade_id is not None:
-            stmt = stmt.where(eventos.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(eventos.c.unidade_id, unidade_id))
         if tipo:
             stmt = stmt.where(eventos.c.tipo == tipo)
         if origem:

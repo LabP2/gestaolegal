@@ -39,7 +39,7 @@ class AtendidoService:
     def find_by_id(self, atendido_id: int) -> Atendido | None:
         logger.info(f"Finding atendido by id: {atendido_id}")
         atendido = self.repository.find_by_id(
-            atendido_id, unidade_id=RequestContext.get_unidade_ativa()
+            atendido_id, unidade_id=RequestContext.get_unidades_visiveis()
         )
         if atendido:
             if atendido.endereco_id:
@@ -71,8 +71,8 @@ class AtendidoService:
         clauses: list[WhereClause] = [
             WhereClause(
                 column="unidade_id",
-                operator="==",
-                value=RequestContext.get_unidade_ativa(),
+                operator="in",
+                value=RequestContext.get_unidades_visiveis(),
             )
         ]
 
@@ -322,7 +322,7 @@ class AtendidoService:
 
     def _da_unidade(self, atendido_id: int) -> Atendido:
         atendido = self.repository.find_by_id(
-            atendido_id, unidade_id=RequestContext.get_unidade_ativa()
+            atendido_id, unidade_id=RequestContext.get_unidades_visiveis()
         )
         if not atendido:
             raise NotFoundException(resource="Atendido", resource_id=atendido_id)

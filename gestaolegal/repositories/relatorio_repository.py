@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from gestaolegal.database.tables import (
@@ -13,7 +13,7 @@ from gestaolegal.database.tables import (
     usuarios_unidades,
 )
 from gestaolegal.models.caso import SITUACOES_EM_ANDAMENTO
-from gestaolegal.repositories.repository import BaseRepository
+from gestaolegal.repositories.repository import BaseRepository, filtro_unidade
 
 
 class RelatorioRepository(BaseRepository):
@@ -27,7 +27,7 @@ class RelatorioRepository(BaseRepository):
         inicio: datetime,
         fim: datetime,
         areas: list[str] | None,
-        unidade_id: int | None = None,
+        unidade_id: int | list[int] | None = None,
     ) -> list[dict]:
         stmt = (
             select(
@@ -40,7 +40,7 @@ class RelatorioRepository(BaseRepository):
         )
         stmt = self.escopo(stmt, casos)
         if unidade_id is not None:
-            stmt = stmt.where(casos.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(casos.c.unidade_id, unidade_id))
         if areas:
             stmt = stmt.where(casos.c.area_direito.in_(areas))
         stmt = stmt.group_by(casos.c.area_direito).order_by(casos.c.area_direito.asc())
@@ -56,7 +56,7 @@ class RelatorioRepository(BaseRepository):
         inicio: datetime,
         fim: datetime,
         areas: list[str] | None,
-        unidade_id: int | None = None,
+        unidade_id: int | list[int] | None = None,
     ) -> list[dict]:
         stmt = (
             select(
@@ -69,7 +69,7 @@ class RelatorioRepository(BaseRepository):
         )
         stmt = self.escopo(stmt, casos)
         if unidade_id is not None:
-            stmt = stmt.where(casos.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(casos.c.unidade_id, unidade_id))
         if areas:
             stmt = stmt.where(casos.c.area_direito.in_(areas))
         stmt = stmt.group_by(casos.c.situacao_deferimento).order_by(
@@ -90,7 +90,7 @@ class RelatorioRepository(BaseRepository):
         inicio: datetime,
         fim: datetime,
         areas: list[str] | None,
-        unidade_id: int | None = None,
+        unidade_id: int | list[int] | None = None,
     ) -> list[dict]:
         stmt = (
             select(
@@ -103,7 +103,7 @@ class RelatorioRepository(BaseRepository):
         )
         stmt = self.escopo(stmt, orientacao_juridica)
         if unidade_id is not None:
-            stmt = stmt.where(orientacao_juridica.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(orientacao_juridica.c.unidade_id, unidade_id))
         if areas:
             stmt = stmt.where(orientacao_juridica.c.area_direito.in_(areas))
         stmt = stmt.group_by(orientacao_juridica.c.area_direito).order_by(
@@ -118,7 +118,7 @@ class RelatorioRepository(BaseRepository):
 
     # --- dashboard --------------------------------------------------------------
 
-    def casos_em_andamento(self, unidade_id: int) -> list[dict]:
+    def casos_em_andamento(self, unidade_id: int | list[int]) -> list[dict]:
         colunas = (
             casos.c.id_estagiario,
             casos.c.id_orientador,
@@ -128,16 +128,28 @@ class RelatorioRepository(BaseRepository):
         stmt = (
             select(*colunas, func.count().label("quantidade"))
             .where(casos.c.status.is_(True))
-            .where(casos.c.unidade_id == unidade_id)
+            .where(filtro_unidade(casos.c.unidade_id, unidade_id))
             .where(casos.c.situacao_deferimento.in_(SITUACOES_EM_ANDAMENTO))
             .group_by(*colunas)
         )
         stmt = self.escopo(stmt, casos)
         return [dict(row) for row in self.session.execute(stmt).mappings().all()]
 
-    def usuarios_do_dashboard(self, unidade_id: int, ids: set[int]) -> list[dict]:
-        """Usuários vinculados à unidade, mais os de `ids` (mesmo sem vínculo)."""
-        vinculado = usuarios_unidades.c.usuario_id.is_not(None)
+    def usuarios_do_dashboard(
+        self, unidade_id: int | list[int], ids: set[int]
+    ) -> list[dict]:
+        """Usuários vinculados à(s) unidade(s), mais os de `ids` (mesmo sem vínculo)."""
+        # EXISTS, e não JOIN: no modo "todas", quem está nas duas unidades
+        # apareceria duas vezes.
+        vinculado = (
+            select(usuarios_unidades.c.usuario_id)
+            .where(
+                usuarios_unidades.c.usuario_id == usuarios.c.id,
+                filtro_unidade(usuarios_unidades.c.unidade_id, unidade_id),
+                self.no_tenant(usuarios_unidades),
+            )
+            .exists()
+        )
         stmt = (
             select(
                 usuarios.c.id,
@@ -145,14 +157,6 @@ class RelatorioRepository(BaseRepository):
                 usuarios.c.urole,
                 usuarios.c.status,
                 vinculado.label("vinculado"),
-            )
-            .outerjoin(
-                usuarios_unidades,
-                and_(
-                    usuarios_unidades.c.usuario_id == usuarios.c.id,
-                    usuarios_unidades.c.unidade_id == unidade_id,
-                    self.no_tenant(usuarios_unidades),
-                ),
             )
             .where(or_(vinculado, usuarios.c.id.in_(ids)))
             .order_by(usuarios.c.nome.asc(), usuarios.c.id.asc())
@@ -167,7 +171,7 @@ class RelatorioRepository(BaseRepository):
         inicio: datetime,
         fim: datetime,
         usuarios_ids: list[int] | None,
-        unidade_id: int | None = None,
+        unidade_id: int | list[int] | None = None,
     ) -> list[dict]:
         """Registros de ponto fechados cuja saída caiu no período."""
         stmt = (
@@ -187,7 +191,7 @@ class RelatorioRepository(BaseRepository):
         )
         stmt = self.escopo(stmt, registro_entrada, usuarios)
         if unidade_id is not None:
-            stmt = stmt.where(registro_entrada.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(registro_entrada.c.unidade_id, unidade_id))
         if usuarios_ids:
             stmt = stmt.where(registro_entrada.c.id_usuario.in_(usuarios_ids))
         stmt = stmt.order_by(registro_entrada.c.data_entrada.asc(), usuarios.c.nome.asc())
@@ -198,7 +202,7 @@ class RelatorioRepository(BaseRepository):
         inicio: datetime,
         fim: datetime,
         usuarios_ids: list[int] | None,
-        unidade_id: int | None = None,
+        unidade_id: int | list[int] | None = None,
     ) -> list[dict]:
         """Dias de plantão marcados (ativos) no período."""
         stmt = (
@@ -225,7 +229,7 @@ class RelatorioRepository(BaseRepository):
         )
         stmt = self.escopo(stmt, dias_marcados_plantao, usuarios)
         if unidade_id is not None:
-            stmt = stmt.where(dias_marcados_plantao.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(dias_marcados_plantao.c.unidade_id, unidade_id))
         if usuarios_ids:
             stmt = stmt.where(dias_marcados_plantao.c.id_usuario.in_(usuarios_ids))
         stmt = stmt.order_by(

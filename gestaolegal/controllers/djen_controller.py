@@ -105,7 +105,7 @@ def listar_publicacoes():
     }
     result = DJENService().listar(
         RequestContext.get_current_user(),
-        RequestContext.get_unidade_ativa(),
+        RequestContext.get_unidades_visiveis(),
         PageParams(page=max(page, 1), per_page=max(per_page, 1)),
         filtros,
     )
@@ -117,7 +117,7 @@ def listar_publicacoes():
 @djen_habilitado
 def detalhe_publicacao(id: int):
     dados = DJENService().detalhe(
-        id, RequestContext.get_current_user(), RequestContext.get_unidade_ativa()
+        id, RequestContext.get_current_user(), RequestContext.get_unidades_visiveis()
     )
     return success_response(data=dados)
 
@@ -208,7 +208,7 @@ def remover_oab(id: int):
 def status():
     service = DJENService()
     dados = service.status()
-    dados["filtros"] = service.opcoes_de_filtro(RequestContext.get_unidade_ativa())
+    dados["filtros"] = service.opcoes_de_filtro(RequestContext.get_unidades_visiveis())
     return success_response(data=dados)
 
 
@@ -409,6 +409,9 @@ def monitoramentos():
 @djen_habilitado
 def alterar_monitoramento(id):
     from gestaolegal.services.djen_monitoramento_service import DjenMonitoramentoService
+    # O service acha o monitor pelos vínculos do usuário, sem ler a unidade do
+    # header; sem esta linha, pausar e remover gravariam em "Todas as unidades".
+    RequestContext.get_unidade_ativa()
     DjenMonitoramentoService().alterar(id, {} if request.method == "DELETE" else _corpo(),
         RequestContext.get_current_user(), remover=request.method == "DELETE")
     return success_response(message="Monitoramento atualizado")

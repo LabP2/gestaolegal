@@ -72,7 +72,7 @@ class CasoService:
     def find_by_id(self, id: int) -> Caso | None:
         logger.info(f"Finding caso by id: {id}")
         caso = self.repository.find_by_id(
-            id, unidade_id=RequestContext.get_unidade_ativa()
+            id, unidade_id=RequestContext.get_unidades_visiveis()
         )
         if not caso:
             logger.warning(f"Caso not found with id: {id}")
@@ -101,8 +101,8 @@ class CasoService:
         clauses: list[WhereClause | ComplexWhereClause] = [
             WhereClause(
                 column="unidade_id",
-                operator="==",
-                value=RequestContext.get_unidade_ativa(),
+                operator="in",
+                value=RequestContext.get_unidades_visiveis(),
             )
         ]
 
@@ -654,7 +654,7 @@ class CasoService:
         """Anexos e derivados do caso só existem se o caso for da unidade ativa."""
         return (
             self.repository.find_by_id(
-                caso_id, unidade_id=RequestContext.get_unidade_ativa()
+                caso_id, unidade_id=RequestContext.get_unidades_visiveis()
             )
             is not None
         )

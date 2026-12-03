@@ -16,6 +16,7 @@ from gestaolegal.models.assistencia_judiciaria import (
     OrientacaoJuridicaResumo,
 )
 from gestaolegal.repositories.repository import (
+    filtro_unidade,
     BaseRepository,
     CountParams,
     SearchParams,
@@ -30,14 +31,14 @@ class AssistenciaJudiciariaRepository(BaseRepository):
         super().__init__()
 
     def find_by_id(
-        self, id: int, unidade_id: int | None = None
+        self, id: int, unidade_id: int | list[int] | None = None
     ) -> AssistenciaJudiciaria | None:
         stmt = self.escopo(
             select(assistencias_judiciarias).where(assistencias_judiciarias.c.id == id),
             assistencias_judiciarias,
         )
         if unidade_id is not None:
-            stmt = stmt.where(assistencias_judiciarias.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(assistencias_judiciarias.c.unidade_id, unidade_id))
         result = self.session.execute(stmt).one_or_none()
         return (
             from_dict(AssistenciaJudiciaria, dict(result._mapping)) if result else None
@@ -138,7 +139,7 @@ class AssistenciaJudiciariaRepository(BaseRepository):
         ]
 
     def get_assistencias_by_orientacao(
-        self, id_orientacao: int, unidade_id: int | None = None
+        self, id_orientacao: int, unidade_id: int | list[int] | None = None
     ) -> list[AssistenciaJudiciaria]:
         join_table = assistenciasJudiciarias_xOrientacao_juridica
         stmt = (
@@ -155,7 +156,7 @@ class AssistenciaJudiciariaRepository(BaseRepository):
         )
         stmt = self.escopo(stmt, join_table, assistencias_judiciarias)
         if unidade_id is not None:
-            stmt = stmt.where(assistencias_judiciarias.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(assistencias_judiciarias.c.unidade_id, unidade_id))
         results = self.session.execute(stmt).all()
         return [
             from_dict(AssistenciaJudiciaria, dict(row._mapping)) for row in results

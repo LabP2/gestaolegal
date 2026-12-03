@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import type { PageData } from './$types';
 	import Button from '#lib/components/ui/button/button.svelte';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -67,7 +68,11 @@
 				</div>
 				<div class="flex gap-2">
 					<Button variant="outline" href="/plantao/orientacoes-juridicas">Voltar</Button>
-					<Button variant="default" href="/plantao/orientacoes-juridicas/{orientacao.id}/editar">
+					<Button
+						variant="default"
+						href="/plantao/orientacoes-juridicas/{orientacao.id}/editar"
+						{...$soConsulta}
+					>
 						<Edit class="mr-2 h-4 w-4" />
 						Editar
 					</Button>

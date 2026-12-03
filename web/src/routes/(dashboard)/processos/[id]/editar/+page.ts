@@ -6,8 +6,10 @@ import { api } from '#lib/api-client.ts';
 import { toISODateInput } from '#lib/utils/date.ts';
 import { ApiException, type ProcessoDetalhe } from '#lib/types/index.ts';
 import type { PageLoad } from './$types';
+import { exigirUnidade } from '#lib/stores/unidade.ts';
 
-export const load: PageLoad = async ({ params, fetch }) => {
+export const load: PageLoad = async ({ params, fetch, url }) => {
+	exigirUnidade(url);
 	let processo: ProcessoDetalhe;
 	try {
 		processo = await api.get<ProcessoDetalhe>(`processos/${params.id}`, {}, fetch);

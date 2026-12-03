@@ -13,6 +13,7 @@ from gestaolegal.database.tables import (
 )
 from gestaolegal.models.orientacao_juridica import OrientacaoJuridica
 from gestaolegal.repositories.repository import (
+    filtro_unidade,
     BaseRepository,
     CountParams,
     SearchParams,
@@ -27,14 +28,14 @@ class OrientacaoJuridicaRepository(BaseRepository):
         super().__init__()
 
     def find_by_id(
-        self, id: int, unidade_id: int | None = None
+        self, id: int, unidade_id: int | list[int] | None = None
     ) -> OrientacaoJuridica | None:
         stmt = self.escopo(
             select(orientacao_juridica).where(orientacao_juridica.c.id == id),
             orientacao_juridica,
         )
         if unidade_id is not None:
-            stmt = stmt.where(orientacao_juridica.c.unidade_id == unidade_id)
+            stmt = stmt.where(filtro_unidade(orientacao_juridica.c.unidade_id, unidade_id))
         result = self.session.execute(stmt).one_or_none()
 
         orientacao = (

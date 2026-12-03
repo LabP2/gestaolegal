@@ -60,7 +60,7 @@ def listar():
     per_page = min(max(request.args.get("per_page", default=20, type=int), 1), 100)
     resultado = ProcessoService().listar(
         RequestContext.get_current_user(),
-        RequestContext.get_unidade_ativa(),
+        RequestContext.get_unidades_visiveis(),
         PageParams(page=max(page, 1), per_page=max(per_page, 1)),
         parte=_texto("parte"),
         numero=_texto("numero", 30),
@@ -88,7 +88,7 @@ def criar():
 @authorized(*PAPEIS_LEITURA)
 def detalhe(id: int):
     dados = ProcessoService().detalhe(
-        id, RequestContext.get_current_user(), RequestContext.get_unidade_ativa()
+        id, RequestContext.get_current_user(), RequestContext.get_unidades_visiveis()
     )
     return success_response(data=dados)
 

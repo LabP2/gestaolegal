@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -81,6 +82,7 @@
 								class="ml-1 rounded-sm hover:text-destructive"
 								title="Remover {nome.nome}"
 								onclick={() => remover(nome)}
+								{...$soConsulta}
 							>
 								<X class="h-3 w-3" />
 							</button>
@@ -96,8 +98,14 @@
 					maxlength={150}
 					placeholder="Nova variação do nome"
 					aria-label="Nova variação do nome"
+					{...$soConsulta}
 				/>
-				<Button type="submit" variant="outline" disabled={enviando || !novo.trim()}>
+				<Button
+					type="submit"
+					variant="outline"
+					disabled={enviando || !novo.trim()}
+					{...$soConsulta}
+				>
 					Adicionar
 				</Button>
 			</form>

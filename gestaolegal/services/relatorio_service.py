@@ -16,8 +16,9 @@ class RelatorioService:
         self.repository = RelatorioRepository()
 
     @staticmethod
-    def _unidade() -> int:
-        return RequestContext.get_unidade_ativa()
+    def _unidade() -> list[int]:
+        # Relatórios são leitura: no modo "todas", somam as unidades do usuário.
+        return RequestContext.get_unidades_visiveis()
 
     @staticmethod
     def _parse_range(data_inicio: str, data_final: str) -> tuple[datetime, datetime]:

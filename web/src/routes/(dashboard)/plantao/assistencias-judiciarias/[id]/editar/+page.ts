@@ -6,8 +6,10 @@ import { api } from '#lib/api-client.ts';
 import { error } from '@sveltejs/kit';
 import { ApiException } from '#lib/types/index.ts';
 import type { AssistenciaJudiciaria } from '#lib/types/index.ts';
+import { exigirUnidade } from '#lib/stores/unidade.ts';
 
-export const load: PageLoad = async ({ params, fetch }) => {
+export const load: PageLoad = async ({ params, fetch, url }) => {
+	exigirUnidade(url);
 	try {
 		const assistencia = await api.get<AssistenciaJudiciaria>(
 			`assistencia_judiciaria/${params.id}`,

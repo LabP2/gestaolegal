@@ -214,7 +214,7 @@ class DJENService:
     def listar(
         self,
         user: UserInfo,
-        unidade_id: int,
+        unidade_id: int | list[int],
         page_params: PageParams,
         filtros: dict[str, Any],
     ) -> PaginatedResult[ComunicacaoListItem]:
@@ -239,19 +239,22 @@ class DJENService:
                 item.resumo = djen_html.resumo(item.resumo, 200)
         return result
 
-    def opcoes_de_filtro(self, unidade_id: int) -> dict[str, list[str]]:
+    def opcoes_de_filtro(self, unidade_id: int | list[int]) -> dict[str, list[str]]:
         return {
             "tribunais": self.repo.valores_distintos("sigla_tribunal", unidade_id),
             "tipos": self.repo.valores_distintos("tipo_comunicacao", unidade_id),
         }
 
-    def _visivel(self, id: int, user: UserInfo, unidade_id: int) -> ComunicacaoDJEN:
+    def _visivel(
+        self, id: int, user: UserInfo, unidade_id: int | list[int]
+    ) -> ComunicacaoDJEN:
         """A publicação, se o papel e a unidade permitem vê-la; senão 404."""
         comunicacao = self.repo.find_by_id(id)
         situacoes, participante = self._escopo_do_papel(user)
+        unidades = unidade_id if isinstance(unidade_id, list) else [unidade_id]
         if (
             comunicacao is None
-            or comunicacao.unidade_id != unidade_id
+            or comunicacao.unidade_id not in unidades
             or comunicacao.situacao not in situacoes
         ):
             raise NotFoundException(resource="Publicação", resource_id=id)
@@ -270,7 +273,9 @@ class DJENService:
                 raise NotFoundException(resource="Publicação", resource_id=id)
         return comunicacao
 
-    def detalhe(self, id: int, user: UserInfo, unidade_id: int) -> dict[str, Any]:
+    def detalhe(
+        self, id: int, user: UserInfo, unidade_id: int | list[int]
+    ) -> dict[str, Any]:
         comunicacao = self._visivel(id, user, unidade_id)
         dados = {
             k: v

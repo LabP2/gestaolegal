@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import type { PageData } from './$types';
 	import Button from '#lib/components/ui/button/button.svelte';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -67,6 +68,7 @@
 					<Button
 						variant="default"
 						href="/plantao/assistencias-judiciarias/{assistencia.id}/editar"
+						{...$soConsulta}
 					>
 						<Edit class="mr-2 h-4 w-4" />
 						Editar

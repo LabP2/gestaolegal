@@ -297,7 +297,7 @@ test("casos: desativar com filtro já aplicado atualiza a lista", async ({ page 
   );
   await page.goto("/casos");
   // O primeiro filtro põe os parâmetros no endereço; a partir daí a URL não muda mais.
-  await page.locator('input[type="text"], input[placeholder]').last().fill("x");
+  await page.getByLabel("Descrição, parte envolvida ou estagiário").fill("x");
   await expect(page).toHaveURL(/\?/);
   const lixeira = page.locator("tbody tr button.text-destructive");
   await lixeira.click();
@@ -765,7 +765,7 @@ test('DJEN: CNJ vinculado é link e histórico completo ignora filtros',async({p
     await route.fulfill({json:{success:true,data}});
   });
   await page.goto('/djen/monitoramento?aba=processo');
-  await expect(page.getByRole('link',{name:item.valor,exact:true})).toHaveAttribute('href','/processos/77');
+  await expect(page.getByRole('link',{name:'0000001-00.2026.8.13.0001',exact:true})).toHaveAttribute('href','/processos/77');
   await page.getByRole('button',{name:'Buscar todas as publicações',exact:true}).last().click();
   await expect.poll(()=>calls.length).toBe(1);
   expect(calls[0]).toEqual({tipo:'processo',valor:item.valor,unidade_id:1,historico_completo:true});
@@ -1085,7 +1085,7 @@ for(const tela of ['casos','djen']) test(`Paginação simétrica: ${tela}, filtr
  const paginacao=page.getByRole('navigation',{name:'Paginação',exact:true});
  await expect(paginacao).toContainText('Página 1 de 11');
  await expect(paginacao.getByRole('button',{name:'Primeira página',exact:true})).toBeDisabled();
- const campo=page.getByLabel(tela==='djen'?'Nome da parte':'Descrição ou parte envolvida',{exact:true});
+ const campo=page.getByLabel(tela==='djen'?'Nome da parte':'Descrição, parte envolvida ou estagiário',{exact:true});
  await campo.fill('UFMG');
  const chave=tela==='djen'?'nome_parte':'search';
  await expect.poll(()=>new URL(page.url()).searchParams.get(chave)).toBe('UFMG');
@@ -1732,7 +1732,7 @@ test('Sobre: versão, licença e links; menu DJEN em ordem', async ({ page }) =>
   await setup(page, { user: { ...user, urole: 'admin', tenant: { sigla: 'ENS', djen_ativo: true } } });
   await page.goto('/sobre');
   await expect(page.getByRole('heading', { name: 'Sobre', level: 1 })).toBeVisible();
-  await expect(page.getByText('Gestão Legal 3.5.459')).toBeVisible();
+  await expect(page.getByText('Gestão Legal 3.5.460')).toBeVisible();
   await expect(page.getByRole('link', { name: 'GNU AGPL 3.0' })).toHaveAttribute('href', 'https://www.gnu.org/licenses/agpl-3.0.html');
   await expect(page.getByRole('link', { name: 'https://github.com/LabP2/gestaolegal' })).toHaveAttribute('href', 'https://github.com/LabP2/gestaolegal');
   await expect(page.getByRole('link', { name: 'LabP2', exact: true })).toHaveAttribute('href', 'https://labp2.direito.ufmg.br/');
@@ -1926,7 +1926,7 @@ for (const origem of ["gráfico", "tabela"])
     expect(consultas.at(-1).get("estagiario")).toBe("3");
     expect(consultas.at(-1).get("situacao_deferimento")).toBe("em_andamento");
     await expect(page.getByLabel("Deferimento")).toHaveText("Em andamento");
-    await page.getByRole("checkbox", { name: "Estagiário: Bruno" }).click();
+    await page.getByRole("button", { name: "Limpar filtro de estagiário" }).click();
     await expect(page).not.toHaveURL(/estagiario=/);
     expect(errors).toEqual([]);
   });
@@ -2057,4 +2057,157 @@ test("dashboard: sair logo após mudar a data não volta para o dashboard", asyn
   await expect(page).toHaveURL(/\/sobre$/);
   await page.waitForTimeout(900);
   await expect(page).toHaveURL(/\/sobre$/);
+});
+
+// --- "Todas as unidades": só consulta ---------------------------------------
+const duasUnidades = [...unidades, { id: 2, nome: "Nova Lima", sigla: "NL", ativa: true }];
+const AVISO_TODAS = /"Todas as unidades" é só para consulta/;
+
+async function setupTodas(page, overrides = {}) {
+  const contexto = await setup(page, { user: { ...user, unidades: duasUnidades }, ...overrides });
+  // Depois do init script do setup, que guarda a unidade 1.
+  await page.addInitScript(() => localStorage.setItem("unidade_ativa", "todas"));
+  return contexto;
+}
+
+async function escolherUnidade(page, nome) {
+  await page.getByLabel("Unidade ativa").click();
+  await page.getByRole("option", { name: nome }).click();
+}
+
+test("todas: detalhe do caso desativa e explica os controles de gravação", async ({ page }) => {
+  const { errors } = await setupTodas(page, {
+    caso: {
+      ...caso,
+      processos: [{ id: 5, especie: "Ação", numero: null, status: true, id_caso: 21 }],
+      arquivos: [{ id: 7, link_arquivo: "abc_peticao.pdf", id_caso: 21 }],
+    },
+  });
+  await page.route("**/api/caso/21/lembretes", (r) =>
+    r.fulfill({ json: { success: true, data: [{ id: 3, num_lembrete: 1, descricao: "Ligar", data_lembrete: "2026-12-10", status: true }] } }),
+  );
+  await page.goto("/casos/21");
+  await expect(page.getByRole("heading", { name: "Caso #21" })).toBeVisible();
+  await expect(page.getByTestId("aviso-so-consulta")).toHaveText(AVISO_TODAS);
+
+  const editar = page.getByRole("link", { name: "Editar" });
+  await expect(editar).toHaveAttribute("aria-disabled", "true");
+  await expect(editar).not.toHaveAttribute("href");
+  await expect(editar).toHaveAttribute("title", AVISO_TODAS);
+  for (const nome of ["Novo Processo", "Upload", "Novo Evento", "Novo Lembrete"]) {
+    const botao = page.getByRole("button", { name: nome });
+    await expect(botao, nome).toBeDisabled();
+    await expect(botao, nome).toHaveAttribute("title", AVISO_TODAS);
+  }
+  // Editar/inativar processo, substituir/excluir arquivo, editar/excluir lembrete.
+  await expect(page.locator(`main button[title*="só para consulta"]`)).toHaveCount(10);
+  // O motivo aparece ao passar o mouse, e o clique não faz nada.
+  await expect(editar).toHaveCSS("pointer-events", "auto");
+  await expect(page.getByRole("button", { name: "Novo Evento" })).toHaveCSS("pointer-events", "auto");
+  await editar.click({ force: true });
+  await page.getByRole("button", { name: "Novo Evento" }).click({ force: true });
+  await expect(page).toHaveURL(/\/casos\/21$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Consultar continua liberado.
+  await expect(page.getByRole("button", { name: "Baixar" })).toBeEnabled();
+  await expect(page.getByRole("link", { name: "Voltar" })).toHaveAttribute("href", "/casos");
+
+  // Sair de "todas" numa tela de detalhe leva à lista, como toda troca de unidade.
+  await escolherUnidade(page, "Belo Horizonte");
+  await expect(page).toHaveURL(/\/casos$/);
+  await expect(page.getByTestId("aviso-so-consulta")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Novo Caso" })).toHaveAttribute("href", "/casos/cadastrar-novo-caso");
+  // Reaberto com a unidade escolhida, o caso volta a aceitar gravação.
+  await page.goBack();
+  await expect(page.getByRole("link", { name: "Editar" })).toHaveAttribute("href", "/casos/21/editar");
+  await expect(page.getByRole("button", { name: "Novo Evento" })).toBeEnabled();
+  await expect(page.locator(`main [title*="só para consulta"]`)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("todas: lista de casos desativa Novo Caso, Editar e Desativar", async ({ page }) => {
+  await setupTodas(page);
+  await page.route(/\/api\/caso\/?\?/, (r) =>
+    r.fulfill({ json: { success: true, data: { items: [caso], total: 1, page: 1, per_page: 20, total_pages: 1 } } }),
+  );
+  await page.goto("/casos");
+  const linha = page.getByRole("row").filter({ hasText: "Cível" }).last();
+  await expect(linha).toBeVisible();
+  await expect(page.getByRole("link", { name: "Novo Caso" })).toHaveAttribute("aria-disabled", "true");
+  await expect(linha.locator(`[title*="só para consulta"]`)).toHaveCount(2);
+  await expect(linha.getByTitle("Visualizar")).toHaveAttribute("href", "/casos/21");
+  await linha.locator(`button[title*="só para consulta"]`).click({ force: true });
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  // Usuários não é dado de unidade: segue ativo.
+  await page.goto("/usuarios");
+  await expect(page.getByRole("link", { name: "Novo Usuário" })).toHaveAttribute("href", "/usuarios/novo-usuario");
+});
+
+test("todas: tela de edição leva ao aviso e volta, com a query, ao escolher a unidade", async ({ page }) => {
+  const { errors } = await setupTodas(page);
+  const pedidos = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/caso/21")) pedidos.push(r.headers()["x-unidade-id"]);
+  });
+  await page.goto("/casos");
+  await page.goto("/casos/21/editar?origem=lista&x=1");
+  await expect(page).toHaveURL(/\/escolher-unidade\?de=%2Fcasos%2F21%2Feditar%3Forigem%3Dlista%26x%3D1$/);
+  await expect(page.getByText("Escolha uma unidade", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Unidade ativa")).toBeVisible();
+  pedidos.length = 0;
+
+  await escolherUnidade(page, "Nova Lima");
+  await expect(page).toHaveURL(/\/casos\/21\/editar\?origem=lista&x=1$/);
+  await expect(page.locator('[name="descricao"]')).toHaveValue("Descrição original");
+  expect(new Set(pedidos)).toEqual(new Set(["2"]));
+  // O aviso não fica no histórico: voltar não devolve o usuário a ele.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/casos$/);
+  expect(errors).toEqual([]);
+});
+
+for (const de of ["//evil.example/x", "/\\evil.example/x", "/\t/evil.example/x", "https://evil.example/x", "javascript:alert(1)", "http://["]) {
+  test(`escolher-unidade: retorno ${JSON.stringify(de)} não sai do sistema`, async ({ page }) => {
+    const { errors } = await setup(page);
+    await page.goto(`/escolher-unidade?de=${encodeURIComponent(de)}`);
+    await expect(page).toHaveURL("http://127.0.0.1:5302/");
+    expect(errors).toEqual([]);
+  });
+}
+
+test("todas guardado para quem só tem uma unidade: volta para a unidade dele", async ({ page }) => {
+  await setup(page);
+  await page.addInitScript(() => localStorage.setItem("unidade_ativa", "todas"));
+  await page.goto("/");
+  const atalho = page.getByRole("main").getByRole("link", { name: "Casos", exact: true });
+  await expect(atalho).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("unidade_ativa"))).toBe("1");
+  await expect(page.getByTestId("aviso-so-consulta")).toHaveCount(0);
+  // Com o store já conciliado, a navegação seguinte manda a unidade certa.
+  const pedido = page.waitForRequest((r) => /\/api\/caso\/?\?/.test(r.url()));
+  await atalho.click();
+  expect((await pedido).headers()["x-unidade-id"]).toBe("1");
+});
+
+test("todas guardado e a segunda unidade perdida: a tela abre na unidade que restou", async ({ page }) => {
+  const { errors } = await setup(page);
+  // Só na primeira carga, como o valor que ficou guardado de outra sessão.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("semeado")) return;
+    sessionStorage.setItem("semeado", "1");
+    localStorage.setItem("unidade_ativa", "todas");
+  });
+  // Como a API: "todas" com uma unidade só responde 403.
+  await page.route(/\/api\/(caso|user\/opcoes)/, async (route) => {
+    if (route.request().headers()["x-unidade-id"] !== "todas") return route.fallback();
+    await route.fulfill({
+      status: 403,
+      json: { success: false, error: { message: "Você não tem acesso a mais de uma unidade" } },
+    });
+  });
+  await page.goto("/casos");
+  await expect(page.getByRole("heading", { name: "Casos", level: 1 })).toBeVisible();
+  await expect(page.getByText("Você não tem acesso a mais de uma unidade")).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("unidade_ativa"))).toBe("1");
+  expect(errors).toEqual([]);
 });

@@ -18,18 +18,31 @@ UserRole = Literal[
 P = ParamSpec("P")
 
 UNIDADE_HEADER = "X-Unidade-Id"
+# Valor do header que pede leitura em todas as unidades (ativas) do usuário.
+TODAS_UNIDADES = "todas"
 
 
 def _resolver_unidade_ativa(user: UserInfo) -> None:
     """Lê o X-Unidade-Id da requisição e o guarda no RequestContext.
 
     Levanta ValidationException (400) quando o header falta ou não é número, e
-    ForbiddenException (403) quando o usuário não está vinculado à unidade.
+    ForbiddenException (403) quando o usuário não está vinculado à unidade. O
+    valor "todas" vale para quem tem mais de uma unidade ativa.
     """
     header = request.headers.get(UNIDADE_HEADER)
 
     if not header:
         raise ValidationException("Unidade ativa não informada", field=UNIDADE_HEADER)
+
+    if header == TODAS_UNIDADES:
+        ativas = [unidade.id for unidade in user.unidades if unidade.ativa]
+        if len(ativas) < 2:
+            raise ForbiddenException("Você não tem acesso a mais de uma unidade")
+        # Modo só de leitura: numa gravação nenhuma unidade fica visível, e o
+        # service que tocar dado de unidade responde 400 pedindo uma unidade.
+        leitura = request.method in ("GET", "HEAD")
+        RequestContext.set_todas_unidades(ativas if leitura else [])
+        return
 
     try:
         unidade_id = int(header)

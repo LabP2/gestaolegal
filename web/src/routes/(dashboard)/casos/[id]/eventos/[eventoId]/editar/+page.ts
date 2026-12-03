@@ -7,8 +7,10 @@ import { error } from '@sveltejs/kit';
 import { ApiException } from '#lib/types/index.ts';
 import type { Evento } from '#lib/types/evento.ts';
 import { toISODateInput } from '#lib/utils/date.ts';
+import { exigirUnidade } from '#lib/stores/unidade.ts';
 
-export const load: PageLoad = async ({ params, fetch }) => {
+export const load: PageLoad = async ({ params, fetch, url }) => {
+	exigirUnidade(url);
 	try {
 		const evento = await api.get<Evento>(`caso/${params.id}/eventos/${params.eventoId}`, {}, fetch);
 
