@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { api } from '#lib/api-client.ts';
 	import { refreshAll } from '$app/navigation';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -69,6 +70,7 @@
 		erro = '';
 		consultou = false;
 	}}
+	{...$soConsulta}
 >
 	Vincular a caso
 </Button>

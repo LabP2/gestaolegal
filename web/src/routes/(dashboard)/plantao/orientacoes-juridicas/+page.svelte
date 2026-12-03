@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import DataTable from '#lib/components/data-table.svelte';
 	import type { PageProps } from './$types';
@@ -59,7 +60,11 @@
 <div class="space-y-6">
 	<div class="flex items-center justify-between">
 		<h1 class="text-3xl font-bold tracking-tight">Orientações Jurídicas</h1>
-		<Button variant="default" href="/plantao/orientacoes-juridicas/nova-orientacao-juridica">
+		<Button
+			variant="default"
+			href="/plantao/orientacoes-juridicas/nova-orientacao-juridica"
+			{...$soConsulta}
+		>
 			Nova Orientação Jurídica
 		</Button>
 	</div>
@@ -140,11 +145,13 @@
 						},
 						{
 							title: 'Editar',
+							exigeUnidade: true,
 							href: (o) => `/plantao/orientacoes-juridicas/${o.id}/editar`,
 							icon: Edit
 						},
 						{
 							title: 'Desativar',
+							exigeUnidade: true,
 							icon: Trash2,
 							show: (o) => o.status && isAdmin,
 							onClick: async (o) => {

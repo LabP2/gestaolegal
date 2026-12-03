@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import VincularPublicacao from '#lib/components/djen/vincular-publicacao.svelte';
 	import { refreshAll } from '$app/navigation';
 	import ConfirmAction from '#lib/components/confirm-action.svelte';
@@ -41,6 +42,7 @@
 				triggerText="Descartar"
 				buttonSize="default"
 				onConfirm={descartar}
+				bloqueio={$soConsulta}
 			/>
 		{/if}
 	{/snippet}

@@ -14,7 +14,8 @@
 		buttonVariant = 'destructive',
 		buttonSize = 'sm',
 		trigger,
-		triggerClass
+		triggerClass,
+		bloqueio = {}
 	}: {
 		title?: string;
 		description?: string;
@@ -26,6 +27,8 @@
 		buttonSize?: ButtonSize;
 		trigger?: Snippet;
 		triggerClass?: string;
+		// Desativa o botão que abre a confirmação e diz por quê (`$soConsulta`).
+		bloqueio?: { disabled?: boolean; title?: string };
 	} = $props();
 
 	let open = $state(false);
@@ -39,6 +42,7 @@
 <AlertDialog.Root bind:open>
 	<AlertDialog.Trigger
 		class={triggerClass || buttonVariants({ variant: buttonVariant, size: buttonSize })}
+		{...bloqueio}
 	>
 		{#if trigger}
 			{@render trigger()}

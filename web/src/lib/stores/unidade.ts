@@ -1,4 +1,4 @@
-import { get, writable } from 'svelte/store';
+import { derived, get, writable } from 'svelte/store';
 import { redirect } from '@sveltejs/kit';
 import { browser } from '$app/env';
 import type { Unidade } from '#lib/types/index.ts';
@@ -42,6 +42,21 @@ export function definirUnidadeAtiva(id: SelecaoUnidade | null): void {
 		localStorage.setItem(CHAVE, String(id));
 	}
 }
+
+/** Texto que explica, no próprio controle, por que ele está desativado. */
+export const AVISO_SO_CONSULTA =
+	'"Todas as unidades" é só para consulta. Escolha uma unidade no topo para cadastrar ou alterar.';
+
+/**
+ * Fonte única do modo "todas" para as telas: atributos dos controles que gravam
+ * dado de unidade. Vazio com uma unidade escolhida; `disabled` e `title` no
+ * modo "todas". Espalhe por último, para prevalecer sobre o `disabled` e o
+ * `title` do próprio controle: `<Button title="Editar" {...$soConsulta}>`.
+ * É conforto: quem recusa a gravação é a API.
+ */
+export const soConsulta = derived(unidadeAtiva, (selecao): { disabled?: true; title?: string } =>
+	selecao === TODAS ? { disabled: true, title: AVISO_SO_CONSULTA } : {}
+);
 
 /** Unidade ativa fora de componente (usado pelo api-client). */
 export function unidadeAtivaId(): SelecaoUnidade | null {

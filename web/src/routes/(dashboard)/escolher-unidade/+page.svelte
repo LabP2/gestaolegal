@@ -2,17 +2,24 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import * as Card from '#lib/components/ui/card/index.ts';
-	import { TODAS, unidadeAtiva } from '#lib/stores/unidade.ts';
+	import { soConsulta } from '#lib/stores/unidade.ts';
 
 	// Só caminho interno: `de` vem da URL e não pode levar para fora do sistema.
+	// Resolver contra a origem pega também `/\host` e `/<tab>/host`, que o
+	// navegador lê como `//host`; o `goto` recusaria e a tela ficaria parada.
 	const de = $derived.by(() => {
-		const valor = page.url.searchParams.get('de') ?? '/';
-		return valor.startsWith('/') && !valor.startsWith('//') ? valor : '/';
+		try {
+			const destino = new URL(page.url.searchParams.get('de') ?? '/', page.url.origin);
+			if (destino.origin !== page.url.origin) return '/';
+			return destino.pathname + destino.search + destino.hash;
+		} catch {
+			return '/';
+		}
 	});
 
 	// Escolhida uma unidade no seletor do topo, volta para a tela pedida.
 	$effect(() => {
-		if ($unidadeAtiva !== TODAS) goto(de, { replaceState: true });
+		if (!$soConsulta.disabled) goto(de, { replace: true });
 	});
 </script>
 

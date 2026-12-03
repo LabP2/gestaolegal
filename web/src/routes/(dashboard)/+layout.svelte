@@ -7,7 +7,7 @@
 	import NotificacaoBell from '#lib/components/notificacao-bell.svelte';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import UnidadeSelector from '#lib/components/unidade-selector.svelte';
-	import { unidadesAtivas } from '#lib/stores/unidade.ts';
+	import { AVISO_SO_CONSULTA, soConsulta, unidadesAtivas } from '#lib/stores/unidade.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { page } from '$app/state';
 	import Input from '#lib/components/ui/input/input.svelte';
@@ -81,6 +81,16 @@
 				<NotificacaoBell />
 			</div>
 		</header>
+		{#if $soConsulta.disabled}
+			<!-- Explica os botões desativados também para quem não usa o mouse. -->
+			<p
+				role="status"
+				data-testid="aviso-so-consulta"
+				class="border-b bg-muted px-6 py-1.5 text-center text-xs text-muted-foreground"
+			>
+				{AVISO_SO_CONSULTA}
+			</p>
+		{/if}
 		<main class="flex w-full min-w-0 flex-1 flex-col gap-0.5 px-6 py-4">
 			{#if !isOnRoot}
 				<DynamicBreadcrumb />

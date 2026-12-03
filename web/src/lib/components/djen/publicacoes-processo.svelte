@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
 	import AvisoDjenDemo from '#lib/components/djen/aviso-djen-demo.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -123,7 +124,7 @@
 				</p>{/if}
 			<div class="flex flex-wrap gap-2">
 				{#if podeBuscarDjen && processo.numero_cnj}
-					<Button variant="outline" onclick={buscarDjen} disabled={buscandoDjen}>
+					<Button variant="outline" onclick={buscarDjen} disabled={buscandoDjen} {...$soConsulta}>
 						<RefreshCw class="mr-2 h-4 w-4 {buscandoDjen ? 'animate-spin' : ''}" />
 						{buscandoDjen ? 'Buscando…' : 'Buscar todas as publicações'}
 					</Button>

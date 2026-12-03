@@ -10,7 +10,7 @@
 		SITUACAO_DEFERIMENTO_OPTIONS
 	} from '#lib/constants/situacao-deferimento.ts';
 	import { AREA_BADGE_MAP } from '#lib/constants/index.ts';
-	import { colunaUnidade, unidadeAtiva } from '#lib/stores/unidade.ts';
+	import { colunaUnidade, unidadeAtiva, soConsulta } from '#lib/stores/unidade.ts';
 	import { api } from '#lib/api-client.ts';
 	import Input from '#lib/components/ui/input/input.svelte';
 	import { page } from '$app/state';
@@ -119,7 +119,7 @@
 		<h1 class="text-3xl font-bold tracking-tight">
 			{filters.participante === 'me' ? 'Meus Casos' : 'Casos'}
 		</h1>
-		<Button variant="default" href="/casos/cadastrar-novo-caso">Novo Caso</Button>
+		<Button variant="default" href="/casos/cadastrar-novo-caso" {...$soConsulta}>Novo Caso</Button>
 	</div>
 
 	<div class="grid gap-6">
@@ -339,12 +339,14 @@
 
 						{
 							title: 'Editar',
+							exigeUnidade: true,
 							href: (c) => `/casos/${c.id}/editar`,
 							icon: Edit
 						},
 
 						{
 							title: 'Desativar',
+							exigeUnidade: true,
 							icon: Trash2,
 							show: (c) => c.status && isAdmin,
 							onClick: async (c) => {

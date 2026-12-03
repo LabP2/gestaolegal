@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -76,8 +77,8 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Trigger class="inline-flex">
-		<Button variant="default" size="sm">
+	<Dialog.Trigger class="inline-flex" {...$soConsulta}>
+		<Button variant="default" size="sm" {...$soConsulta}>
 			<Send class="mr-2 h-4 w-4" />
 			Encaminhar
 		</Button>

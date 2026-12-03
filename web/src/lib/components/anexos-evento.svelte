@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { api, apiFetch } from '#lib/api-client.ts';
 	import type { ArquivoEvento } from '#lib/types/evento.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -72,6 +73,7 @@
 						description={`O arquivo ${arquivo.nome} será removido deste evento.`}
 						confirmText="Excluir"
 						onConfirm={() => excluir(arquivo)}
+						bloqueio={$soConsulta}
 					>
 						{#snippet trigger()}Excluir{/snippet}
 					</ConfirmAction>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import DataTable from '#lib/components/data-table.svelte';
 	import type { PageProps } from './$types';
@@ -80,6 +81,7 @@
 			variant="default"
 			class="shrink-0 whitespace-nowrap"
 			href="/plantao/assistencias-judiciarias/nova-assistencia-judiciaria"
+			{...$soConsulta}
 		>
 			Nova Assistência Judiciária
 		</Button>
@@ -164,11 +166,13 @@
 						},
 						{
 							title: 'Editar',
+							exigeUnidade: true,
 							href: (a) => `/plantao/assistencias-judiciarias/${a.id}/editar`,
 							icon: Edit
 						},
 						{
 							title: 'Desativar',
+							exigeUnidade: true,
 							icon: Trash2,
 							show: (a) => a.status && isAdmin,
 							onClick: async (a) => {

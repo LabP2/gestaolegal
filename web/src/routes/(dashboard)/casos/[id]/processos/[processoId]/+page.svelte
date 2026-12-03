@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -119,7 +120,7 @@
 		</div>
 		<div class="flex gap-2">
 			<Button variant="outline" href="/casos/{processo.id_caso}">Voltar</Button>
-			<Button href="/casos/{processo.id_caso}/processos/{processo.id}/editar">
+			<Button href="/casos/{processo.id_caso}/processos/{processo.id}/editar" {...$soConsulta}>
 				<Edit class="mr-2 h-4 w-4" />
 				Editar
 			</Button>

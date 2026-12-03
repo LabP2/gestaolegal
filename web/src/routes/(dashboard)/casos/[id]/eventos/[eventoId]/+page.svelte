@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import AnexosEvento from '#lib/components/anexos-evento.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -110,7 +111,7 @@
 				</Button>
 			{/if}
 
-			<Button href="/casos/{caso.id}/eventos/{evento.id}/editar">
+			<Button href="/casos/{caso.id}/eventos/{evento.id}/editar" {...$soConsulta}>
 				<Edit class="mr-2 h-4 w-4" />
 				Editar
 			</Button>
@@ -120,6 +121,7 @@
 					description="O evento deixará de aparecer no caso e os arquivos anexados serão apagados."
 					confirmText="Excluir"
 					onConfirm={excluir}
+					bloqueio={$soConsulta}
 					buttonSize="default"
 				>
 					{#snippet trigger()}

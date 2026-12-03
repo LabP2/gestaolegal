@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { nomeOriginalArquivo } from '#lib/utils/arquivos.ts';
@@ -188,6 +189,7 @@
 		},
 		{
 			title: 'Excluir',
+			exigeUnidade: true,
 			icon: Trash2,
 			show: (v: Evento) => podeExcluirEvento(v),
 			onClick: (v: Evento) => deleteEvento(v),
@@ -371,7 +373,7 @@
 		</div>
 		<div class="flex gap-2">
 			<Button variant="outline" href="/casos">Voltar</Button>
-			<Button href="/casos/{caso.id}/editar">
+			<Button href="/casos/{caso.id}/editar" {...$soConsulta}>
 				<Edit class="mr-2 h-4 w-4" />
 				Editar
 			</Button>
@@ -422,7 +424,7 @@
 			<Card.Header>
 				<Card.Title class="flex items-center justify-between">
 					<span>Processos</span>
-					<Button variant="default" size="sm" onclick={openNewProcesso}>
+					<Button variant="default" size="sm" onclick={openNewProcesso} {...$soConsulta}>
 						<Plus class="h-4 w-4" /> Novo Processo
 					</Button>
 				</Card.Title>
@@ -467,6 +469,7 @@
 										size="sm"
 										onclick={() => openEditProcesso(processo)}
 										title="Editar"
+										{...$soConsulta}
 									>
 										<Edit class="h-4 w-4" />
 									</Button>
@@ -477,6 +480,7 @@
 											confirmText="Inativar"
 											buttonVariant="destructive"
 											onConfirm={() => deleteProcesso(processo.id)}
+											bloqueio={$soConsulta}
 											triggerClass={cn(
 												buttonVariants({ variant: 'ghost', size: 'sm' }),
 												'text-destructive hover:text-destructive'
@@ -505,6 +509,7 @@
 							size="sm"
 							onclick={() => fileInput?.click()}
 							disabled={isUploading}
+							{...$soConsulta}
 						>
 							<Upload class="mr-2 h-4 w-4" />
 							{isUploading ? 'Enviando...' : 'Upload'}
@@ -555,10 +560,17 @@
 											onclick={() => startReplace(arquivo.id)}
 											disabled={isUploading}
 											title="Substituir arquivo"
+											{...$soConsulta}
 										>
 											<RefreshCw class="h-4 w-4" />
 										</Button>
-										<Button variant="ghost" size="sm" onclick={() => handleDelete(arquivo.id)}>
+										<Button
+											variant="ghost"
+											size="sm"
+											onclick={() => handleDelete(arquivo.id)}
+											title="Excluir arquivo"
+											{...$soConsulta}
+										>
 											<Trash2 class="h-4 w-4 text-destructive" />
 										</Button>
 									{/if}
@@ -604,7 +616,12 @@
 							{/each}
 						</Select.Content>
 					</Select.Root>
-					<Button variant="default" size="sm" onclick={() => (eventoDialogOpen = true)}>
+					<Button
+						variant="default"
+						size="sm"
+						onclick={() => (eventoDialogOpen = true)}
+						{...$soConsulta}
+					>
 						<Plus class="h-4 w-4" /> Novo Evento
 					</Button>
 				</div>
@@ -624,7 +641,7 @@
 		<Card.Header>
 			<Card.Title class="flex items-center justify-between">
 				<span class="flex items-center gap-2"><Bell class="h-5 w-5" /> Lembretes</span>
-				<Button variant="default" size="sm" onclick={openNewLembrete}>
+				<Button variant="default" size="sm" onclick={openNewLembrete} {...$soConsulta}>
 					<Plus class="h-4 w-4" /> Novo Lembrete
 				</Button>
 			</Card.Title>
@@ -644,10 +661,22 @@
 								</p>
 							</div>
 							<div class="flex gap-1">
-								<Button variant="ghost" size="sm" onclick={() => openEditLembrete(lembrete)}>
+								<Button
+									variant="ghost"
+									size="sm"
+									onclick={() => openEditLembrete(lembrete)}
+									title="Editar lembrete"
+									{...$soConsulta}
+								>
 									<Edit class="h-4 w-4" />
 								</Button>
-								<Button variant="ghost" size="sm" onclick={() => deleteLembrete(lembrete.id)}>
+								<Button
+									variant="ghost"
+									size="sm"
+									onclick={() => deleteLembrete(lembrete.id)}
+									title="Excluir lembrete"
+									{...$soConsulta}
+								>
 									<Trash2 class="h-4 w-4 text-destructive" />
 								</Button>
 							</div>

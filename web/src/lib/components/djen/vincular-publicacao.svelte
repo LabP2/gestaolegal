@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { api } from '#lib/api-client.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -71,7 +72,7 @@
 	}
 </script>
 
-<Button variant="outline" onclick={abrir}>
+<Button variant="outline" onclick={abrir} {...$soConsulta}>
 	<Link class="mr-2 h-4 w-4" />
 	Vincular a processo
 </Button>

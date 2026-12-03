@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -119,9 +120,10 @@
 					triggerText="Inativar"
 					buttonSize="default"
 					onConfirm={inativar}
+					bloqueio={$soConsulta}
 				/>
 			{/if}
-			<Button href={linkEditar}>
+			<Button href={linkEditar} {...$soConsulta}>
 				<Edit class="mr-2 h-4 w-4" />
 				Editar
 			</Button>

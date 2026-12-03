@@ -16,7 +16,7 @@
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import Checkbox from '#lib/components/ui/checkbox/checkbox.svelte';
 	import { usePaginatedFilters } from '#lib';
-	import { colunaUnidade, unidadeAtiva } from '#lib/stores/unidade.ts';
+	import { colunaUnidade, unidadeAtiva, soConsulta } from '#lib/stores/unidade.ts';
 
 	let { data }: PageProps = $props();
 	const { atendidos, me } = $derived(data);
@@ -70,7 +70,7 @@
 <div class="space-y-6">
 	<div class="flex items-center justify-between">
 		<h1 class="text-3xl font-bold tracking-tight">Atendidos e Assistidos</h1>
-		<Button variant="default" href="/plantao/atendidos-assistidos/novo-atendido">
+		<Button variant="default" href="/plantao/atendidos-assistidos/novo-atendido" {...$soConsulta}>
 			Novo Atendido
 		</Button>
 	</div>
@@ -145,23 +145,27 @@
 						},
 						{
 							title: 'Editar',
+							exigeUnidade: true,
 							href: (a) => `/plantao/atendidos-assistidos/${a.id}/editar`,
 							icon: Edit
 						},
 						{
 							title: 'Tornar Assistido',
+							exigeUnidade: true,
 							href: (a) => `/plantao/atendidos-assistidos/${a.id}/tornar-assistido`,
 							icon: UserPlus,
 							show: (a) => !a.is_assistido
 						},
 						{
 							title: 'Reativar',
+							exigeUnidade: true,
 							icon: RotateCcw,
 							show: (a) => !a.status && isAdmin,
 							onClick: (a) => handleReactivate(a.id)
 						},
 						{
 							title: 'Desativar',
+							exigeUnidade: true,
 							icon: Trash2,
 							show: (a) => a.status && isAdmin,
 							onClick: async (a) => {

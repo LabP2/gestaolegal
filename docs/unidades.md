@@ -65,8 +65,11 @@ gravação continua exigindo uma unidade concreta: a API responde 400 ("Escolha
 uma unidade no topo para cadastrar ou alterar") e o front, nas telas de
 cadastro/edição e nas que são por unidade por natureza (plantão, escala,
 configuração de abertura, presença, fila e DJEN, exceto a lista e o detalhe de
-publicações), leva para um aviso que pede a unidade. Como funciona: §4.6,
-item 5. A decisão nº 4 fica registrada acima como histórico.
+publicações), leva para um aviso que pede a unidade. Nas telas de consulta, os
+controles que gravam (novo, editar, excluir, upload, encaminhar, vincular,
+senha da fila) ficam desativados, com o motivo no próprio botão e numa faixa no
+topo; é conforto, quem recusa é a API. Como funciona: §4.6, item 5. A decisão
+nº 4 fica registrada acima como histórico.
 
 ## 4. Modelagem
 
@@ -166,7 +169,11 @@ A API é stateless (JWT + `RequestContext`). A unidade ativa vai em um header
    requisição de escrita (método diferente de GET/HEAD) em modo "todas" nem a
    lista existe: qualquer acesso a dado de unidade responde 400, mesmo em
    caminho de gravação que só filtra. Rotas de escrita que não tocam dado de
-   unidade (notificações, perfil, usuários, unidades) seguem funcionando.
+   unidade (notificações, perfil, usuários, unidades, roteiro, arquivos gerais
+   e a rotina do DJEN, que é do NPJ inteiro) seguem funcionando.
+   `tests/api/test_todas_unidades_varredura.py` confere isso rota a rota, sobre
+   a mesma matriz de `test_tenant_vazamento.py`: rota nova entra na conferência
+   ao ser classificada lá.
 
 ## 5. Sequência de implementação
 

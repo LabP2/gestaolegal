@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import DataTable from '#lib/components/data-table.svelte';
@@ -85,7 +86,7 @@
 			<p class="text-muted-foreground">Processos dos casos e processos acompanhados sem caso.</p>
 		</div>
 		{#if podeCadastrar}
-			<Button href="/processos/novo">
+			<Button href="/processos/novo" {...$soConsulta}>
 				<Plus class="mr-2 h-4 w-4" />
 				Novo processo sem caso
 			</Button>

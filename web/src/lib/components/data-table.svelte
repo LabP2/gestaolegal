@@ -25,6 +25,7 @@
 	import { cn } from '#lib/utils.ts';
 	import { goto } from '$app/navigation';
 	import Paginacao from './paginacao.svelte';
+	import { soConsulta } from '#lib/stores/unidade.ts';
 
 	type ActionButton = {
 		title: string;
@@ -33,6 +34,8 @@
 		icon?: Component;
 		show?: (item: T) => boolean;
 		disabled?: (item: T) => boolean;
+		// Ação que grava dado de unidade: fica desativada em "Todas as unidades".
+		exigeUnidade?: boolean;
 		variant?: 'ghost' | 'default' | 'secondary' | 'destructive';
 		class?: string;
 		// When set, the action asks for confirmation (AlertDialog) before running
@@ -278,8 +281,10 @@
 							<div class="flex items-center justify-end gap-1">
 								{#each actions.buttons as btn}
 									{#if !btn.show || btn.show(item)}
+										{@const bloqueio = btn.exigeUnidade ? $soConsulta : {}}
 										{#if btn.confirm}
 											<ConfirmAction
+												{bloqueio}
 												title={btn.confirm.title}
 												description={btn.confirm.description}
 												confirmText={btn.confirm.confirmText}
@@ -308,6 +313,7 @@
 												href={btn.href ? btn.href(item) : undefined}
 												onclick={btn.onClick ? () => btn.onClick?.(item) : undefined}
 												title={btn.title}
+												{...bloqueio}
 											>
 												{#if btn.icon}
 													{@const Icon = btn.icon}
