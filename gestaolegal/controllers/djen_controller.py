@@ -409,6 +409,9 @@ def monitoramentos():
 @djen_habilitado
 def alterar_monitoramento(id):
     from gestaolegal.services.djen_monitoramento_service import DjenMonitoramentoService
+    # O service acha o monitor pelos vínculos do usuário, sem ler a unidade do
+    # header; sem esta linha, pausar e remover gravariam em "Todas as unidades".
+    RequestContext.get_unidade_ativa()
     DjenMonitoramentoService().alterar(id, {} if request.method == "DELETE" else _corpo(),
         RequestContext.get_current_user(), remover=request.method == "DELETE")
     return success_response(message="Monitoramento atualizado")
