@@ -297,7 +297,7 @@ test("casos: desativar com filtro já aplicado atualiza a lista", async ({ page 
   );
   await page.goto("/casos");
   // O primeiro filtro põe os parâmetros no endereço; a partir daí a URL não muda mais.
-  await page.locator('input[type="text"], input[placeholder]').last().fill("x");
+  await page.getByLabel("Descrição, parte envolvida ou estagiário").fill("x");
   await expect(page).toHaveURL(/\?/);
   const lixeira = page.locator("tbody tr button.text-destructive");
   await lixeira.click();
@@ -765,7 +765,7 @@ test('DJEN: CNJ vinculado é link e histórico completo ignora filtros',async({p
     await route.fulfill({json:{success:true,data}});
   });
   await page.goto('/djen/monitoramento?aba=processo');
-  await expect(page.getByRole('link',{name:item.valor,exact:true})).toHaveAttribute('href','/processos/77');
+  await expect(page.getByRole('link',{name:'0000001-00.2026.8.13.0001',exact:true})).toHaveAttribute('href','/processos/77');
   await page.getByRole('button',{name:'Buscar todas as publicações',exact:true}).last().click();
   await expect.poll(()=>calls.length).toBe(1);
   expect(calls[0]).toEqual({tipo:'processo',valor:item.valor,unidade_id:1,historico_completo:true});
@@ -1085,7 +1085,7 @@ for(const tela of ['casos','djen']) test(`Paginação simétrica: ${tela}, filtr
  const paginacao=page.getByRole('navigation',{name:'Paginação',exact:true});
  await expect(paginacao).toContainText('Página 1 de 11');
  await expect(paginacao.getByRole('button',{name:'Primeira página',exact:true})).toBeDisabled();
- const campo=page.getByLabel(tela==='djen'?'Nome da parte':'Descrição ou parte envolvida',{exact:true});
+ const campo=page.getByLabel(tela==='djen'?'Nome da parte':'Descrição, parte envolvida ou estagiário',{exact:true});
  await campo.fill('UFMG');
  const chave=tela==='djen'?'nome_parte':'search';
  await expect.poll(()=>new URL(page.url()).searchParams.get(chave)).toBe('UFMG');
@@ -1926,7 +1926,7 @@ for (const origem of ["gráfico", "tabela"])
     expect(consultas.at(-1).get("estagiario")).toBe("3");
     expect(consultas.at(-1).get("situacao_deferimento")).toBe("em_andamento");
     await expect(page.getByLabel("Deferimento")).toHaveText("Em andamento");
-    await page.getByRole("checkbox", { name: "Estagiário: Bruno" }).click();
+    await page.getByRole("button", { name: "Limpar filtro de estagiário" }).click();
     await expect(page).not.toHaveURL(/estagiario=/);
     expect(errors).toEqual([]);
   });
