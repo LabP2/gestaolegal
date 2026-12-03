@@ -37,8 +37,18 @@ O laboratório desenvolve e integra tecnologias livres e abertas para atender à
 - Gerenciamento de equipe (orientadores, estagiários, colaboradores)
 - Acompanhamento de eventos e prazos processuais
 - Upload e gerenciamento de documentos
-- Organização dos atendimentos por unidade
+- Organização dos atendimentos por unidade, com a opção "Todas as unidades" para
+  consultar de uma vez os dados de quem atua em mais de uma
 - Escalas de plantão, fila de atendimento e registro de presença
+- Monitoramento de publicações do DJEN por processo, parte e advogado, com
+  vínculo aos processos e casos
+- Dashboard de carga por estagiário, com casos em andamento e divisão por área
+- Busca e filtro de casos por descrição, parte envolvida e estagiário responsável
+- Número CNJ com máscara na digitação e na exibição
+- Vários NPJs na mesma instalação, com dados isolados entre eles
+
+O que entrou em cada versão está nas
+[notas de versão](https://github.com/LabP2/gestaolegal/releases).
 
 ---
 
@@ -365,6 +375,9 @@ a entrar antes da release.
    release anterior e, se houver, as migrations e os cuidados para atualizar.
 4. Confira as imagens `3.5.<PR>` da API e do front no GHCR.
 
+As notas de cada versão ficam na página de
+[Releases](https://github.com/LabP2/gestaolegal/releases) do GitHub.
+
 O push no `master` publica `latest` e o SHA curto. A tag `v*` publica a imagem
 com o número dela e não altera `latest`. Nenhum dos dois faz deploy em servidor.
 
@@ -375,6 +388,7 @@ com o número dela e não altera `latest`. Nenhum dos dois faz deploy em servido
 - 📖 [Wiki do Projeto](https://github.com/gestaolegalufmg/gestaolegal/wiki) - Documentação completa
 - 🏗️ [Arquitetura](https://github.com/gestaolegalufmg/gestaolegal/wiki/Arquitetura) - Detalhes técnicos e stack
 - 🔧 [Guia de Contribuição](CONTRIBUTING.md) - Como contribuir
+- [Notas de versão](https://github.com/LabP2/gestaolegal/releases) - O que mudou em cada release
 - [Problemas conhecidos](docs/known_issues.md) - Limitações atuais e correções já entregues
 - 🐛 [Reportar Issues](https://github.com/gestaolegalufmg/gestaolegal/issues) - Bugs e melhorias
 
