@@ -2,7 +2,7 @@ from typing import Any
 
 from flask.testing import FlaskClient
 
-from tests.api.conftest import clean_tables, get_success_data
+from tests.api.conftest import clean_tables, cpf_novo, get_success_data
 
 
 def _criar_atendido(
@@ -12,7 +12,8 @@ def _criar_atendido(
     nome: str,
     cpf: str,
 ) -> int:
-    payload = {**sample_atendido_data, "nome": nome, "cpf": cpf}
+    # O `cpf` dos testes é só um rótulo: a API exige CPF válido e inédito.
+    payload = {**sample_atendido_data, "nome": nome, "cpf": cpf_novo()}
     response = client.post("/api/atendido/", json=payload, headers=auth_headers)
     assert response.status_code == 201, response.json
     return get_success_data(response)["id"]

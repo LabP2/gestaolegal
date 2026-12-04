@@ -36,6 +36,7 @@ from gestaolegal.integrations import djen_client
 from gestaolegal.utils.request_context import sem_tenant
 
 from .conftest import (
+    cpf_novo,
     TENANT_DAJ,
     TENANT_OUTRO,
     TEST_ADMIN_EMAIL,
@@ -176,7 +177,7 @@ def _atendido(_: Ids) -> dict[str, Any]:
     return {
         "nome": "Atendido do outro NPJ",
         "data_nascimento": "1990-01-15",
-        "cpf": "777.777.777-77",
+        "cpf": cpf_novo(),
         "telefone": "(31) 3333-4444",
         "celular": "(31) 98765-4321",
         "email": "atendido@outro-npj.br",
@@ -221,7 +222,7 @@ def _usuario(_: Ids) -> dict[str, Any]:
         "urole": "estag_direito",
         "sexo": "F",
         "rg": "1",
-        "cpf": "111.222.333-44",
+        "cpf": cpf_novo(),
         "profissao": "Estudante",
         "estado_civil": "solteiro",
         "nascimento": "1999-01-01",
@@ -327,6 +328,12 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("PATCH", "/api/caso/<int:id>/deferir"): Rota("id", {"id": "caso"}, json=_sem_corpo),
     ("PATCH", "/api/caso/<int:id>/indeferir"): Rota(
         "id", {"id": "caso"}, json=lambda _: {"justif_indeferimento": "Alterado"}
+    ),
+    # Os ids vão no corpo: o outro NPJ manda um caso da DAJ e recebe 404.
+    ("POST", "/api/caso/indeferir-lote"): Rota(
+        "escrita",
+        json=lambda ids: {"ids": [ids["caso"]], "justif_indeferimento": "Alterado"},
+        status=(404,),
     ),
     ("GET", "/api/caso/<int:caso_id>/historico"): Rota("id", _CASO),
     ("GET", "/api/caso/<int:caso_id>/arquivos"): Rota("id", _CASO),
@@ -556,7 +563,7 @@ def _criar_dados_da_daj(client: FlaskClient, h: dict[str, str]) -> Ids:
     ids["usuario"] = _ok(client.get("/api/user/me", headers=h))["id"]
 
     def atendido(sufixo: str, cpf: str) -> int:
-        corpo = {**_atendido({}), "nome": f"{MARCA} Atendido {sufixo}", "cpf": cpf, "email": f"{sufixo}@daj.br"}
+        corpo = {**_atendido({}), "nome": f"{MARCA} Atendido {sufixo}", "cpf": cpf_novo(), "email": f"{sufixo}@daj.br"}
         return _ok(client.post("/api/atendido/", json=corpo, headers=h))["id"]
 
     ids["atendido"] = atendido("um", "901.000.000-01")
@@ -865,7 +872,7 @@ def cenario(app: Flask, client: FlaskClient, create_admin_user: None, banco_pres
     # Registros do próprio outro NPJ, referenciados pelas escritas dele. Criados
     # antes de fotografar as coleções, para não mudarem a comparação.
     meus = {"meu_usuario": _ok(client.get("/api/user/me", headers=outro))["id"]}
-    corpo = {**_atendido({}), "nome": "Atendido do outro NPJ", "cpf": "902.000.000-01", "email": "um@outro-npj.br"}
+    corpo = {**_atendido({}), "nome": "Atendido do outro NPJ", "cpf": cpf_novo(), "email": "um@outro-npj.br"}
     meus["meu_atendido"] = _ok(client.post("/api/atendido/", json=corpo, headers=outro))["id"]
 
     antes = {}

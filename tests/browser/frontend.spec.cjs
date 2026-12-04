@@ -235,8 +235,12 @@ async function setupListaUsuarios(page, falhar = false) {
   await setup(page);
   const outra = { ...structuredClone(user), id: 2, nome: "Outra Pessoa" };
   const chamadas = [];
-  await page.route(/\/api\/user\/2(\/reativar)?$/, (r) => {
-    chamadas.push(`${r.request().method()} ${new URL(r.request().url()).pathname}`);
+  // Fora da comparação de `chamadas`: propriedade não enumerável.
+  Object.defineProperty(chamadas, "datas", { value: [] });
+  await page.route(/\/api\/user\/2(\/reativar)?(\?.*)?$/, (r) => {
+    const url = new URL(r.request().url());
+    chamadas.push(`${r.request().method()} ${url.pathname}`);
+    chamadas.datas.push(url.searchParams.get("data_saida"));
     if (falhar)
       return r.fulfill({ status: 400, json: { success: false, error: { message: "Falha controlada" } } });
     outra.status = r.request().method() === "POST";
@@ -265,6 +269,8 @@ for (const inativos of [false, true])
     await modal.getByRole("button", { name: "Desativar" }).click();
     await expect(page.locator("[data-sonner-toast]")).toContainText(["desativada"]);
     expect(chamadas).toEqual(["DELETE /api/user/2"]);
+    // O modal sugere hoje como data de desligamento e a envia junto.
+    expect(chamadas.datas[0]).toBe(new Date().toLocaleDateString("en-CA"));
     if (!inativos) return expect(linha).toHaveCount(0);
     await expect(linha.getByRole("switch")).not.toBeChecked();
     await expect(linha).toContainText("Inativo");
@@ -274,6 +280,61 @@ for (const inativos of [false, true])
     await expect(linha.getByRole("switch")).toBeChecked();
     expect(chamadas[1]).toBe("POST /api/user/2/reativar");
   });
+test("usuário antigo sem RG e sem bolsista abre editável; campos inválidos são nomeados", async ({ page }) => {
+  const { writes } = await setup(page, { user: { ...user, rg: null, bolsista: null } });
+  await page.goto("/usuarios/1/editar");
+  await expect(page.locator("[name=rg]")).toHaveValue("");
+  // Só o nome é apagado: RG vazio e bolsista sem dado não podem travar o envio.
+  await page.locator("[name=nome]").fill("");
+  await page.locator("button[type=submit]").click();
+  const aviso = page.locator("[data-sonner-toast]").filter({ hasText: "Corrija os campos" });
+  await expect(aviso).toHaveText(/^\s*Corrija os campos: Nome Completo\s*$/);
+  await expect(page.locator("[name=nome]")).toBeFocused();
+  expect(writes).toHaveLength(0);
+});
+test("usuários: desativar sem data de desligamento não envia a data", async ({ page }) => {
+  const chamadas = await setupListaUsuarios(page);
+  await page.goto("/usuarios?search=Outra&show_inactive=true&funcao=all");
+  const linha = page.getByRole("row", { name: /Outra Pessoa/ });
+  const modal = page.getByRole("alertdialog");
+  await linha.getByRole("switch").click();
+  await modal.getByLabel("Deseja registrar a data de desligamento?").fill("");
+  await modal.getByRole("button", { name: "Desativar" }).click();
+  await expect(linha).toContainText("Inativo");
+  expect(chamadas.datas).toEqual([null]);
+  // Ao reativar não há o que perguntar.
+  await linha.getByRole("switch").click();
+  await expect(modal.getByLabel("Deseja registrar a data de desligamento?")).toHaveCount(0);
+});
+test("casos: admin indefere em massa com justificativa obrigatória", async ({ page }) => {
+  await setup(page);
+  const itens = [21, 22, 23].map((id) => ({ ...caso, id, situacao_deferimento: id === 23 ? "indeferido" : "ativo" }));
+  const lotes = [];
+  await page.route(/\/api\/caso\/indeferir-lote$/, (r) => {
+    lotes.push(r.request().postDataJSON());
+    return r.fulfill({ json: { success: true, data: { total: 2 } } });
+  });
+  await page.route(/\/api\/caso\/?\?/, (r) =>
+    r.fulfill({ json: { success: true, data: { items: itens, total: 3, page: 1, per_page: 10, total_pages: 1 } } }),
+  );
+  await page.goto("/casos");
+  // Caso já indeferido não tem o que selecionar.
+  await expect(page.getByRole("checkbox", { name: /^Selecionar caso/ })).toHaveCount(2);
+  await page.getByRole("checkbox", { name: "Selecionar caso 21" }).click();
+  await expect(page).toHaveURL(/\/casos$/);
+  await expect(page.getByText("1 caso selecionado")).toBeVisible();
+  await page.getByRole("button", { name: "Marcar todos desta página" }).click();
+  await expect(page.getByText("2 casos selecionados")).toBeVisible();
+  await page.getByRole("button", { name: "Indeferir selecionados" }).click();
+  const modal = page.getByRole("alertdialog");
+  await expect(modal).toContainText("Indeferir 2 casos?");
+  await expect(modal.getByRole("button", { name: "Indeferir" })).toBeDisabled();
+  await modal.getByLabel("Justificativa").fill("Cadastro em duplicidade");
+  await modal.getByRole("button", { name: "Indeferir" }).click();
+  await expect(page.locator("[data-sonner-toast]")).toContainText(["2 casos indeferidos."]);
+  expect(lotes).toEqual([{ ids: [21, 22], justif_indeferimento: "Cadastro em duplicidade" }]);
+  await expect(page.getByText("casos selecionados")).toHaveCount(0);
+});
 test("usuários: erro ao desativar avisa e mantém ativo; própria conta fica travada", async ({ page }) => {
   await setupListaUsuarios(page, true);
   await page.goto("/usuarios?search=Outra&show_inactive=false&funcao=all");

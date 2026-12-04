@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { mensagemDeErro } from '#lib/utils/erros.ts';
+	import { avisarErro } from '#lib/utils/erros.ts';
 	import { superForm } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
 	import { atendidoCreateFormSchema, legacyEditSchema } from './schemas/atendido-schema';
@@ -85,7 +85,11 @@
 				}
 			} catch (error) {
 				console.error('Atendido form error:', error);
-				toast.error(mensagemDeErro(error, 'Erro ao salvar atendido. Por favor, tente novamente.'));
+				avisarErro(
+					error,
+					'Erro ao salvar atendido. Por favor, tente novamente.',
+					(id) => `/plantao/atendidos-assistidos/${id}`
+				);
 				onError?.(error);
 			}
 		}
