@@ -32,6 +32,7 @@ from gestaolegal.database import session as db_session_module
 from gestaolegal.utils.request_context import sem_tenant
 
 from .conftest import (
+    cpf_novo,
     TENANT_DAJ,
     TEST_ADMIN_EMAIL,
     TEST_ADMIN_PASSWORD,
@@ -147,7 +148,7 @@ def cenario(app: Flask, client: FlaskClient, create_admin_user: None, banco_pres
     )
     # Dados próprios do leitor, sem a marca, para a soma das unidades não ser vazia.
     for n, unidade in enumerate((UNIDADE_NL, terceira)):
-        atendido = {**_atendido({}), "nome": f"Do leitor {n}", "cpf": f"903.000.000-0{n}"}
+        atendido = {**_atendido({}), "nome": f"Do leitor {n}", "cpf": cpf_novo()}
         atendido_id = _ok(client.post("/api/atendido/", json=atendido, headers=leitor[unidade]))["id"]
         caso = {
             "id_usuario_responsavel": leitor_id,

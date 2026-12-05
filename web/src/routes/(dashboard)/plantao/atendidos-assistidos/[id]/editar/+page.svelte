@@ -1,15 +1,10 @@
 <script lang="ts">
 	import AtendidoForm from '#lib/forms/atendido-form.svelte';
 	import AssistidoForm from '#lib/forms/assistido-form.svelte';
-	import { toast } from 'svelte-sonner';
 	import Button from '#lib/components/ui/button/button.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 
 	let { data }: { data: any } = $props();
-
-	function onError(error: any) {
-		toast.error(`Erro ao atualizar ${data.isAssistido ? 'assistido' : 'atendido'}`);
-	}
 </script>
 
 <div class="min-h-screen bg-background">
@@ -40,7 +35,6 @@
 					legacyOriginal={data.legacyOriginal}
 					atendidoId={data.atendido.id}
 					isCreateMode={false}
-					{onError}
 				/>
 			{/key}
 
@@ -52,7 +46,6 @@
 							pessoaJuridica={data.atendido.pj_constituida === 'sim'}
 							data={data.assistidoForm}
 							atendidoId={data.atendido.id}
-							{onError}
 							isAssistido={true}
 						/>
 					{/key}

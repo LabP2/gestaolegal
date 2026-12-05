@@ -376,6 +376,32 @@ class CasoService:
         logger.info(f"Caso indeferred successfully with id: {caso_id}")
         return self.find_by_id(caso_id)
 
+    def indeferir_lote(
+        self, caso_ids: list[int], justificativa: str, modificado_por_id: int
+    ) -> int:
+        """Indefere vários casos de uma vez; tudo ou nada."""
+        unidade_id = RequestContext.get_unidade_ativa()
+        caso_data = {
+            "situacao_deferimento": "indeferido",
+            "justif_indeferimento": justificativa,
+            "data_modificacao": agora_utc(),
+            "id_modificado_por": modificado_por_id,
+        }
+        with transaction():
+            for caso_id in caso_ids:
+                # Um id fora da unidade ativa desfaz o lote inteiro.
+                if not self.repository.find_by_id(caso_id, unidade_id=unidade_id):
+                    raise NotFoundException(resource="Caso", resource_id=caso_id)
+                self.repository.update(caso_id, caso_data)
+                self.historico_service.registrar(
+                    caso_id,
+                    modificado_por_id,
+                    "indeferimento",
+                    f"Caso indeferido: {justificativa}",
+                )
+        logger.info(f"{len(caso_ids)} casos indeferidos em lote por {modificado_por_id}")
+        return len(caso_ids)
+
     def find_arquivos_by_caso_id(self, caso_id: int) -> list[ArquivoCaso]:
         logger.info(f"Finding arquivos for caso id: {caso_id}")
         if not self._caso_da_unidade_ativa(caso_id):

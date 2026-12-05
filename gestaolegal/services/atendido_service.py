@@ -23,7 +23,7 @@ from gestaolegal.repositories.repository import (
     WhereClause,
 )
 from gestaolegal.utils.request_context import RequestContext
-from gestaolegal.utils.cpf import cpf_valido
+from gestaolegal.utils.cpf import cpf_valido, so_digitos
 
 logger = logging.getLogger(__name__)
 
@@ -123,10 +123,40 @@ class AtendidoService:
 
         return converted_result
 
-    def create(self, atendido_input: AtendidoCreateInput) -> Atendido:
-        logger.info(
-            f"Creating atendido with nome: {atendido_input.nome}, cpf: {atendido_input.cpf}"
+    def _exigir_cpf(self, cpf: str, ignorar_id: int | None = None) -> None:
+        """CPF com dígitos válidos e ainda não cadastrado nesta unidade."""
+        if not cpf_valido(cpf):
+            raise ValidationException("CPF inválido", field="cpf")
+        existente = self.repository.id_por_cpf(
+            so_digitos(cpf), RequestContext.get_unidade_ativa(), ignorar_id
         )
+        if existente:
+            erro = ValidationException(
+                "Já existe um cadastro com este CPF nesta unidade", field="cpf"
+            )
+            erro.details["existente_id"] = existente
+            raise erro
+
+    @staticmethod
+    def _exigir_cpf_representante(cpf: str | None) -> None:
+        if cpf and not cpf_valido(cpf):
+            raise ValidationException(
+                "CPF do representante legal inválido", field="cpf_repres_legal"
+            )
+
+    def _exigir_cpf_alterado(self, existing: Atendido, update_data: dict[str, Any]) -> None:
+        # Só o CPF que muda é conferido: cadastro antigo segue editável.
+        if update_data.get("cpf") and update_data["cpf"] != existing.cpf:
+            self._exigir_cpf(update_data["cpf"], ignorar_id=existing.id)
+        if update_data.get("cpf_repres_legal") != existing.cpf_repres_legal:
+            self._exigir_cpf_representante(update_data.get("cpf_repres_legal"))
+
+    def create(self, atendido_input: AtendidoCreateInput) -> Atendido:
+        logger.info(f"Creating atendido with nome: {atendido_input.nome}")
+        # CPF vazio segue aceito aqui (o front é quem o exige); o que vier é conferido.
+        if atendido_input.cpf:
+            self._exigir_cpf(atendido_input.cpf)
+        self._exigir_cpf_representante(atendido_input.cpf_repres_legal)
         atendido_data = atendido_input.model_dump()
         atendido_data["status"] = 1
         atendido_data["unidade_id"] = RequestContext.get_unidade_ativa()
@@ -153,6 +183,7 @@ class AtendidoService:
 
         self._validar_edicao_legado(existing, atendido_input)
         update_data = atendido_input.model_dump(exclude_none=True)
+        self._exigir_cpf_alterado(existing, update_data)
 
         endereco_data = self.__extract_endereco_data_for_update(update_data)
         if endereco_data and existing.endereco_id:
@@ -262,6 +293,7 @@ class AtendidoService:
             if atendido_input:
                 self._validar_edicao_legado(atendido, atendido_input)
                 update_data = atendido_input.model_dump(exclude_none=True)
+                self._exigir_cpf_alterado(atendido, update_data)
 
                 endereco_data = self.__extract_endereco_data_for_update(update_data)
                 if endereco_data and atendido.endereco_id:
@@ -305,9 +337,12 @@ class AtendidoService:
 
     def criar_simplificado(self, dados: AtendidoSimplificadoInput) -> Atendido:
         """Só nome, documento e observação; o resto fica nulo até a triagem."""
+        cpf = self._documento(dados.cpf, 11, "cpf", "CPF")
+        if cpf:
+            self._exigir_cpf(cpf)
         registro = {
             "nome": dados.nome,
-            "cpf": self._documento(dados.cpf, 11, "cpf", "CPF"),
+            "cpf": cpf,
             "cnpj": self._documento(dados.cnpj, 14, "cnpj", "CNPJ"),
             "obs": dados.obs,
             "status": 1,

@@ -39,7 +39,7 @@ def test_seed_relacoes_senha_e_idempotencia(engine):
     assert criados["usuarios"] == 6
     assert criados["atendidos"] == 40
     assert criados["assistidos"] == 20
-    assert criados["casos"] == 4
+    assert criados["casos"] == 10
     assert criados["eventos"] == 8
     with engine.connect() as conn:
         usuarios = metadata.tables["usuarios"]
@@ -66,7 +66,7 @@ def test_seed_relacoes_senha_e_idempotencia(engine):
         pares = conn.execute(select(casos.c.unidade_id, clientes.c.unidade_id).select_from(
             links.join(casos, casos.c.id == links.c.id_caso).join(clientes, clientes.c.id == links.c.id_atendido)
         )).all()
-        assert len(pares) == 4
+        assert len(pares) == 10
         assert all(a == b for a, b in pares)
     antes = snapshot(engine)
     assert not seed_database(engine, senha="OutraSenha123!", hoje=date(2027, 1, 1))
@@ -75,9 +75,9 @@ def test_seed_relacoes_senha_e_idempotencia(engine):
 
 def test_dry_run_e_filtro_unidade(engine):
     antes = snapshot(engine)
-    assert seed_database(engine, senha="123456", dry_run=True)["casos"] == 4
+    assert seed_database(engine, senha="123456", dry_run=True)["casos"] == 10
     assert snapshot(engine) == antes
-    assert seed_database(engine, senha="123456", sigla="NL")["casos"] == 2
+    assert seed_database(engine, senha="123456", sigla="NL")["casos"] == 5
     with engine.connect() as conn:
         assert set(conn.execute(select(metadata.tables["casos"].c.unidade_id)).scalars()) == {12}
 
@@ -244,7 +244,7 @@ def test_dois_npjs_reexecucao_nao_duplica_nem_troca_senha(engine):
 
 def test_npj_demo_sozinho_nao_toca_a_daj(engine):
     criados = seed_database(engine, senha="123456", tenants=("npj-demo",))
-    assert criados["usuarios"] == 6 and criados["casos"] == 2
+    assert criados["usuarios"] == 6 and criados["casos"] == 5
     with engine.connect() as conn:
         for tabela in metadata.sorted_tables:
             if "tenant_id" in tabela.c and tabela.name != "unidades":

@@ -35,7 +35,7 @@
 	let justificativa = $state('');
 
 	async function handleConfirm() {
-		await onConfirm(justificativa);
+		await onConfirm(justificativa.trim());
 		open = false;
 		justificativa = '';
 	}
@@ -77,7 +77,12 @@
 		</div>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel onclick={handleCancel}>{cancelText}</AlertDialog.Cancel>
-			<Button variant={buttonVariant} size={buttonSize} onclick={handleConfirm}>
+			<Button
+				variant={buttonVariant}
+				size={buttonSize}
+				disabled={!justificativa.trim()}
+				onclick={handleConfirm}
+			>
 				{confirmText}
 			</Button>
 		</AlertDialog.Footer>

@@ -1,3 +1,4 @@
+import itertools
 import os
 import tempfile
 
@@ -595,12 +596,24 @@ def estagiario_auth_headers(client: FlaskClient, app: Flask) -> dict[str, str]:
     return headers_para(client, TEST_ESTAGIARIO_EMAIL, TEST_ESTAGIARIO_PASSWORD)
 
 
+_cpf_seq = itertools.count(1)
+
+
+def cpf_novo() -> str:
+    """CPF válido e inédito nesta execução (a API recusa inválido e repetido)."""
+    d = [int(c) for c in f"{700_000_000 + next(_cpf_seq):09d}"]
+    for tamanho in (9, 10):
+        d.append(sum(d[i] * (tamanho + 1 - i) for i in range(tamanho)) * 10 % 11 % 10)
+    t = "".join(map(str, d))
+    return f"{t[:3]}.{t[3:6]}.{t[6:9]}-{t[9:]}"
+
+
 @pytest.fixture
 def sample_atendido_data() -> dict[str, Any]:
     return {
         "nome": "João Silva Teste",
         "data_nascimento": "1990-01-15",
-        "cpf": "123.456.789-00",
+        "cpf": cpf_novo(),
         "telefone": "(11) 3333-4444",
         "celular": "(11) 98765-4321",
         "email": "joao.teste@exemplo.com",
@@ -666,7 +679,7 @@ def sample_user_data() -> dict[str, Any]:
         "urole": "estag_direito",
         "sexo": "F",
         "rg": "98.765.432-1",
-        "cpf": "987.654.321-00",
+        "cpf": cpf_novo(),
         "profissao": "Estagiário",
         "estado_civil": "solteiro",
         "nascimento": "1995-05-15",
