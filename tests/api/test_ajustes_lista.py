@@ -200,6 +200,32 @@ def test_atendido_troca_de_cpf_confere_e_edicao_sem_trocar_passa(
     assert repres.status_code == 400
 
 
+def test_edicao_de_assistido_tambem_confere_o_cpf(
+    client: FlaskClient,
+    auth_headers: dict[str, str],
+    sample_atendido_data: dict[str, Any],
+    sample_assistido_data: dict[str, Any],
+) -> None:
+    a = get_success_data(client.post("/api/atendido/", json=sample_atendido_data, headers=auth_headers))
+    b = get_success_data(
+        client.post("/api/atendido/", json={**sample_atendido_data, "cpf": cpf_novo()}, headers=auth_headers)
+    )
+    tornar = client.post(
+        f"/api/atendido/{b['id']}/tornar-assistido", json=sample_assistido_data, headers=auth_headers
+    )
+    assert tornar.status_code in (200, 201)
+
+    # A tela de assistido grava por esta rota, não pelo PUT do atendido.
+    troca = client.put(f"/api/atendido/{b['id']}/assistido", json={"cpf": a["cpf"]}, headers=auth_headers)
+    assert troca.status_code == 400
+    assert troca.get_json()["error"]["details"]["existente_id"] == a["id"]
+
+    mesma = client.put(
+        f"/api/atendido/{b['id']}/assistido", json={"cpf": b["cpf"], "profissao": "Outra"}, headers=auth_headers
+    )
+    assert mesma.status_code == 200
+
+
 def test_usuario_recusa_cpf_invalido_e_duplicado(
     client: FlaskClient, auth_headers: dict[str, str], sample_user_data: dict[str, Any]
 ) -> None:

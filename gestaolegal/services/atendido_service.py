@@ -144,6 +144,13 @@ class AtendidoService:
                 "CPF do representante legal inválido", field="cpf_repres_legal"
             )
 
+    def _exigir_cpf_alterado(self, existing: Atendido, update_data: dict[str, Any]) -> None:
+        # Só o CPF que muda é conferido: cadastro antigo segue editável.
+        if update_data.get("cpf") and update_data["cpf"] != existing.cpf:
+            self._exigir_cpf(update_data["cpf"], ignorar_id=existing.id)
+        if update_data.get("cpf_repres_legal") != existing.cpf_repres_legal:
+            self._exigir_cpf_representante(update_data.get("cpf_repres_legal"))
+
     def create(self, atendido_input: AtendidoCreateInput) -> Atendido:
         logger.info(f"Creating atendido with nome: {atendido_input.nome}")
         # CPF vazio segue aceito aqui (o front é quem o exige); o que vier é conferido.
@@ -176,11 +183,7 @@ class AtendidoService:
 
         self._validar_edicao_legado(existing, atendido_input)
         update_data = atendido_input.model_dump(exclude_none=True)
-        # Só o CPF que muda é conferido: cadastro antigo segue editável.
-        if update_data.get("cpf") and update_data["cpf"] != existing.cpf:
-            self._exigir_cpf(update_data["cpf"], ignorar_id=atendido_id)
-        if update_data.get("cpf_repres_legal") != existing.cpf_repres_legal:
-            self._exigir_cpf_representante(update_data.get("cpf_repres_legal"))
+        self._exigir_cpf_alterado(existing, update_data)
 
         endereco_data = self.__extract_endereco_data_for_update(update_data)
         if endereco_data and existing.endereco_id:
@@ -290,6 +293,7 @@ class AtendidoService:
             if atendido_input:
                 self._validar_edicao_legado(atendido, atendido_input)
                 update_data = atendido_input.model_dump(exclude_none=True)
+                self._exigir_cpf_alterado(atendido, update_data)
 
                 endereco_data = self.__extract_endereco_data_for_update(update_data)
                 if endereco_data and atendido.endereco_id:

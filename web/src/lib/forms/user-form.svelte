@@ -49,12 +49,10 @@
 		resetForm: false,
 		taintedMessage: 'Tem certeza que deseja sair? Você perderá qualquer alteração não salva.',
 		onUpdate: async ({ form, result }) => {
-			tentouEnviar = false;
+			// Falha de validação: quem avisa é o efeito abaixo, que nomeia os campos.
+			tentouEnviar = result.type === 'failure';
 			try {
-				if (result.type === 'failure') {
-					toast.error('Por favor resolva os erros de preenchimento');
-					return;
-				}
+				if (result.type === 'failure') return;
 
 				const payload = {
 					...form.data,
@@ -98,7 +96,13 @@
 			const nomes = invalidos
 				.map((el) => document.querySelector(`label[for="${el.id}"]`)?.textContent?.trim())
 				.filter(Boolean);
-			if (nomes.length) toast.error(`Corrija os campos: ${[...new Set(nomes)].join(', ')}`);
+			// `id` fixo: mousedown, click e a resposta do envio marcam a mesma tentativa.
+			toast.error(
+				nomes.length
+					? `Corrija os campos: ${[...new Set(nomes)].join(', ')}`
+					: 'Por favor resolva os erros de preenchimento',
+				{ id: 'campos-invalidos' }
+			);
 			invalidos[0]?.focus();
 		});
 	});
