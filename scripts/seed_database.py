@@ -372,6 +372,18 @@ class Seed:
                         doenca_grave_familia="nao", obs=MARCA)
                 # Preserva os dois casos e demais registros originais por unidade.
                 if indice > 2:
+                    # Pedidos à espera de deferimento: dão ao admin o que marcar
+                    # no indeferimento em massa sem gastar os casos completos.
+                    if indice <= 5:
+                        pedido = self.garantir("casos", {
+                            "unidade_id": unidade_id,
+                            "descricao": f"[{MARCA}] Pedido de assistência de {nome}"},
+                            area_direito="civel", id_usuario_responsavel=estag,
+                            id_orientador=orient, id_estagiario=estag,
+                            id_colaborador=usuarios["colab_ext"], data_criacao=agora,
+                            id_criado_por=admin,
+                            situacao_deferimento="aguardando_deferimento", status=True)
+                        self.garantir("casos_atendidos", {"id_caso": pedido, "id_atendido": atendido})
                     continue
                 area, assunto = (("civel", "Pedido de alimentos"),
                                  ("trabalhista", "Verbas rescisórias"))[indice - 1]
