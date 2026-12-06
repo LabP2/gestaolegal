@@ -17,7 +17,11 @@
 	import ScaleIcon from '@lucide/svelte/icons/scale';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import DashboardIcon from '@lucide/svelte/icons/layout-dashboard';
-	import { DASHBOARD_PAPEIS, PROCESSO_PAPEIS_SEM_CASO } from '#lib/types/index.ts';
+	import {
+		DASHBOARD_PAPEIS,
+		ETIQUETA_PAPEIS_GEREM,
+		PROCESSO_PAPEIS_SEM_CASO
+	} from '#lib/types/index.ts';
 
 	type NavItem = ItemComPapeis & {
 		title: string;
@@ -107,6 +111,11 @@
 					title: 'Novo processo sem caso',
 					url: '/processos/novo',
 					roles: PROCESSO_PAPEIS_SEM_CASO
+				},
+				{
+					title: 'Etiquetas',
+					url: '/processos/etiquetas',
+					roles: ETIQUETA_PAPEIS_GEREM
 				}
 			]
 		},

@@ -94,3 +94,10 @@ export {
 	ROTULO_EXEMPLO_LABEL,
 	ORIGEM_EXEMPLO_LABEL
 } from './djen';
+export type { Etiqueta, EtiquetaComUso, CorEtiqueta } from './etiqueta';
+export {
+	CORES_ETIQUETA,
+	COR_ETIQUETA_CLASSE,
+	ETIQUETA_PAPEIS_GEREM,
+	chaveEtiqueta
+} from './etiqueta';

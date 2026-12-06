@@ -63,3 +63,4 @@ class ProcessoListItem:
     data_distribuicao: date | None = None
     partes: list[str] | None = None
     total_publicacoes: int = 0
+    etiquetas: list[dict] | None = None  # [{id, nome, cor}]

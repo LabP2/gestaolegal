@@ -46,6 +46,16 @@ def _texto(nome: str, limite: int = 100) -> str | None:
     return valor[:limite] or None
 
 
+def _ids(nome: str) -> list[int] | None:
+    valor = (request.args.get(nome) or "").strip()
+    if not valor:
+        return None
+    try:
+        return [int(i) for i in valor.split(",") if i.strip()][:50]
+    except ValueError as erro:
+        raise ValidationException("Lista de ids inválida", field=nome) from erro
+
+
 def _corpo() -> dict[str, Any]:
     corpo = request.get_json(silent=True)
     if not isinstance(corpo, dict):
@@ -68,6 +78,7 @@ def listar():
         distribuicao_ate=_data("distribuicao_ate"),
         status=_texto("status", 10),
         com_caso=_texto("com_caso", 10),
+        etiquetas=_ids("etiquetas"),
     )
     return success_response(data=resultado.to_dict())
 
@@ -120,6 +131,16 @@ def excluir(id: int):
         id, RequestContext.get_current_user(), RequestContext.get_unidade_ativa()
     )
     return success_response(message="Processo inativado com sucesso")
+
+
+@processo_controller.route("/<int:id>/etiquetas", methods=["PUT"])
+@authorized(*PAPEIS_LEITURA)
+def definir_etiquetas(id: int):
+    dados = ProcessoService().definir_etiquetas(
+        id, _corpo().get("etiquetas"), RequestContext.get_current_user(),
+        RequestContext.get_unidade_ativa(),
+    )
+    return success_response(data=dados, message="Etiquetas atualizadas")
 
 
 @processo_controller.route("/<int:id>/vincular-caso", methods=["POST"])

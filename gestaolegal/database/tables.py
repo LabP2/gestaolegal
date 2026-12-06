@@ -989,6 +989,35 @@ atendido_nomes = Table(
     fk_tenant("atendido_nomes", "id_atendido", "atendidos"),
 )
 
+# Etiquetas dos processos: catálogo do NPJ (sem unidade), compartilhado pelas
+# unidades. `nome_normalizado` (sem acento, casefold) impede "Ação" e "acao".
+etiquetas = Table(
+    "etiquetas",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("nome", String(50), nullable=False),
+    Column("nome_normalizado", String(50), nullable=False),
+    Column("cor", String(20), nullable=True),
+    coluna_tenant(),
+    unica_tenant_id("etiquetas"),
+    # O nome é lido pelo repositório para responder 400 em vez de 500.
+    UniqueConstraint("tenant_id", "nome_normalizado", name="uq_etiquetas_tenant_nome"),
+)
+
+processo_etiquetas = Table(
+    "processo_etiquetas",
+    metadata,
+    Column("id_processo", Integer, nullable=False),
+    Column("id_etiqueta", Integer, nullable=False),
+    coluna_tenant(),
+    UniqueConstraint(
+        "tenant_id", "id_processo", "id_etiqueta", name="uq_processo_etiquetas_vinculo"
+    ),
+    Index("ix_processo_etiquetas_etiqueta", "tenant_id", "id_etiqueta"),
+    fk_tenant("processo_etiquetas", "id_processo", "processos"),
+    fk_tenant("processo_etiquetas", "id_etiqueta", "etiquetas"),
+)
+
 
 djen_contextos = Table(
     'djen_contextos', metadata,

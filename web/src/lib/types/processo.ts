@@ -1,3 +1,4 @@
+import type { Etiqueta } from './etiqueta';
 import type { User } from './user';
 
 export interface Processo {
@@ -103,6 +104,7 @@ export interface ParteProcesso {
 export interface ProcessoDetalhe extends Processo {
 	partes: ParteProcesso[];
 	total_publicacoes: number;
+	etiquetas: Etiqueta[];
 }
 
 /** Linha de `GET /api/processos`. */
@@ -119,6 +121,7 @@ export interface ProcessoListItem {
 	data_distribuicao: string | null;
 	partes: string[];
 	total_publicacoes: number;
+	etiquetas: Etiqueta[];
 }
 
 /** Paginação plana devolvida pela API (`PaginatedResult.to_dict`). */

@@ -1,7 +1,6 @@
 import json
 import logging
 import re
-import unicodedata
 from typing import Any
 
 from sqlalchemy import delete as sql_delete
@@ -27,6 +26,7 @@ from gestaolegal.repositories.repository import (
     SearchParams,
 )
 from gestaolegal.utils.dataclass_utils import from_dict
+from gestaolegal.utils.texto import normalizar_chave
 
 logger = logging.getLogger(__name__)
 
@@ -40,18 +40,7 @@ class AtendidoRepository(BaseRepository):
     ) -> dict[str, list[dict]]:
         """Nomes e variações exatos; homônimos permanecem candidatos distintos."""
 
-        def normalizar(nome):
-            return " ".join(
-                "".join(
-                    c
-                    for c in unicodedata.normalize("NFKD", nome or "")
-                    if not unicodedata.combining(c)
-                )
-                .casefold()
-                .split()
-            )
-
-        procurados = {normalizar(n) for n in nomes if normalizar(n)}
+        procurados = {normalizar_chave(n) for n in nomes if normalizar_chave(n)}
         encontrados = {n: {} for n in procurados}
         if not procurados:
             return {n: [] for n in nomes}
@@ -73,7 +62,7 @@ class AtendidoRepository(BaseRepository):
         )
         for row in self.session.execute(stmt).mappings():
             for nome in (row["nome"], row["variacao"]):
-                chave = normalizar(nome)
+                chave = normalizar_chave(nome)
                 if chave in encontrados:
                     encontrados[chave][row["id"]] = {
                         "id": row["id"],
@@ -81,7 +70,7 @@ class AtendidoRepository(BaseRepository):
                     }
         return {
             n: sorted(
-                encontrados.get(normalizar(n), {}).values(),
+                encontrados.get(normalizar_chave(n), {}).values(),
                 key=lambda a: (a["nome"], a["id"]),
             )
             for n in nomes

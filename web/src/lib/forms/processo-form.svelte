@@ -80,7 +80,7 @@
 		}
 	});
 
-	const { form: formData, enhance } = processoForm;
+	const { form: formData, enhance, submitting } = processoForm;
 
 	const especieOptions = [
 		{ value: 'Ação', label: 'Ação' },
@@ -228,8 +228,8 @@
 	<div class="flex items-center justify-between border-t border-border pt-6">
 		<Button type="button" variant="outline" onclick={() => onCancel?.()}>Cancelar</Button>
 		<div class="flex gap-3">
-			<Form.Button class="min-w-[140px]">
-				{isCreateMode ? 'Criar Processo' : 'Salvar Alterações'}
+			<Form.Button class="min-w-[140px]" disabled={$submitting}>
+				{$submitting ? 'Salvando...' : isCreateMode ? 'Criar Processo' : 'Salvar Alterações'}
 			</Form.Button>
 		</div>
 	</div>

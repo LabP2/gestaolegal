@@ -20,6 +20,7 @@ from gestaolegal.models.processo_input import (
 from gestaolegal.models.user import User, UserInfo
 from gestaolegal.repositories.atendido_repository import AtendidoRepository
 from gestaolegal.repositories.caso_repository import CasoRepository
+from gestaolegal.repositories.etiqueta_repository import EtiquetaRepository
 from gestaolegal.repositories.processo_repository import ProcessoRepository
 from gestaolegal.repositories.repository import (
     ComplexWhereClause,
@@ -251,6 +252,7 @@ class ProcessoService:
         distribuicao_ate: date | None = None,
         status: str | None = None,
         com_caso: str | None = None,
+        etiquetas: list[int] | None = None,
     ) -> PaginatedResult[ProcessoListItem]:
         if (status or "ativo") not in STATUS_LISTA:
             raise ValidationException("Status inválido", field="status")
@@ -266,12 +268,17 @@ class ProcessoService:
             distribuicao_ate=distribuicao_ate,
             status=STATUS_LISTA[status or "ativo"],
             com_caso=COM_CASO_LISTA[com_caso or "todos"],
+            etiquetas=etiquetas,
         )
         nomes = self.repository.nomes_das_partes([(p.id, p.id_caso) for p in resultado.items])
         publicacoes = self.repository.total_publicacoes([p.id for p in resultado.items])
+        etiquetas_por_processo = EtiquetaRepository().dos_processos(
+            [p.id for p in resultado.items]
+        )
         for item in resultado.items:
             item.partes = nomes.get(item.id, [])
             item.total_publicacoes = publicacoes.get(item.id, 0)
+            item.etiquetas = etiquetas_por_processo.get(item.id, [])
         return resultado
 
     def _visivel(
@@ -306,6 +313,7 @@ class ProcessoService:
         dados["total_publicacoes"] = self.repository.total_publicacoes([processo.id]).get(
             processo.id, 0
         )
+        dados["etiquetas"] = EtiquetaRepository().dos_processos([processo.id])[processo.id]
         return dados
 
     def _conferir_partes(
@@ -376,6 +384,19 @@ class ProcessoService:
             )
         self.update(processo_id, dados)
         return self.detalhe(processo_id, user, unidade_id)
+
+    def definir_etiquetas(
+        self, processo_id: int, ids: Any, user: UserInfo, unidade_id: int | list[int]
+    ) -> list[dict[str, Any]]:
+        """Troca as etiquetas do processo. Quem edita o processo aplica as que
+        já existem; criar etiqueta é outra rota (só PAPEIS_ETIQUETA)."""
+        from gestaolegal.services.etiqueta_service import EtiquetaService
+
+        processo = self._visivel(processo_id, user, unidade_id)
+        self._pode_editar(processo, user)
+        repositorio = EtiquetaRepository()
+        repositorio.definir_do_processo(processo_id, EtiquetaService().conferir_ids(ids))
+        return repositorio.dos_processos([processo_id])[processo_id]
 
     def vincular_caso(
         self, processo_id: int, caso_id: Any, user: UserInfo, unidade_id: int

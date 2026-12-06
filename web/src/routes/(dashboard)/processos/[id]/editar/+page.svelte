@@ -2,10 +2,16 @@
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import ProcessoForm from '#lib/forms/processo-form.svelte';
 	import PartesEditor, { type ParteEditavel } from '#lib/components/processos/partes-editor.svelte';
+	import EtiquetasInput from '#lib/components/processos/etiquetas-input.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { api } from '#lib/api-client.ts';
 	import { goto } from '$app/navigation';
-	import { ApiException, type Processo } from '#lib/types/index.ts';
+	import {
+		ApiException,
+		ETIQUETA_PAPEIS_GEREM,
+		type Etiqueta,
+		type Processo
+	} from '#lib/types/index.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -21,14 +27,21 @@
 		}))
 	);
 
+	let etiquetas = $state<Etiqueta[]>(processo.etiquetas);
+
 	async function salvar(dados: Record<string, unknown>) {
 		if (partes.length === 0) {
 			throw new ApiException('Informe pelo menos uma parte do processo', 'VALIDATION_ERROR');
 		}
-		return api.put<Processo>(`processos/${processo.id}`, {
-			...dados,
-			partes: partes.map((p) => ({ id_atendido: p.id_atendido, polo: p.polo }))
-		});
+		// Independentes: em paralelo, para não somar a espera das duas gravações.
+		const [salvo] = await Promise.all([
+			api.put<Processo>(`processos/${processo.id}`, {
+				...dados,
+				partes: partes.map((p) => ({ id_atendido: p.id_atendido, polo: p.polo }))
+			}),
+			api.put(`processos/${processo.id}/etiquetas`, { etiquetas: etiquetas.map((e) => e.id) })
+		]);
+		return salvo;
 	}
 </script>
 
@@ -52,6 +65,14 @@
 	>
 		{#snippet extra()}
 			<PartesEditor bind:partes />
+			<div class="mt-6 space-y-2">
+				<label for="processo-etiquetas" class="text-sm font-medium">Etiquetas</label>
+				<EtiquetasInput
+					id="processo-etiquetas"
+					bind:selecionadas={etiquetas}
+					podeCriar={ETIQUETA_PAPEIS_GEREM.includes(data.me.urole)}
+				/>
+			</div>
 		{/snippet}
 	</ProcessoForm>
 </div>
