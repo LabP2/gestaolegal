@@ -4,6 +4,7 @@
 	import Button from '#lib/components/ui/button/button.svelte';
 	import EtiquetasInput from '#lib/components/processos/etiquetas-input.svelte';
 	import { api } from '#lib/api-client.ts';
+	import { goto } from '$app/navigation';
 	import { ETIQUETA_PAPEIS_GEREM, type Etiqueta, type Processo } from '#lib/types/index.ts';
 
 	let { data }: { data: PageData } = $props();
@@ -31,9 +32,7 @@
 					</h1>
 					<p class="mt-2 text-muted-foreground">Atualize as informações do processo no sistema</p>
 				</div>
-				<Button variant="outline" href="/casos/{processo.id_caso}/processos/{processo.id}">
-					Voltar
-				</Button>
+				<Button variant="outline" href="/processos/{processo.id}">Voltar</Button>
 			</div>
 		</div>
 	</div>
@@ -44,6 +43,7 @@
 			processoId={processo.id}
 			isCreateMode={false}
 			{salvar}
+			onCancel={() => goto(`/processos/${processo.id}`)}
 		>
 			{#snippet extra()}
 				<div class="mt-6 space-y-2">

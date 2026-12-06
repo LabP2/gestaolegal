@@ -1,22 +1,7 @@
-import { error } from '@sveltejs/kit';
+import { redirect } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
-import { api } from '#lib/api-client.ts';
-import { ApiException } from '#lib/types/index.ts';
-import type { Processo } from '#lib/types/index.ts';
 
-export const load: PageLoad = async ({ params, fetch }) => {
-	try {
-		const processo = await api.get<Processo>(
-			`caso/${params.id}/processos/${params.processoId}`,
-			{},
-			fetch
-		);
-
-		return { processo };
-	} catch (err) {
-		if (err instanceof ApiException) {
-			error(err.statusCode || 404, err.message);
-		}
-		throw err;
-	}
+// A tela do processo é uma só: /processos/<id> (partes, etiquetas, publicações).
+export const load: PageLoad = ({ params }) => {
+	redirect(308, `/processos/${params.processoId}`);
 };
