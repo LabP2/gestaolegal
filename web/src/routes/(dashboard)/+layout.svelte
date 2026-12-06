@@ -16,6 +16,9 @@
 	let { children, data } = $props();
 
 	const isOnRoot = $derived(page.url.pathname === '/');
+	const isOnUsers = $derived(
+		page.url.pathname === '/usuarios' || page.url.pathname.startsWith('/usuarios/')
+	);
 
 	// Derivado, e não cópia: depois do refreshAll() da troca de unidade o
 	// `data` vem recarregado, e o cabeçalho precisa acompanhar.
@@ -88,7 +91,13 @@
 				data-testid="aviso-so-consulta"
 				class="border-b bg-muted px-6 py-1.5 text-center text-xs text-muted-foreground"
 			>
-				{AVISO_SO_CONSULTA}
+				{#if isOnUsers}
+					Os usuários pertencem ao NPJ e podem ser gerenciados em “Todas as unidades”, conforme as
+					permissões do seu perfil. As alterações valem para o cadastro compartilhado entre as
+					unidades.
+				{:else}
+					{AVISO_SO_CONSULTA}
+				{/if}
 			</p>
 		{/if}
 		<main class="flex w-full min-w-0 flex-1 flex-col gap-0.5 px-6 py-4">

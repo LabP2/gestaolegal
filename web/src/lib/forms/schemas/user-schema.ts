@@ -51,7 +51,7 @@ const baseUserFormSchema = z
 			error: 'Selecione o estado civil'
 		}),
 
-		nascimento: z.string().nonempty(),
+		nascimento: z.string().nonempty('Data de nascimento é obrigatória'),
 
 		profissao: z
 			.string()
@@ -91,7 +91,7 @@ const baseUserFormSchema = z
 			.max(50, 'Estado deve ter no máximo 50 caracteres')
 			.nonempty('Estado é obrigatório'),
 
-		data_entrada: z.string().nonempty(),
+		data_entrada: z.string().nonempty('Data de entrada é obrigatória'),
 		data_saida: z.string().nullish(),
 
 		bolsista: z

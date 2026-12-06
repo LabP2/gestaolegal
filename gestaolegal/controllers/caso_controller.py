@@ -181,9 +181,11 @@ def indeferir(id: int):
 @authorized("admin")
 def indeferir_lote():
     current_user: UserInfo = RequestContext.get_current_user()
-    json_data = cast(dict[str, Any], request.get_json(force=True))
+    json_data = request.get_json(force=True)
+    if not isinstance(json_data, dict):
+        raise ValidationException("Envie um objeto JSON com os casos e a justificativa")
     ids = json_data.get("ids")
-    justificativa = str(json_data.get("justif_indeferimento") or "").strip()
+    justificativa = json_data.get("justif_indeferimento")
 
     if (
         not isinstance(ids, list)
@@ -191,10 +193,11 @@ def indeferir_lote():
         or not all(type(i) is int for i in ids)
     ):
         raise ValidationException("Selecione ao menos um caso", field="ids")
-    if not justificativa:
+    if not isinstance(justificativa, str) or not justificativa.strip():
         raise ValidationException(
-            "Informe a justificativa do indeferimento", field="justif_indeferimento"
+            "Informe a justificativa do indeferimento em texto", field="justif_indeferimento"
         )
+    justificativa = justificativa.strip()
 
     total = CasoService().indeferir_lote(
         list(dict.fromkeys(ids)),

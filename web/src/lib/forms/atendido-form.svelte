@@ -43,16 +43,18 @@
 	const pendingFields =
 		originalCheck && !originalCheck.success
 			? [...new Set(originalCheck.error.issues.map((i) => String(i.path[0])))].filter((f) =>
-					['cpf', 'procurou_outro_local', 'pj_constituida'].includes(f)
+					['cpf', 'cnpj', 'procurou_outro_local', 'pj_constituida'].includes(f)
 				)
 			: [];
 	const pendingLabels: Record<string, string> = {
 		cpf: 'CPF',
+		cnpj: 'CNPJ',
 		procurou_outro_local: 'Procurou outro local?',
 		pj_constituida: 'PJ constituída?'
 	};
 	const form = superForm(data, {
 		SPA: true,
+		resetForm: false,
 		validators: zod4Client(original ? legacyEditSchema(original) : atendidoCreateFormSchema),
 		onUpdate: async ({ form, result }) => {
 			try {
@@ -64,8 +66,8 @@
 				const payload = { ...form.data };
 				// Preservar inclusive null e valores legados sem normalizações implícitas.
 				if (original)
-					for (const field of ['cpf', 'procurou_outro_local', 'pj_constituida']) {
-						if (payload[field] === (original[field] ?? '')) delete payload[field];
+					for (const field of ['cpf', 'cnpj', 'procurou_outro_local', 'pj_constituida']) {
+						if ((payload[field] ?? '') === (original[field] ?? '')) delete payload[field];
 					}
 				const response = isCreateMode
 					? await api.post<Atendido>('atendido', form.data)

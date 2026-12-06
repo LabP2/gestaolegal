@@ -120,6 +120,15 @@
 	// Indeferimento em massa (só admin): os ids marcados valem para a página atual.
 	let marcadosBrutos = $state<number[]>([]);
 	let indeferirAberto = $state(false);
+	let contextoSelecao = '';
+	$effect(() => {
+		// A seleção pertence à consulta, mesmo se o mesmo caso continuar nos resultados.
+		const contexto = `${page.url.pathname}${page.url.search}:${$unidadeAtiva}`;
+		if (contexto === contextoSelecao) return;
+		contextoSelecao = contexto;
+		marcadosBrutos = [];
+		indeferirAberto = false;
+	});
 	// Em "Todas as unidades" não há o que marcar: gravar exige uma unidade.
 	const indeferiveis = $derived(
 		$soConsulta.disabled
@@ -128,7 +137,7 @@
 					.filter((c) => c.status && c.situacao_deferimento !== 'indeferido')
 					.map((c) => c.id)
 	);
-	// Trocar de página ou de filtro descarta o que saiu da tela.
+	// Também descarta casos que deixaram de ser elegíveis após recarregar a lista.
 	const marcados = $derived(marcadosBrutos.filter((id) => indeferiveis.includes(id)));
 
 	function alternar(id: number, marcado: boolean) {

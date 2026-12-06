@@ -2272,3 +2272,198 @@ test("todas guardado e a segunda unidade perdida: a tela abre na unidade que res
   expect(await page.evaluate(() => localStorage.getItem("unidade_ativa"))).toBe("1");
   expect(errors).toEqual([]);
 });
+
+// Regressões da etapa 1 do ensaio independente do PR #462.
+test('etapa 1: lote bloqueia duplo envio e preserva justificativa no erro', async ({ page }) => {
+  const { errors } = await setup(page);
+  await page.route(/\/api\/caso\/?\?/, r => r.fulfill({ json: { success: true, data: { items: [caso], total: 1, page: 1, per_page: 20 } } }));
+  const pedidos = [];
+  let responder;
+  await page.route('**/api/caso/indeferir-lote', async route => {
+    pedidos.push(route.request().postDataJSON());
+    await new Promise(resolve => { responder = resolve; });
+    await route.fulfill(pedidos.length === 1
+      ? { status: 400, json: { success: false, error: { message: 'Falha controlada no lote' } } }
+      : { json: { success: true, data: { total: 1 } } });
+  });
+  await page.goto('/casos');
+  await page.getByRole('checkbox', { name: 'Selecionar caso 21' }).check();
+  await page.getByRole('button', { name: 'Indeferir selecionados' }).click();
+  const dialog = page.getByRole('alertdialog');
+  const confirmar = dialog.getByRole('button', { name: 'Indeferir', exact: true });
+  await dialog.getByLabel('Justificativa').fill('Justificativa preservada');
+  await confirmar.dblclick({ delay: 50 });
+  await expect.poll(() => pedidos.length).toBe(1);
+  await expect(confirmar).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+  responder();
+  await expect(confirmar).toBeEnabled();
+  await expect(dialog.getByLabel('Justificativa')).toHaveValue('Justificativa preservada');
+  await expect(page.getByText('Falha controlada no lote', { exact: true })).toBeVisible();
+  await confirmar.click();
+  await expect.poll(() => pedidos.length).toBe(2);
+  responder();
+  await expect(dialog).toHaveCount(0);
+  expect(pedidos).toEqual(Array(2).fill({ ids: [21], justif_indeferimento: 'Justificativa preservada' }));
+  expect(errors).toEqual([]);
+});
+
+test('etapa 1: CPF duplicado preserva cadastro novo e permite corrigir somente CPF', async ({ page }) => {
+  await setup(page);
+  const pedidos = [];
+  await page.route(/\/api\/atendido\/?$/, async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON(); pedidos.push(body);
+    await route.fulfill(pedidos.length === 1
+      ? { status: 400, json: { success: false, error: { message: 'CPF duplicado', details: { existente_id: 11, field: 'cpf' } } } }
+      : { status: 201, json: { success: true, data: { ...atendido, ...body, id: 11 } } });
+  });
+  await page.goto('/plantao/atendidos-assistidos/novo-atendido');
+  for (const [name, value] of Object.entries({ nome: 'Pessoa nova', cpf: atendido.cpf, email: 'nova@example.test', celular: '31988881234', cep: '30130110', numero: '22' })) await page.locator(`[name=${name}]`).fill(value);
+  await page.getByLabel('Data de Nascimento', { exact: true }).click();
+  await page.locator('[data-calendar-day]:not([data-disabled])').first().click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('combobox', { name: 'Estado Civil', exact: true }).click();
+  await page.getByRole('option', { name: 'Solteiro', exact: true }).click();
+  const como = await page.locator('label').filter({ hasText: /Como conheceu/ }).getAttribute('for');
+  await page.locator(`[id="${como}"]`).click();
+  await page.getByRole('option', { name: 'Assistidos/ex-assistidos', exact: true }).click();
+  await expect(page.locator('[name=logradouro]')).toHaveValue(endereco.logradouro);
+  const before = await page.locator('form input').evaluateAll(inputs => Object.fromEntries(inputs.map(i => [i.name, i.value])));
+  await page.getByRole('button', { name: 'Criar Atendido', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Abrir cadastro' })).toBeVisible();
+  for (const name of ['nome', 'cpf', 'email', 'celular', 'cep', 'numero', 'data_nascimento', 'logradouro', 'bairro', 'cidade', 'estado']) await expect(page.locator(`[name=${name}]`)).toHaveValue(before[name]);
+  const pop = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Abrir cadastro' }).click();
+  const popup = await pop;
+  await expect(popup).toHaveURL(/\/atendidos-assistidos\/11$/);
+  await popup.close();
+  await page.locator('[name=cpf]').fill('11144477735');
+  await page.getByRole('button', { name: 'Criar Atendido', exact: true }).click();
+  await expect.poll(() => pedidos.length).toBe(2);
+  expect({ ...pedidos[1], cpf: pedidos[0].cpf }).toEqual(pedidos[0]);
+  await expect(page).toHaveURL(/\/atendidos-assistidos\/11$/);
+});
+
+for (const cnpj of ['12', '', null]) test(`etapa 1: PJ preserva CNPJ legado ${JSON.stringify(cnpj)} nos dois formulários`, async ({ page }) => {
+  const assistido = { sexo: 'M', profissao: 'Estudante', raca: 'parda', rg: '123456', grau_instrucao: 'superior_comp', salario: 0, beneficio: 'nao', contribui_inss: 'nao', qtd_pessoas_moradia: 1, renda_familiar: 0, participacao_renda: 'principal', tipo_moradia: 'propria_quitada', possui_outros_imoveis: false, possui_veiculos: false, doenca_grave_familia: 'nao', assistido_pessoa_juridica: { enquadramento: 'mei', socios: [], situacao_receita: 'Ativa' } };
+  const { db, writes, errors } = await setup(page, { atendido: { ...atendido, cnpj, pj_constituida: 'sim', repres_legal: true, assistido } });
+  await page.route('**/api/atendido/11/assistido', async route => {
+    const body = route.request().postDataJSON(); writes.push({ path: '/api/atendido/11/assistido', body }); db.atendido.assistido = { ...db.atendido.assistido, ...body };
+    await route.fulfill({ json: { success: true, data: db.atendido } });
+  });
+  const edit = '/plantao/atendidos-assistidos/11/editar';
+  await page.goto(edit);
+  await expect(page.getByRole('heading', { name: 'Editar Assistido' })).toBeVisible();
+  await page.locator('[name=celular]').fill('31988881234');
+  await page.getByRole('button', { name: 'Salvar Alterações', exact: true }).first().click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body).not.toHaveProperty('cnpj');
+  expect(db.atendido.cnpj).toBe(cnpj);
+  await page.goto(edit);
+  await page.locator('form').nth(1).locator('[name=profissao]').fill('Profissão revisada');
+  await page.getByRole('button', { name: 'Salvar Alterações', exact: true }).last().click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1].body).not.toHaveProperty('cnpj');
+  expect(db.atendido.cnpj).toBe(cnpj);
+  await page.goto(edit);
+  await page.locator('[name=cnpj]').fill('123');
+  await page.getByRole('button', { name: 'Salvar Alterações', exact: true }).first().click();
+  await expect(page.locator('[name=cnpj]')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('CNPJ inválido', { exact: true })).toHaveCount(1);
+  expect(writes).toHaveLength(2);
+  await page.locator('[name=cnpj]').fill('12345678000195');
+  await page.getByRole('button', { name: 'Salvar Alterações', exact: true }).first().click();
+  await expect.poll(() => writes.length).toBe(3);
+  expect(writes[2].body.cnpj.replace(/\D/g, '')).toBe('12345678000195');
+  expect(errors).toEqual([]);
+});
+
+test('etapa 1: mensagens repetidas de validação não derrubam o formulário', async ({ page }) => {
+  const { writes, errors } = await setup(page, { atendido: { ...atendido, email: 'email-invalido' } });
+  await page.goto('/plantao/atendidos-assistidos/11/editar');
+  await expect(page.getByRole('heading', { name: 'Editar Atendido' })).toBeVisible();
+  await expect(page.getByText('Email inválido', { exact: true })).toHaveCount(1);
+  await page.locator('[name=email]').fill('corrigido@example.test');
+  await page.getByRole('button', { name: 'Salvar Alterações', exact: true }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('etapa 1: mudar para PJ exige corrigir CNPJ mesmo quando o original está vazio', async ({ page }) => {
+  const { writes } = await setup(page, { atendido: { ...atendido, cnpj: '', repres_legal: true } });
+  await page.goto('/plantao/atendidos-assistidos/11/editar');
+  await page.getByRole('combobox', { name: 'PJ Constituída?', exact: true }).click();
+  await page.getByRole('option', { name: 'Sim', exact: true }).click();
+  await page.getByRole('button', { name: 'Salvar Alterações', exact: true }).click();
+  await expect(page.locator('[name=cnpj]')).toHaveAttribute('aria-invalid', 'true');
+  expect(writes).toHaveLength(0);
+});
+
+// Etapa 2: seleção pertence à consulta atual, e calendários participam da validação.
+test('etapa 2: seleção é descartada ao mudar página, filtro ou unidade', async ({ page }) => {
+  const { errors } = await setup(page, { user: { ...user, unidades: duasUnidades } });
+  await page.route('**/api/caso?**', route => {
+    const q = new URL(route.request().url()).searchParams;
+    const currentPage = Number(q.get('page') || 1);
+    const id = currentPage === 1 ? 21 : 22;
+    return route.fulfill({ json: { success: true, data: {
+      items: [{ ...caso, id }], total: 21, page: currentPage, per_page: 20
+    } } });
+  });
+  await page.goto('/casos');
+  const primeiro = page.getByRole('checkbox', { name: 'Selecionar caso 21' });
+  await primeiro.check();
+  await expect(primeiro).toBeChecked();
+  await page.getByRole('button', { name: 'Próxima página', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Selecionar caso 22' })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Página anterior', exact: true }).click();
+  await expect(primeiro).not.toBeChecked();
+  await primeiro.check();
+  const busca = page.getByLabel('Descrição, parte envolvida ou estagiário', { exact: true });
+  await busca.fill('mesmo caso ainda listado');
+  await expect(page).toHaveURL(/search=mesmo/);
+  await expect(primeiro).not.toBeChecked();
+  await busca.fill('');
+  await expect.poll(() => new URL(page.url()).searchParams.get('search') || '').toBe('');
+  await expect(primeiro).not.toBeChecked();
+  await primeiro.check();
+  await escolherUnidade(page, 'Nova Lima');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('unidade_ativa'))).toBe('2');
+  await expect(primeiro).not.toBeChecked();
+  await escolherUnidade(page, 'Belo Horizonte');
+  await expect(primeiro).not.toBeChecked();
+  await primeiro.check();
+  await page.getByRole('button', { name: 'Marcar todos desta página', exact: true }).click();
+  await expect(primeiro).toBeChecked();
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click();
+  await expect(primeiro).not.toBeChecked();
+  expect(errors).toEqual([]);
+});
+
+test('etapa 2: datas obrigatórias são nomeadas em um aviso e o calendário recebe foco', async ({ page }) => {
+  const { writes, errors } = await setup(page, { user: { ...user, nascimento: '', data_entrada: '' } });
+  await page.goto('/usuarios/1/editar');
+  await page.getByRole('button', { name: 'Salvar Alterações', exact: true }).click();
+  const aviso = page.locator('[data-sonner-toast]').filter({ hasText: 'Corrija os campos' });
+  await expect(aviso).toHaveCount(1);
+  await expect(aviso).toHaveText(/^\s*Corrija os campos: Data de Nascimento, Data de Entrada\s*$/);
+  const nascimento = page.getByLabel('Data de Nascimento', { exact: true });
+  const entrada = page.getByLabel('Data de Entrada', { exact: true });
+  await expect(nascimento).toBeFocused();
+  await expect(nascimento).toHaveAttribute('aria-invalid', 'true');
+  await expect(entrada).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('Data de nascimento é obrigatória', { exact: true })).toBeVisible();
+  await expect(page.getByText('Data de entrada é obrigatória', { exact: true })).toBeVisible();
+  expect(writes).toHaveLength(0);
+  for (const campo of [nascimento, entrada]) {
+    await campo.click();
+    await page.locator('[data-calendar-day]:not([data-disabled])').first().click();
+    await page.keyboard.press('Escape');
+  }
+  await page.getByRole('button', { name: 'Salvar Alterações', exact: true }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.nascimento).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(writes[0].body.data_entrada).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(errors).toEqual([]);
+});
