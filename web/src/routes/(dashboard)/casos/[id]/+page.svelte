@@ -441,7 +441,7 @@
 									<File class="h-4 w-4 shrink-0" />
 									<div class="min-w-0">
 										<a
-											href="/casos/{caso.id}/processos/{processo.id}"
+											href="/processos/{processo.id}"
 											class="block truncate font-medium hover:underline"
 										>
 											{processo.especie}{processo.numero
@@ -458,7 +458,7 @@
 									<Button
 										variant="ghost"
 										size="sm"
-										href="/casos/{caso.id}/processos/{processo.id}"
+										href="/processos/{processo.id}"
 										title="Ver detalhes"
 									>
 										<Eye class="h-4 w-4" />

@@ -53,7 +53,8 @@
 		...(processo.posicao_assistido
 			? [{ label: 'Posição do assistido', value: processo.posicao_assistido }]
 			: []),
-		{ label: 'Status', value: processo.status ? 'Ativo' : 'Inativo' }
+		{ label: 'Status', value: processo.status ? 'Ativo' : 'Inativo' },
+		...(processo.criado_por ? [{ label: 'Criado por', value: processo.criado_por.nome }] : [])
 	]);
 
 	const datas = $derived([
