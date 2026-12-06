@@ -1,14 +1,9 @@
 <script lang="ts">
 	import AtendidoForm from '#lib/forms/atendido-form.svelte';
 	import type { PageData } from './$types';
-	import { toast } from 'svelte-sonner';
 	import Button from '#lib/components/ui/button/button.svelte';
 
 	let { data }: { data: PageData } = $props();
-
-	function onError(error: any) {
-		toast.error('Erro ao criar atendido');
-	}
 </script>
 
 <div class="min-h-screen bg-background">
@@ -22,6 +17,6 @@
 				<Button variant="outline" href="/plantao/atendidos-assistidos">Voltar</Button>
 			</div>
 		</div>
-		<AtendidoForm data={data.form} isCreateMode={true} {onError} />
+		<AtendidoForm data={data.form} isCreateMode={true} />
 	</div>
 </div>

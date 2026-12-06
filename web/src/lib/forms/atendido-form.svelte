@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { mensagemDeErro } from '#lib/utils/erros.ts';
+	import { avisarErro } from '#lib/utils/erros.ts';
 	import { superForm } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
 	import { atendidoCreateFormSchema, legacyEditSchema } from './schemas/atendido-schema';
@@ -43,16 +43,18 @@
 	const pendingFields =
 		originalCheck && !originalCheck.success
 			? [...new Set(originalCheck.error.issues.map((i) => String(i.path[0])))].filter((f) =>
-					['cpf', 'procurou_outro_local', 'pj_constituida'].includes(f)
+					['cpf', 'cnpj', 'procurou_outro_local', 'pj_constituida'].includes(f)
 				)
 			: [];
 	const pendingLabels: Record<string, string> = {
 		cpf: 'CPF',
+		cnpj: 'CNPJ',
 		procurou_outro_local: 'Procurou outro local?',
 		pj_constituida: 'PJ constituída?'
 	};
 	const form = superForm(data, {
 		SPA: true,
+		resetForm: false,
 		validators: zod4Client(original ? legacyEditSchema(original) : atendidoCreateFormSchema),
 		onUpdate: async ({ form, result }) => {
 			try {
@@ -64,8 +66,8 @@
 				const payload = { ...form.data };
 				// Preservar inclusive null e valores legados sem normalizações implícitas.
 				if (original)
-					for (const field of ['cpf', 'procurou_outro_local', 'pj_constituida']) {
-						if (payload[field] === (original[field] ?? '')) delete payload[field];
+					for (const field of ['cpf', 'cnpj', 'procurou_outro_local', 'pj_constituida']) {
+						if ((payload[field] ?? '') === (original[field] ?? '')) delete payload[field];
 					}
 				const response = isCreateMode
 					? await api.post<Atendido>('atendido', form.data)
@@ -85,7 +87,11 @@
 				}
 			} catch (error) {
 				console.error('Atendido form error:', error);
-				toast.error(mensagemDeErro(error, 'Erro ao salvar atendido. Por favor, tente novamente.'));
+				avisarErro(
+					error,
+					'Erro ao salvar atendido. Por favor, tente novamente.',
+					(id) => `/plantao/atendidos-assistidos/${id}`
+				);
 				onError?.(error);
 			}
 		}

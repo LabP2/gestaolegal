@@ -189,13 +189,14 @@ export type AtendidoUpdateFormData = z.infer<typeof atendidoUpdateFormSchema>;
 
 export type AtendidoSearchFormSchema = typeof atendidoSearchSchema;
 
-// Exceção restrita aos três campos legados encontrados no ensaio. O estado
-// original vem do GET; o servidor também confere o registro persistido.
+// Exceção restrita aos documentos e respostas legadas encontrados no ensaio. O estado
+// original vem do GET; campos preservados são omitidos do payload de edição.
 export function legacyEditSchema(original: Record<string, unknown>) {
-	const fields = ['cpf', 'procurou_outro_local', 'pj_constituida'] as const;
+	const fields = ['cpf', 'cnpj', 'procurou_outro_local', 'pj_constituida'] as const;
 	const relaxed = z.object({
 		...baseAtendidoFormSchema.shape,
 		cpf: z.string(),
+		cnpj: z.string().nullish(),
 		procurou_outro_local: z.string(),
 		pj_constituida: z.string()
 	});
@@ -204,7 +205,10 @@ export function legacyEditSchema(original: Record<string, unknown>) {
 		if (!checked.success)
 			for (const issue of checked.error.issues) {
 				const field = issue.path[0] as (typeof fields)[number];
-				if (fields.includes(field) && value[field] === (original[field] ?? '')) continue;
+				const preservado = (value[field] ?? '') === (original[field] ?? '');
+				// Tornar uma pessoa em PJ exige CNPJ; a exceção vale só na condição original.
+				const mesmaCondicaoPJ = value.pj_constituida === (original.pj_constituida ?? '');
+				if (fields.includes(field) && preservado && (field !== 'cnpj' || mesmaCondicaoPJ)) continue;
 				ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
 			}
 	});

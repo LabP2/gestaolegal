@@ -10,19 +10,20 @@
 		type DateValue
 	} from '@internationalized/date';
 	import * as Popover from './ui/popover';
-	import { FormFieldErrors, FormDescription } from './ui/form';
 
 	let {
 		id = $bindable(),
 		label,
 		value = $bindable(),
 		placeholder,
+		name,
 		...props
 	}: {
 		id: string;
 		label: string;
 		value?: string | null;
 		placeholder?: string;
+		name?: string;
 		[key: string]: any;
 	} = $props();
 
@@ -50,7 +51,7 @@
 
 <div class="flex flex-col gap-3">
 	<Popover.Root bind:open>
-		<Popover.Trigger id="{id}-date">
+		<Popover.Trigger {...props} {id}>
 			{#snippet child({ props })}
 				<Button {...props} variant="outline" class="w-fit min-w-48 justify-between font-normal">
 					{date ? dateFormatter.format(date.toDate(getLocalTimeZone())) : placeholder}
@@ -76,5 +77,5 @@
 			/>
 		</Popover.Content>
 	</Popover.Root>
-	<input hidden {value} name={props.name} />
+	<input hidden {value} {name} />
 </div>

@@ -13,7 +13,13 @@ import { ApiException } from '#lib/types/index.ts';
 // "YYYY-MM-DD" or the update request fails backend validation.
 function normalizeUserDates(source: Record<string, unknown>): Record<string, unknown> {
 	const dateFields = ['nascimento', 'data_entrada', 'data_saida', 'inicio_bolsa', 'fim_bolsa'];
-	const result = { ...source };
+	// Cadastro antigo: sem "É bolsista?" abre em "Não", e RG vazio vem `null`,
+	// que o schema recusaria num campo que nem é obrigatório.
+	const result: Record<string, unknown> = {
+		...source,
+		bolsista: source.bolsista ?? false,
+		rg: source.rg ?? ''
+	};
 	for (const field of dateFields) {
 		if (field in result) {
 			result[field] = toISODateInput(result[field] as string | null | undefined);

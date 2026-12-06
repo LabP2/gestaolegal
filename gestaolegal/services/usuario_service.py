@@ -1,6 +1,7 @@
 import logging
 import secrets
 import string
+from datetime import date
 from typing import Any
 
 import bcrypt
@@ -8,6 +9,7 @@ from dateutil import parser as date_parser
 
 from gestaolegal.common import PageParams, PaginatedResult
 from gestaolegal.config import Config
+from gestaolegal.utils.cpf import cpf_valido, so_digitos
 from gestaolegal.exceptions import (
     DatabaseException,
     NotFoundException,
@@ -176,6 +178,16 @@ class UsuarioService:
         if self.email_em_uso(email, ignorar_id):
             raise ValidationException("E-mail já está em uso", field="email")
 
+    def _exigir_cpf(self, cpf: str, ignorar_id: int | None = None) -> None:
+        """CPF com dígitos válidos e sem outro usuário do NPJ com ele."""
+        if not cpf_valido(cpf):
+            raise ValidationException("CPF inválido", field="cpf")
+        existente = self.repository.id_por_cpf(so_digitos(cpf), ignorar_id)
+        if existente:
+            erro = ValidationException("Já existe um usuário com este CPF", field="cpf")
+            erro.details["existente_id"] = existente
+            raise erro
+
     def authenticate(self, email: str, senha: str) -> UserInfo | None:
         """Confere e-mail e senha e deixa ativo o NPJ da conta."""
         logger.info(f"Authenticating user with email: {email}")
@@ -205,6 +217,7 @@ class UsuarioService:
         )
         user_data = user_input.model_dump()
         self._exigir_email_livre(user_data["email"])
+        self._exigir_cpf(user_data["cpf"])
 
         unidade_ids = user_data.pop("unidade_ids")
         self.__validar_unidades(unidade_ids)
@@ -256,6 +269,9 @@ class UsuarioService:
         user_data = user_input.model_dump(exclude_none=True)
         if "email" in user_data:
             self._exigir_email_livre(user_data["email"], ignorar_id=user_id)
+        # Só o CPF que muda é conferido: cadastro antigo segue editável.
+        if "cpf" in user_data and user_data["cpf"] != existing.cpf:
+            self._exigir_cpf(user_data["cpf"], ignorar_id=user_id)
 
         unidade_ids: list[int] | None = user_data.pop("unidade_ids", None)
         if unidade_ids is not None:
@@ -286,9 +302,9 @@ class UsuarioService:
         logger.info(f"User updated successfully with id: {user_id}")
         return self.find_by_id(user_id)
 
-    def soft_delete(self, user_id: int) -> bool:
+    def soft_delete(self, user_id: int, data_saida: date | None = None) -> bool:
         logger.info(f"Soft deleting user with id: {user_id}")
-        result = self.repository.delete(user_id)
+        result = self.repository.delete(user_id, data_saida=data_saida)
         if result:
             logger.info(f"User soft deleted successfully with id: {user_id}")
         else:

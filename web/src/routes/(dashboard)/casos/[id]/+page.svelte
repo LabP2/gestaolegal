@@ -107,7 +107,6 @@
 	]);
 
 	const responsiblesData = $derived([
-		{ label: 'Usuário Responsável', value: caso.usuario_responsavel?.nome || '--' },
 		{ label: 'Orientador', value: caso.orientador?.nome || '--' },
 		{ label: 'Estagiário', value: caso.estagiario?.nome || '--' },
 		{ label: 'Colaborador', value: caso.colaborador?.nome || '--' }

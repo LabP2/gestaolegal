@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { mensagemDeErro } from '#lib/utils/erros.ts';
+	import { avisarErro, mensagemDeErro } from '#lib/utils/erros.ts';
 	import * as Form from '#lib/components/ui/form/index.js';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import {
@@ -26,7 +26,7 @@
 	import { toast } from 'svelte-sonner';
 	import { api } from '#lib/api-client.ts';
 	import { goto } from '$app/navigation';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import type { Unidade, User } from '#lib/types/index.ts';
 	import { siglaNpj } from '#lib/utils/npj.ts';
 
@@ -49,11 +49,10 @@
 		resetForm: false,
 		taintedMessage: 'Tem certeza que deseja sair? Você perderá qualquer alteração não salva.',
 		onUpdate: async ({ form, result }) => {
+			// Falha de validação: quem avisa é o efeito abaixo, que nomeia os campos.
+			tentouEnviar = result.type === 'failure';
 			try {
-				if (result.type === 'failure') {
-					toast.error('Por favor resolva os erros de preenchimento');
-					return;
-				}
+				if (result.type === 'failure') return;
 
 				const payload = {
 					...form.data,
@@ -73,12 +72,40 @@
 				await goto(`/usuarios/${response.id}`, { refreshAll: true });
 			} catch (error) {
 				console.error('User form error:', error);
-				toast.error(mensagemDeErro(error, 'Erro ao salvar usuário. Por favor, tente novamente.'));
+				avisarErro(
+					error,
+					'Erro ao salvar usuário. Por favor, tente novamente.',
+					(id) => `/usuarios/${id}`
+				);
 			}
 		}
 	});
 
-	const { form: formData, enhance } = userForm;
+	const { form: formData, enhance, allErrors } = userForm;
+
+	// A validação no navegador barra o envio antes do onSubmit e do onUpdate, e num
+	// formulário longo o campo em vermelho pode estar fora da tela: o aviso nomeia
+	// os campos. A tentativa é marcada já no mousedown, porque o campo que perde o
+	// foco mostra o erro, desloca o botão e o clique pode nem chegar nele.
+	let tentouEnviar = $state(false);
+	$effect(() => {
+		if (!$allErrors.length || !tentouEnviar) return;
+		tentouEnviar = false;
+		tick().then(() => {
+			const invalidos = [...document.querySelectorAll<HTMLElement>('form [aria-invalid="true"]')];
+			const nomes = invalidos
+				.map((el) => document.querySelector(`label[for="${el.id}"]`)?.textContent?.trim())
+				.filter(Boolean);
+			// `id` fixo: mousedown, click e a resposta do envio marcam a mesma tentativa.
+			toast.error(
+				nomes.length
+					? `Corrija os campos: ${[...new Set(nomes)].join(', ')}`
+					: 'Por favor resolva os erros de preenchimento',
+				{ id: 'campos-invalidos' }
+			);
+			invalidos[0]?.focus();
+		});
+	});
 
 	const bolsistaGet = () => String($formData.bolsista);
 	const bolsistaSet = (v: string) => ($formData.bolsista = v === 'true');
@@ -447,7 +474,11 @@
 			{#if !isCreateMode}
 				<Form.Button type="button" variant="outline">Visualizar</Form.Button>
 			{/if}
-			<Form.Button class="min-w-[140px]">
+			<Form.Button
+				class="min-w-[140px]"
+				onmousedown={() => (tentouEnviar = true)}
+				onclick={() => (tentouEnviar = true)}
+			>
 				{isCreateMode ? 'Criar Usuário' : 'Salvar Alterações'}
 			</Form.Button>
 		</div>

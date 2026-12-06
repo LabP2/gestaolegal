@@ -190,7 +190,8 @@ visível na tela. `--unidade` sem `--tenant` semeia só a DAJ, como antes; com
 aceitos: o seed nunca grava dados fictícios num NPJ real.
 
 Em cada NPJ, o script `scripts/seed_database.py` cria seis usuários, um por
-papel, compartilhados entre as unidades e, por unidade ativa, **20 atendidos (10 deles assistidos)**, dois casos com processos, quatro eventos,
+papel, compartilhados entre as unidades e, por unidade ativa, **20 atendidos (10 deles assistidos)**, dois casos com processos, três casos aguardando
+deferimento (para o indeferimento em massa), quatro eventos,
 duas orientações jurídicas, dois lembretes e uma escala com duas marcações.
 Os dados são fictícios. Usuários e atendidos recebem CPFs sintéticos, distintos
 e com dígitos verificadores válidos; isso não comprova inscrição real. Cada

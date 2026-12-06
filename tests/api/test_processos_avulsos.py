@@ -146,9 +146,9 @@ def test_papeis_iguais_aos_da_lista_do_djen():
 
 class TestParteSemTriagem:
     def test_cadastro_simplificado(self, client, auth_headers):
-        a = parte(client, auth_headers, cpf="12345678901", obs="Procuradoria ж")
+        a = parte(client, auth_headers, cpf="11144477735", obs="Procuradoria ж")
         assert a["sem_triagem"] is True
-        assert a["cpf"] == "123.456.789-01"
+        assert a["cpf"] == "111.444.777-35"
         assert a["unidade_id"] == UNIDADE_BH
         assert a["data_nascimento"] is None and a["email"] is None and a["celular"] is None
         assert a["assistido"] is None

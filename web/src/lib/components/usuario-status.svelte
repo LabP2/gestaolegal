@@ -4,6 +4,8 @@
 	import { api } from '#lib/api-client.ts';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
 	import { Switch } from '#lib/components/ui/switch/index.ts';
 	import type { User } from '#lib/types/index.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
@@ -12,12 +14,17 @@
 
 	let aberto = $state(false);
 	let salvando = $state(false);
+	// Data local de hoje (AAAA-MM-DD), sugerida a cada abertura do modal.
+	let dataSaida = $state('');
+	$effect(() => {
+		if (aberto) dataSaida = new Date().toLocaleDateString('en-CA');
+	});
 
 	async function confirmar() {
 		const { id, nome, status } = user;
 		salvando = true;
 		try {
-			if (status) await api.delete(`user/${id}`);
+			if (status) await api.delete(`user/${id}${dataSaida ? `?data_saida=${dataSaida}` : ''}`);
 			else await api.post(`user/${id}/reativar`);
 			aberto = false;
 			toast.success(
@@ -58,6 +65,13 @@
 					: 'A pessoa volta a acessar o sistema com a mesma senha e as mesmas permissões.'}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
+		{#if user.status}
+			<div class="space-y-2">
+				<Label for="data-desligamento">Deseja registrar a data de desligamento?</Label>
+				<Input id="data-desligamento" type="date" bind:value={dataSaida} disabled={salvando} />
+				<p class="text-xs text-muted-foreground">Deixe em branco para não registrar.</p>
+			</div>
+		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel disabled={salvando}>Cancelar</AlertDialog.Cancel>
 			<Button

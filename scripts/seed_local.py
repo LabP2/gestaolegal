@@ -130,6 +130,15 @@ if set(UNIDADE_IDS) - set(minhas):
 print("unidades:", ", ".join(f'{u["id"]}={u["sigla"]}' for u in UNIDADES))
 
 
+def cpf_de(n):
+    """CPF válido e determinístico a partir de um número: a API confere os dígitos."""
+    d = [int(c) for c in f"{n:09d}"]
+    for tamanho in (9, 10):
+        d.append(sum(d[i] * (tamanho + 1 - i) for i in range(tamanho)) * 10 % 11 % 10)
+    t = "".join(map(str, d))
+    return f"{t[:3]}.{t[3:6]}.{t[6:9]}-{t[9:]}"
+
+
 def user(nome, email, urole, matricula):
     existente = next(
         (
@@ -149,7 +158,8 @@ def user(nome, email, urole, matricula):
     else:
         base = {
             "email": email, "nome": nome, "urole": urole, "sexo": "F", "rg": "11.222.333-4",
-            "cpf": "000.000.000-00", "profissao": urole, "estado_civil": "solteiro",
+            "cpf": cpf_de(900_000 + len(matricula) * 1000 + sum(map(ord, matricula))),
+            "profissao": urole, "estado_civil": "solteiro",
             "nascimento": "1995-05-15", "telefone": None, "celular": "(31) 99999-0000", "oab": None,
             "obs": "seed", "data_entrada": "2024-01-15", "data_saida": None, "matricula": matricula,
             "bolsista": False, "tipo_bolsa": None, "horario_atendimento": None, "suplente": None,
@@ -179,7 +189,7 @@ tok_orient = login("orientadora@gl.local", SENHA_PADRAO)
 
 def cpf_seed(unidade_id, n):
     """CPF distinto por unidade: é ele que dá a idempotência dos atendidos."""
-    return f"{unidade_id:03d}.{n:03d}.111-11"
+    return cpf_de(unidade_id * 1000 + n)
 
 
 def atendido(unidade, nome, cpf):

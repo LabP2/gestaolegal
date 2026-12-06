@@ -20,6 +20,10 @@
 	import { usePaginatedFilters } from '#lib';
 	import { Combobox } from 'bits-ui';
 	import X from '@lucide/svelte/icons/x';
+	import { toast } from 'svelte-sonner';
+	import IndeferirCasoDialog from '#lib/components/indeferir-caso-dialog.svelte';
+	import { mensagemDeErro } from '#lib/utils/erros.ts';
+	import type { Caso } from '#lib/types/index.ts';
 
 	let { data }: PageProps = $props();
 	const { data: casos, me, estagiarios } = $derived(data);
@@ -112,7 +116,62 @@
 
 		applyFilters();
 	}
+
+	// Indeferimento em massa (só admin): os ids marcados valem para a página atual.
+	let marcadosBrutos = $state<number[]>([]);
+	let indeferirAberto = $state(false);
+	let contextoSelecao = '';
+	$effect(() => {
+		// A seleção pertence à consulta, mesmo se o mesmo caso continuar nos resultados.
+		const contexto = `${page.url.pathname}${page.url.search}:${$unidadeAtiva}`;
+		if (contexto === contextoSelecao) return;
+		contextoSelecao = contexto;
+		marcadosBrutos = [];
+		indeferirAberto = false;
+	});
+	// Em "Todas as unidades" não há o que marcar: gravar exige uma unidade.
+	const indeferiveis = $derived(
+		$soConsulta.disabled
+			? []
+			: casos.items
+					.filter((c) => c.status && c.situacao_deferimento !== 'indeferido')
+					.map((c) => c.id)
+	);
+	// Também descarta casos que deixaram de ser elegíveis após recarregar a lista.
+	const marcados = $derived(marcadosBrutos.filter((id) => indeferiveis.includes(id)));
+
+	function alternar(id: number, marcado: boolean) {
+		marcadosBrutos = marcado ? [...marcados, id] : marcados.filter((m) => m !== id);
+	}
+
+	async function indeferirMarcados(justificativa: string) {
+		try {
+			const { total } = await api.post<{ total: number }>('caso/indeferir-lote', {
+				ids: marcados,
+				justif_indeferimento: justificativa
+			});
+			toast.success(total === 1 ? '1 caso indeferido.' : `${total} casos indeferidos.`);
+			marcadosBrutos = [];
+			applyFilters();
+		} catch (err) {
+			toast.error(mensagemDeErro(err, 'Não foi possível indeferir os casos selecionados.'));
+			throw err; // mantém o modal aberto com a justificativa
+		}
+	}
 </script>
+
+{#snippet selecaoCell(caso: Caso)}
+	{#if indeferiveis.includes(caso.id)}
+		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+		<span onclick={(e) => e.stopPropagation()}>
+			<Checkbox
+				checked={marcados.includes(caso.id)}
+				onCheckedChange={(v) => alternar(caso.id, v === true)}
+				aria-label={`Selecionar caso ${caso.id}`}
+			/>
+		</span>
+	{/if}
+{/snippet}
 
 <div class="space-y-6">
 	<div class="flex items-center justify-between">
@@ -286,6 +345,29 @@
 				Limpar filtros
 			</Button>
 
+			{#if isAdmin && marcados.length > 0}
+				<div
+					class="flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 p-2 text-sm"
+					role="status"
+				>
+					<span class="font-medium">
+						{marcados.length === 1 ? '1 caso selecionado' : `${marcados.length} casos selecionados`}
+					</span>
+					<Button variant="outline" size="sm" onclick={() => (marcadosBrutos = [...indeferiveis])}>
+						Marcar todos desta página
+					</Button>
+					<Button variant="ghost" size="sm" onclick={() => (marcadosBrutos = [])}>Limpar</Button>
+					<Button
+						variant="destructive"
+						size="sm"
+						class="ml-auto"
+						onclick={() => (indeferirAberto = true)}
+					>
+						Indeferir selecionados
+					</Button>
+				</div>
+			{/if}
+
 			<DataTable
 				tamanhosPagina
 				onPageSizeChange={(n) => {
@@ -295,6 +377,9 @@
 				data={casosListados}
 				onPageChange={(page) => applyFilters({ page })}
 				columns={[
+					...(isAdmin
+						? [{ header: '', key: 'selecao', cell: selecaoCell, class: 'w-[40px]' }]
+						: []),
 					{ header: 'ID', key: 'id', class: 'w-[100px]' },
 					...colunaUnidade($unidadeAtiva, data.me.unidades),
 					{
@@ -366,3 +451,10 @@
 		</div>
 	</div>
 </div>
+
+<IndeferirCasoDialog
+	bind:open={indeferirAberto}
+	title={marcados.length === 1 ? 'Indeferir 1 caso?' : `Indeferir ${marcados.length} casos?`}
+	description="A justificativa abaixo será gravada em todos os casos selecionados e no histórico de cada um."
+	onConfirm={indeferirMarcados}
+/>

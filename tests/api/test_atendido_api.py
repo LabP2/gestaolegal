@@ -3,7 +3,9 @@ from typing import Any
 import pytest
 from flask.testing import FlaskClient
 
-from tests.api.conftest import assert_success_response, clean_tables, get_success_data
+import re
+
+from tests.api.conftest import assert_success_response, clean_tables, cpf_novo, get_success_data
 from gestaolegal.utils.request_context import sem_tenant
 
 
@@ -50,7 +52,7 @@ def test_create_atendido_success(
     data = get_success_data(response)
     assert data is not None
     assert data["nome"] == "João Silva Teste"
-    assert data["cpf"] == "123.456.789-00"
+    assert data["cpf"] == sample_atendido_data["cpf"]
     assert data["email"] == "joao.teste@exemplo.com"
     assert "id" in data
     assert isinstance(data["id"], int)
@@ -83,7 +85,7 @@ def test_get_atendido_by_id(
     data = get_success_data(response)
     assert data is not None
     assert data["nome"] == "João Silva Teste"
-    assert data["cpf"] == "123.456.789-00"
+    assert data["cpf"] == sample_atendido_data["cpf"]
     assert data["id"] == atendido_id
 
 
@@ -236,7 +238,7 @@ def test_get_atendidos_pagination(
     sample_atendido_data: dict[str, Any],
 ) -> None:
     for i in range(5):
-        data = {**sample_atendido_data, "cpf": f"123.456.789-{i:02d}"}
+        data = {**sample_atendido_data, "cpf": cpf_novo()}
         create_response = client.post("/api/atendido/", json=data, headers=auth_headers)
         assert create_response.status_code == 201
         assert_success_response(create_response)
@@ -269,7 +271,7 @@ def test_atendido_show_inactive_false_excludes_inactive(
     assert active_data is not None
     active_atendido_id = active_data["id"]
 
-    inactive_atendido_data = {**sample_atendido_data, "cpf": "987.654.321-00"}
+    inactive_atendido_data = {**sample_atendido_data, "cpf": cpf_novo()}
     inactive_atendido_response = client.post(
         "/api/atendido/", json=inactive_atendido_data, headers=auth_headers
     )
@@ -311,7 +313,7 @@ def test_atendido_show_inactive_true_includes_inactive(
     assert active_data is not None
     active_atendido_id = active_data["id"]
 
-    inactive_atendido_data = {**sample_atendido_data, "cpf": "111.222.333-44"}
+    inactive_atendido_data = {**sample_atendido_data, "cpf": cpf_novo()}
     inactive_atendido_response = client.post(
         "/api/atendido/", json=inactive_atendido_data, headers=auth_headers
     )
@@ -353,7 +355,7 @@ def test_atendido_show_inactive_default_excludes_inactive(
     assert active_data is not None
     active_atendido_id = active_data["id"]
 
-    inactive_atendido_data = {**sample_atendido_data, "cpf": "555.444.333-22"}
+    inactive_atendido_data = {**sample_atendido_data, "cpf": cpf_novo()}
     inactive_atendido_response = client.post(
         "/api/atendido/", json=inactive_atendido_data, headers=auth_headers
     )
@@ -510,7 +512,7 @@ def test_atendido_pj_with_representante_legal(
     sample_atendido_data["cnpj"] = "12.345.678/0001-90"
     sample_atendido_data["repres_legal"] = False
     sample_atendido_data["nome_repres_legal"] = "Maria Silva"
-    sample_atendido_data["cpf_repres_legal"] = "987.654.321-00"
+    sample_atendido_data["cpf_repres_legal"] = "529.982.247-25"
     sample_atendido_data["contato_repres_legal"] = "(11) 99999-9999"
     sample_atendido_data["rg_repres_legal"] = "12.345.678-9"
     sample_atendido_data["nascimento_repres_legal"] = "1980-01-01"
@@ -524,7 +526,7 @@ def test_atendido_pj_with_representante_legal(
     assert data is not None
     assert data["repres_legal"] is False
     assert data["nome_repres_legal"] == "Maria Silva"
-    assert data["cpf_repres_legal"] == "987.654.321-00"
+    assert data["cpf_repres_legal"] == "529.982.247-25"
 
 
 def test_get_casos_by_atendido(
@@ -608,7 +610,7 @@ def test_atendido_listagem_isolada_por_unidade(
     id_nl = get_success_data(
         client.post(
             "/api/atendido/",
-            json={**sample_atendido_data, "cpf": "111.222.333-44"},
+            json={**sample_atendido_data, "cpf": cpf_novo()},
             headers=auth_headers_nl,
         )
     )["id"]
@@ -714,8 +716,11 @@ def test_seletor_busca_cpf_com_e_sem_mascara_e_respeita_unidade(
     client, auth_headers, auth_headers_nl, sample_atendido_data, sample_assistido_data,
 ):
     registros = []
-    for headers, cpf in ((auth_headers, '987.654.321-09'), (auth_headers, '87654321098'),
-                         (auth_headers_nl, '987.654.321-09')):
+    # CPFs válidos e inéditos: a API recusa dígito inválido e repetição na unidade.
+    cpf_a, cpf_b = cpf_novo(), cpf_novo()
+    digitos_a, digitos_b = (re.sub(r'\D', '', c) for c in (cpf_a, cpf_b))
+    for headers, cpf in ((auth_headers, cpf_a), (auth_headers, digitos_b),
+                         (auth_headers_nl, cpf_a)):
         dados = {**sample_atendido_data, 'nome': 'Pessoa do seletor', 'cpf': cpf}
         response = client.post('/api/atendido/', json=dados, headers=headers)
         assert response.status_code == 201
@@ -724,8 +729,8 @@ def test_seletor_busca_cpf_com_e_sem_mascara_e_respeita_unidade(
                                json=sample_assistido_data, headers=headers)
         assert response.status_code == 200
         registros.append(aid)
-    for termo, esperado in [('98765432109', registros[0]), ('987.654.321-09', registros[0]),
-                            ('876.543.210-98', registros[1]), ('87654321098', registros[1])]:
+    for termo, esperado in [(digitos_a, registros[0]), (cpf_a, registros[0]),
+                            (cpf_b, registros[1]), (digitos_b, registros[1])]:
         r = client.get('/api/atendido/', query_string={'search': termo, 'tipo_busca': 'assistidos'},
                        headers=auth_headers)
         assert r.status_code == 200

@@ -16,6 +16,7 @@ from gestaolegal.database.session import get_session
 from gestaolegal.database.tables import usuarios, usuarios_unidades
 from gestaolegal.utils.request_context import sem_tenant
 from tests.api.conftest import (
+    cpf_novo,
     TENANT_DAJ,
     UNIDADE_BH,
     UNIDADE_NL,
@@ -40,7 +41,8 @@ def _criar_caso(client, headers, dados) -> int:
 
 def _criar_atendido(client, headers, dados, nome, cpf) -> int:
     resposta = client.post(
-        "/api/atendido/", json={**dados, "nome": nome, "cpf": cpf}, headers=headers
+        # O `cpf` dos testes é só um rótulo: a API exige CPF válido e inédito.
+        "/api/atendido/", json={**dados, "nome": nome, "cpf": cpf_novo()}, headers=headers
     )
     assert resposta.status_code == 201, resposta.get_json()
     return get_success_data(resposta)["id"]

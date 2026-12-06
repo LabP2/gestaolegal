@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 from typing import Any
 
 from sqlalchemy import func, insert, select
@@ -51,6 +52,16 @@ class UserRepository(BaseRepository):
         if ignorar_id is not None:
             stmt = stmt.where(usuarios.c.id != ignorar_id)
         return self.session.execute(stmt.limit(1)).first() is not None
+
+    def id_por_cpf(self, digitos: str, ignorar_id: int | None = None) -> int | None:
+        """Id de outro usuário do NPJ com o mesmo CPF, comparando só os dígitos."""
+        cpf = func.replace(
+            func.replace(func.replace(usuarios.c.cpf, ".", ""), "-", ""), " ", ""
+        )
+        stmt = self.escopo(select(usuarios.c.id).where(cpf == digitos), usuarios)
+        if ignorar_id is not None:
+            stmt = stmt.where(usuarios.c.id != ignorar_id)
+        return self.session.execute(stmt.limit(1)).scalar()
 
     def opcoes_ativos(self) -> list[dict[str, Any]]:
         """Usuários ativos (id, nome, urole) em ordem alfabética, para seletores."""
@@ -123,15 +134,18 @@ class UserRepository(BaseRepository):
         ).values(**data)
         self.session.execute(stmt)
 
-    def delete(self, id: int) -> bool:
+    def delete(self, id: int, data_saida: date | None = None) -> bool:
+        valores: dict[str, Any] = {"status": False}
+        if data_saida:
+            valores["data_saida"] = data_saida
         stmt = self.escopo(
             sql_update(usuarios).where(usuarios.c.id == id), usuarios
-        ).values(status=False)
+        ).values(**valores)
         result = self.session.execute(stmt)
         return result.rowcount > 0
 
     def reactivate(self, id: int) -> bool:
         stmt = self.escopo(
             sql_update(usuarios).where(usuarios.c.id == id), usuarios
-        ).values(status=True)
+        ).values(status=True, data_saida=None)  # ativo não tem desligamento
         return self.session.execute(stmt).rowcount > 0

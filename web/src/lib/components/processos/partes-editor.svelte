@@ -20,6 +20,7 @@
 	import { api } from '#lib/api-client.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { toast } from 'svelte-sonner';
+	import { validateCPF } from '#lib/utils/cpf-validator.ts';
 	import {
 		POLO_PARTE_LABEL,
 		type Atendido,
@@ -65,6 +66,10 @@
 		event.preventDefault();
 		if (!nova.nome.trim()) {
 			toast.error('Informe o nome da parte');
+			return;
+		}
+		if (nova.cpf && !validateCPF(nova.cpf)) {
+			toast.error('CPF inválido');
 			return;
 		}
 		enviando = true;

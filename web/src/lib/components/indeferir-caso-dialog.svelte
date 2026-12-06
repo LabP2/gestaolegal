@@ -33,11 +33,20 @@
 	} = $props();
 
 	let justificativa = $state('');
+	let enviando = $state(false);
 
 	async function handleConfirm() {
-		await onConfirm(justificativa);
-		open = false;
-		justificativa = '';
+		if (enviando || !justificativa.trim()) return;
+		enviando = true;
+		try {
+			await onConfirm(justificativa.trim());
+			open = false;
+			justificativa = '';
+		} catch {
+			// O chamador apresenta o erro; o modal preserva o texto para nova tentativa.
+		} finally {
+			enviando = false;
+		}
 	}
 
 	function handleCancel() {
@@ -58,7 +67,11 @@
 			{/if}
 		</AlertDialog.Trigger>
 	{/if}
-	<AlertDialog.Content>
+	<AlertDialog.Content
+		onEscapeKeydown={(event) => {
+			if (enviando) event.preventDefault();
+		}}
+	>
 		<AlertDialog.Header>
 			<AlertDialog.Title>{title}</AlertDialog.Title>
 			<AlertDialog.Description>
@@ -73,11 +86,19 @@
 				placeholder="Digite a justificativa para o indeferimento..."
 				class="mt-2"
 				rows={4}
+				disabled={enviando}
 			/>
 		</div>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel onclick={handleCancel}>{cancelText}</AlertDialog.Cancel>
-			<Button variant={buttonVariant} size={buttonSize} onclick={handleConfirm}>
+			<AlertDialog.Cancel disabled={enviando} onclick={handleCancel}>
+				{cancelText}
+			</AlertDialog.Cancel>
+			<Button
+				variant={buttonVariant}
+				size={buttonSize}
+				disabled={enviando || !justificativa.trim()}
+				onclick={handleConfirm}
+			>
 				{confirmText}
 			</Button>
 		</AlertDialog.Footer>

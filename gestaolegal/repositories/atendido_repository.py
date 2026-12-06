@@ -94,6 +94,19 @@ class AtendidoRepository(BaseRepository):
         result = self.session.execute(stmt).one_or_none()
         return from_dict(Atendido, dict(result._mapping)) if result else None
 
+    def id_por_cpf(
+        self, digitos: str, unidade_id: int, ignorar_id: int | None = None
+    ) -> int | None:
+        """Id de outro atendido da unidade com o mesmo CPF, comparando só os dígitos."""
+        cpf = func.replace(
+            func.replace(func.replace(atendidos.c.cpf, ".", ""), "-", ""), " ", ""
+        )
+        stmt = self.escopo(select(atendidos.c.id).where(cpf == digitos), atendidos)
+        stmt = stmt.where(atendidos.c.unidade_id == unidade_id)
+        if ignorar_id is not None:
+            stmt = stmt.where(atendidos.c.id != ignorar_id)
+        return self.session.execute(stmt.limit(1)).scalar()
+
     def find_by_email(self, email: str) -> Atendido | None:
         stmt = self.escopo(
             select(atendidos).where(atendidos.c.email == email), atendidos

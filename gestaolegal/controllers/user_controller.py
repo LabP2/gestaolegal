@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 from dataclasses import asdict
 from typing import Any, cast
 
@@ -144,7 +145,15 @@ def delete(id: int):
     user_service = UsuarioService()
     # Sem linha afetada, o usuário não existe neste NPJ: 404, e não um
     # "desativado com sucesso" que não desativou nada.
-    if not user_service.soft_delete(id):
+    # A data de desligamento é opcional: vem do modal de desativação.
+    data_saida = None
+    bruto = request.args.get("data_saida")
+    if bruto:
+        try:
+            data_saida = date.fromisoformat(bruto)
+        except ValueError:
+            raise ValidationException("Data de desligamento inválida", field="data_saida")
+    if not user_service.soft_delete(id, data_saida=data_saida):
         raise NotFoundException(resource="User", resource_id=id)
 
     return success_response(message="Usuário desativado com sucesso")

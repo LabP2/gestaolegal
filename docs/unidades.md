@@ -61,7 +61,7 @@ Colisões a tratar na importação:
 pode escolher **"Todas as unidades"** no seletor do topo, **só para consulta**:
 listagens, buscas, dashboard, relatórios e telas de detalhe mostram os dados de
 todas as unidades do usuário (nunca de unidade a que ele não pertence). Toda
-gravação continua exigindo uma unidade concreta: a API responde 400 ("Escolha
+gravação em dados de unidade continua exigindo uma unidade concreta: a API responde 400 ("Escolha
 uma unidade no topo para cadastrar ou alterar") e o front, nas telas de
 cadastro/edição e nas que são por unidade por natureza (plantão, escala,
 configuração de abertura, presença, fila e DJEN, exceto a lista e o detalhe de
@@ -70,6 +70,14 @@ controles que gravam (novo, editar, excluir, upload, encaminhar, vincular,
 senha da fila) ficam desativados, com o motivo no próprio botão e numa faixa no
 topo; é conforto, quem recusa é a API. Como funciona: §4.6, item 5. A decisão
 nº 4 fica registrada acima como histórico.
+
+**Decisão 4-B (06/12/2026), esclarece a nº 4-A.** A gestão de usuários permanece
+disponível em **"Todas as unidades"**, respeitando as permissões do perfil.
+O cadastro do usuário pertence ao NPJ e é compartilhado entre suas unidades:
+editar, desativar ou reativar a conta não é uma operação restrita à unidade
+selecionada. Nas telas de usuários, a faixa do topo explica essa exceção em
+vez de anunciar somente leitura. Casos, atendidos e demais dados de unidade
+continuam exigindo uma unidade concreta para gravação.
 
 ## 4. Modelagem
 

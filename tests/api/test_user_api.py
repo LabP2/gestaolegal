@@ -3,7 +3,7 @@ from typing import Any
 
 from flask.testing import FlaskClient
 
-from tests.api.conftest import assert_success_response, get_success_data
+from tests.api.conftest import assert_success_response, cpf_novo, get_success_data
 
 from .conftest import TEST_NON_ADMIN_EMAIL
 
@@ -13,7 +13,11 @@ def _create_user(
     auth_headers: dict[str, str],
     user_payload: dict[str, Any],
 ):
-    response = client.post("/api/user/", json=user_payload, headers=auth_headers)
+    # CPF inédito a cada criação: os testes reaproveitam o mesmo payload, e a
+    # API recusa CPF repetido no NPJ.
+    response = client.post(
+        "/api/user/", json={**user_payload, "cpf": cpf_novo()}, headers=auth_headers
+    )
     assert response.status_code == 201
     data = get_success_data(response)
     assert data is not None

@@ -385,7 +385,7 @@ wheels = [
 
 [[package]]
 name = "gestaolegal"
-version = "3.5.460"
+version = "3.5.462"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
