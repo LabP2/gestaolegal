@@ -63,7 +63,10 @@ SENHA = "senhateste123"
 # Escritas que não tocam dado de unidade e seguem valendo em "todas": arquivos
 # gerais (compartilhados, decisão nº 1 de docs/unidades.md), usuários, unidades,
 # roteiro e notificações. A rotina do DJEN é do NPJ inteiro, não de uma unidade.
+# O catálogo de etiquetas também é do NPJ; aplicar etiqueta a um processo
+# (`/api/processos/<id>/etiquetas`) continua exigindo a unidade.
 PREFIXOS_LIVRES = (
+    "/api/etiquetas",
     "/api/arquivo/",
     "/api/user/",
     "/api/unidades/",

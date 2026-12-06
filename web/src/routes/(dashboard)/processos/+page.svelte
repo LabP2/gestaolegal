@@ -8,14 +8,24 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { usePaginatedFilters } from '#lib';
-	import { PROCESSO_PAPEIS_SEM_CASO, type Paginated } from '#lib/types/index.ts';
+	import EtiquetaChip from '#lib/components/processos/etiqueta-chip.svelte';
+	import EtiquetasInput from '#lib/components/processos/etiquetas-input.svelte';
+	import {
+		PROCESSO_PAPEIS_SEM_CASO,
+		type Etiqueta,
+		type Paginated,
+		type ProcessoListItem
+	} from '#lib/types/index.ts';
 	import Eye from '@lucide/svelte/icons/eye';
+	import Pencil from '@lucide/svelte/icons/pencil';
 	import Briefcase from '@lucide/svelte/icons/briefcase';
 	import Plus from '@lucide/svelte/icons/plus';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	const { processos, me } = $derived(data);
+	const { processos, me, etiquetas } = $derived(data);
+	// Chips visíveis por linha; o resto vira "+N" com a lista no title.
+	const MAX_CHIPS = 3;
 	const podeCadastrar = $derived(PROCESSO_PAPEIS_SEM_CASO.includes(me.urole));
 
 	type Filtros = {
@@ -25,6 +35,7 @@
 		distribuicao_ate: string;
 		status: string;
 		com_caso: string;
+		etiquetas: string; // ids separados por vírgula
 	};
 
 	const STATUS = [
@@ -46,7 +57,8 @@
 			distribuicao_de: p.get('distribuicao_de') ?? '',
 			distribuicao_ate: p.get('distribuicao_ate') ?? '',
 			status: p.get('status') ?? 'ativo',
-			com_caso: p.get('com_caso') ?? 'todos'
+			com_caso: p.get('com_caso') ?? 'todos',
+			etiquetas: p.get('etiquetas') ?? ''
 		};
 	}
 
@@ -58,9 +70,30 @@
 			distribuicao_de: f.distribuicao_de,
 			distribuicao_ate: f.distribuicao_ate,
 			status: f.status === 'ativo' ? '' : f.status,
-			com_caso: f.com_caso === 'todos' ? '' : f.com_caso
+			com_caso: f.com_caso === 'todos' ? '' : f.com_caso,
+			etiquetas: f.etiquetas
 		})
 	});
+
+	const etiquetasFiltro = $derived.by(() => {
+		const ids = new Set(filters.etiquetas.split(',').filter(Boolean).map(Number));
+		return etiquetas.filter((e) => ids.has(e.id));
+	});
+
+	function filtrarEtiquetas(lista: Etiqueta[]) {
+		filters.etiquetas = lista.map((e) => e.id).join(',');
+		applyFilters();
+	}
+
+	function adicionarAoFiltro(etiqueta: Etiqueta) {
+		if (!etiquetasFiltro.some((e) => e.id === etiqueta.id)) {
+			filtrarEtiquetas([...etiquetasFiltro, etiqueta]);
+		}
+	}
+
+	function urlEditar(p: ProcessoListItem) {
+		return p.id_caso ? `/casos/${p.id_caso}/processos/${p.id}/editar` : `/processos/${p.id}/editar`;
+	}
 
 	// Voltar/avançar no navegador ou clicar no menu: os filtros seguem a URL.
 	afterNavigate((nav) => {
@@ -163,7 +196,42 @@
 					</Select.Content>
 				</Select.Root>
 			</div>
+			<div class="w-full min-w-0 sm:min-w-72 sm:flex-1">
+				<label for="processos-etiquetas" class="mb-1 block text-sm font-medium">
+					Etiquetas <span class="font-normal text-muted-foreground">(qualquer uma)</span>
+				</label>
+				<EtiquetasInput
+					id="processos-etiquetas"
+					catalogo={etiquetas}
+					selecionadas={etiquetasFiltro}
+					onchange={filtrarEtiquetas}
+					placeholder="Filtrar por etiquetas"
+				/>
+			</div>
 		</div>
+
+		{#snippet celulaEtiquetas(p: ProcessoListItem)}
+			<div class="flex flex-wrap gap-1">
+				{#each p.etiquetas.slice(0, MAX_CHIPS) as etiqueta (etiqueta.id)}
+					<EtiquetaChip
+						{etiqueta}
+						title="Filtrar por {etiqueta.nome}"
+						onclick={() => adicionarAoFiltro(etiqueta)}
+					/>
+				{/each}
+				{#if p.etiquetas.length > MAX_CHIPS}
+					<span
+						class="rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground"
+						title={p.etiquetas
+							.slice(MAX_CHIPS)
+							.map((e) => e.nome)
+							.join(', ')}
+					>
+						+{p.etiquetas.length - MAX_CHIPS}
+					</span>
+				{/if}
+			</div>
+		{/snippet}
 
 		<DataTable
 			data={linhas}
@@ -172,6 +240,7 @@
 			columns={[
 				{ header: 'Número', key: 'numero_exibido', type: 'mono', class: 'w-[230px]' },
 				{ header: 'Partes', key: 'partes', type: 'array', class: 'w-[240px]' },
+				{ header: 'Etiquetas', key: 'etiquetas', class: 'w-[220px]', cell: celulaEtiquetas },
 				{ header: 'Espécie', key: 'especie', class: 'w-[120px]' },
 				{ header: 'Vara', key: 'vara', type: 'preview', previewClass: 'max-w-[220px]' },
 				{ header: 'Distribuição', key: 'data_distribuicao', type: 'date', class: 'w-[120px]' },
@@ -180,9 +249,17 @@
 				{ header: 'Ativo', key: 'status', type: 'status', class: 'w-[80px]' }
 			]}
 			actions={{
-				class: 'w-[110px] text-right',
+				class: 'w-[140px] text-right',
 				buttons: [
 					{ title: 'Ver processo', href: (p) => `/processos/${p.id}`, icon: Eye },
+					{
+						title: 'Editar processo',
+						href: urlEditar,
+						icon: Pencil,
+						exigeUnidade: true,
+						// Processo de caso: quem vê, edita. Sem caso: só os papéis da unidade.
+						show: (p) => p.id_caso !== null || podeCadastrar
+					},
 					{
 						title: 'Abrir caso',
 						href: (p) => `/casos/${p.id_caso}`,

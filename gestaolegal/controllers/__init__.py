@@ -5,6 +5,7 @@ from .atendido_controller import atendido_controller as atendido_controller_api
 from .auth_controller import auth_controller
 from .caso_controller import caso_controller
 from .djen_controller import djen_controller
+from .etiqueta_controller import etiqueta_controller
 from .fila_atendimento_controller import fila_atendimento_controller
 from .notificacao_controller import notificacao_controller
 from .orientacao_juridica_controller import (
@@ -42,4 +43,5 @@ routes = [
     (djen_controller, "/api"),
     # Lista geral e processo sem caso (docs/plano-processos-avulsos.md, §3).
     (processo_controller, "/api/processos"),
+    (etiqueta_controller, "/api/etiquetas"),
 ]

@@ -448,6 +448,18 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ),
     ("POST", "/api/processos/<int:id>/vincular-caso"): Rota("id", {"id": "processo_avulso"}, json=lambda ids: {"caso_id": ids["caso"]}),
     ("DELETE", "/api/processos/<int:id>"): Rota("id", {"id": "processo"}),
+    ("PUT", "/api/processos/<int:id>/etiquetas"): Rota(
+        "id", {"id": "processo_avulso"}, json=lambda ids: {"etiquetas": [ids["etiqueta"]]}
+    ),
+    # --- etiquetas de processo (catálogo por NPJ) ---
+    ("GET", "/api/etiquetas"): Rota("colecao"),
+    # A unicidade por NPJ está em test_etiquetas.py; aqui, só não tocar na DAJ.
+    ("POST", "/api/etiquetas"): Rota("escrita", json=lambda _: {"nome": "Etiqueta do outro NPJ"}),
+    ("PUT", "/api/etiquetas/<int:id>"): Rota("id", {"id": "etiqueta"}, json=lambda _: {"nome": "Outro"}),
+    ("DELETE", "/api/etiquetas/<int:id>"): Rota("id", {"id": "etiqueta"}),
+    ("POST", "/api/etiquetas/<int:id>/unir"): Rota(
+        "id", {"id": "etiqueta"}, json=lambda ids: {"origens": [ids["etiqueta"]]}
+    ),
     # --- fila de atendimento ---
     ("GET", "/api/fila_atendimento/"): Rota("colecao"),
     ("GET", "/api/fila_atendimento/preview"): Rota("colecao"),
@@ -600,6 +612,16 @@ def _criar_dados_da_daj(client: FlaskClient, h: dict[str, str]) -> Ids:
             headers=h,
         )
     )["id"]
+    ids["etiqueta"] = _ok(
+        client.post("/api/etiquetas", json={"nome": f"{MARCA} etiqueta"}, headers=h)
+    )["id"]
+    _ok(
+        client.put(
+            f"/api/processos/{ids['processo_avulso']}/etiquetas",
+            json={"etiquetas": [ids["etiqueta"]]},
+            headers=h,
+        )
+    )
     ids["lembrete"] = _ok(
         client.post(
             f"/api/caso/{c}/lembretes",

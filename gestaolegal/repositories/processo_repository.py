@@ -15,6 +15,7 @@ from gestaolegal.database.tables import (
     casos,
     casos_atendidos,
     djen_comunicacoes,
+    processo_etiquetas,
     processo_partes,
     processos,
 )
@@ -203,6 +204,7 @@ class ProcessoRepository(BaseRepository):
         distribuicao_ate: date | None = None,
         status: bool | None = True,
         com_caso: bool | None = None,
+        etiquetas: list[int] | None = None,
     ) -> PaginatedResult[ProcessoListItem]:
         """Processos da unidade, com os filtros da lista.
 
@@ -234,6 +236,14 @@ class ProcessoRepository(BaseRepository):
             stmt = stmt.where(t.c.id_caso.is_not(None))
         elif com_caso is False:
             stmt = stmt.where(t.c.id_caso.is_(None))
+        if etiquetas:
+            # Basta uma das etiquetas (OU).
+            stmt = stmt.where(t.c.id.in_(self.escopo(
+                select(processo_etiquetas.c.id_processo).where(
+                    processo_etiquetas.c.id_etiqueta.in_(etiquetas)
+                ),
+                processo_etiquetas,
+            )))
         if distribuicao_de:
             stmt = stmt.where(t.c.data_distribuicao >= distribuicao_de)
         if distribuicao_ate:

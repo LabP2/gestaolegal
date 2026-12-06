@@ -8,6 +8,7 @@
 	import ConfirmAction from '#lib/components/confirm-action.svelte';
 	import VincularProcessoCaso from '#lib/components/djen/vincular-processo-caso.svelte';
 	import PublicacoesProcesso from '#lib/components/djen/publicacoes-processo.svelte';
+	import EtiquetaChip from '#lib/components/processos/etiqueta-chip.svelte';
 	import { api } from '#lib/api-client.ts';
 	import { goto, refreshAll } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
@@ -89,6 +90,15 @@
 			</div>
 			{#if processo.identificacao && processo.numero}
 				<p class="mt-1 text-muted-foreground">{processo.identificacao}</p>
+			{/if}
+			{#if processo.etiquetas.length}
+				<div class="mt-2 flex flex-wrap gap-1">
+					{#each processo.etiquetas as etiqueta (etiqueta.id)}
+						<a href="/processos?etiquetas={etiqueta.id}" title="Processos com esta etiqueta">
+							<EtiquetaChip {etiqueta} class="hover:opacity-80" />
+						</a>
+					{/each}
+				</div>
 			{/if}
 			{#if processo.link}
 				<a
