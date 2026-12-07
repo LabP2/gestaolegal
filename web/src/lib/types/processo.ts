@@ -1,4 +1,5 @@
 import type { Etiqueta } from './etiqueta';
+import type { TipoParte } from './parte';
 import type { User } from './user';
 
 export interface Processo {
@@ -90,19 +91,45 @@ export const POLO_PARTE_LABEL: Record<PoloParte, string> = {
 	outro: 'Outro'
 };
 
-/** Parte do processo: de `processo_partes` ou, no processo de caso, do caso. */
+export type LadoParte = 'representado' | 'adversario' | 'interessado';
+
+export const LADO_PARTE_LABEL: Record<LadoParte, string> = {
+	representado: 'Representado',
+	adversario: 'Adversário',
+	interessado: 'Interessado'
+};
+
+/** Vínculo de parte com o processo (com ou sem caso), de `processo_partes`. */
 export interface ParteProcesso {
-	id: number | null;
-	id_atendido: number;
+	/** Linha de `processo_partes`. */
+	id: number;
+	id_parte: number;
+	id_atendido: number | null;
 	nome: string;
+	tipo: TipoParte;
 	polo: PoloParte | null;
+	/** Nulo só em vínculo migrado aguardando revisão. */
+	lado: LadoParte | null;
 	sem_triagem: boolean;
-	origem: 'processo' | 'caso';
+	pode_editar: boolean;
+	ficha_visivel: boolean;
+	/** Sempre `processo` na transição; sai na fase 5. */
+	origem: 'processo';
+}
+
+/** Vínculo enviado ao gravar o processo: `id_parte` ou `id_atendido`, e o lado. */
+export interface ParteVinculoInput {
+	id_parte?: number | null;
+	id_atendido?: number | null;
+	polo: PoloParte | null;
+	lado: LadoParte;
 }
 
 /** `GET /api/processos/<id>`. */
 export interface ProcessoDetalhe extends Processo {
 	partes: ParteProcesso[];
+	/** Processo de caso: atendidos do caso que não estão entre as partes. */
+	atendidos_do_caso_fora: { id_atendido: number; nome: string }[];
 	total_publicacoes: number;
 	etiquetas: Etiqueta[];
 }
@@ -137,5 +164,5 @@ export interface PaginaProcessos {
 
 /** Corpo de `POST /api/processos` (processo sem caso). */
 export interface ProcessoSemCasoInput extends Omit<ProcessoCreateInput, 'id_caso'> {
-	partes: { id_atendido: number; polo?: PoloParte | null }[];
+	partes: ParteVinculoInput[];
 }

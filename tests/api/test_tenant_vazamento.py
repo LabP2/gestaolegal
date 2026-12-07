@@ -120,7 +120,7 @@ def _processo(_: Ids) -> dict[str, Any]:
 
 
 def _processo_sem_caso(ids: Ids) -> dict[str, Any]:
-    return {"especie": "Ação", "numero": "5550002", "partes": [{"id_atendido": ids["meu_atendido"]}]}
+    return {"especie": "Ação", "numero": "5550002", "partes": [{"id_atendido": ids["meu_atendido"], "lado": "representado"}]}
 
 
 def _importacao(ids: Ids) -> dict[str, Any]:
@@ -434,11 +434,28 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("GET", "/api/djen/exemplos/resumo"): Rota("colecao"),
     ("GET", "/api/djen/exemplos/exportar"): Rota("colecao", query="incluir_nao_revisadas=1"),
     # --- processos: lista geral e sem caso ---
+    # --- catálogo de partes (docs/plano-partes-processo.md) ---
+    ("GET", "/api/partes"): Rota("colecao", query=f"q={BUSCA}"),
+    ("POST", "/api/partes"): Rota("escrita", json=lambda _: {"tipo": "fisica", "nome": "Outro"}),
+    ("GET", "/api/partes/<int:id>"): Rota("id", {"id": "parte_catalogo"}),
+    ("PUT", "/api/partes/<int:id>"): Rota("id", {"id": "parte_catalogo"}, json=lambda _: {"obs": "Outro"}),
+    ("POST", "/api/partes/<int:id>/ligar"): Rota(
+        "id", {"id": "parte_catalogo"}, json=lambda ids: {"id_atendido": ids["atendido_livre"]}
+    ),
+    ("POST", "/api/partes/<int:id>/desvincular"): Rota("id", {"id": "parte_catalogo"}),
+    ("GET", "/api/partes/<int:id>/auditoria"): Rota("id", {"id": "parte_catalogo"}),
+    ("GET", "/api/partes/<int:id>/nomes"): Rota("id", {"id": "parte_catalogo"}),
+    ("POST", "/api/partes/<int:id>/nomes"): Rota(
+        "id", {"id": "parte_catalogo"}, json=lambda _: {"nome": "Outro"}
+    ),
+    ("DELETE", "/api/partes/<int:id>/nomes/<int:nome_id>"): Rota(
+        "id", {"id": "parte_catalogo", "nome_id": "parte_nome"}
+    ),
     ("GET", "/api/processos"): Rota("colecao", query=f"parte={BUSCA}&status=todos"),
     ("POST", "/api/processos"): Rota("escrita", json=_processo_sem_caso),
     ("GET", "/api/processos/<int:id>"): Rota("id", {"id": "processo_avulso"}),
     ("PUT", "/api/processos/<int:id>"): Rota(
-        "id", {"id": "processo_avulso"}, json=lambda ids: {"obs": "Outro", "partes": [{"id_atendido": ids["meu_atendido"]}]}
+        "id", {"id": "processo_avulso"}, json=lambda ids: {"obs": "Outro", "partes": [{"id_atendido": ids["meu_atendido"], "lado": "representado"}]}
     ),
     ("POST", "/api/processos/<int:id>/vincular-caso"): Rota("id", {"id": "processo_avulso"}, json=lambda ids: {"caso_id": ids["caso"]}),
     ("DELETE", "/api/processos/<int:id>"): Rota("id", {"id": "processo"}),
@@ -601,11 +618,24 @@ def _criar_dados_da_daj(client: FlaskClient, h: dict[str, str]) -> Ids:
                 "especie": "Ação",
                 "numero": NUMERO_DAJ,
                 "identificacao": f"{MARCA} processo sem caso",
-                "partes": [{"id_atendido": ids["parte"]}],
+                "partes": [{"id_atendido": ids["parte"], "lado": "representado"}],
             },
             headers=h,
         )
     )["id"]
+    # Parte sem atendido (adversário) no catálogo, com uma variação do nome.
+    ids["parte_catalogo"] = _ok(
+        client.post(
+            "/api/partes",
+            json={"tipo": "fisica", "nome": f"{MARCA} Adversário", "cpf": cpf_novo()},
+            headers=h,
+        )
+    )["parte"]["id"]
+    ids["parte_nome"] = _ok(
+        client.post(
+            f"/api/partes/{ids['parte_catalogo']}/nomes", json={"nome": f"{MARCA} apelido"}, headers=h
+        )
+    )[0]["id"]
     ids["etiqueta"] = _ok(
         client.post("/api/etiquetas", json={"nome": f"{MARCA} etiqueta"}, headers=h)
     )["id"]

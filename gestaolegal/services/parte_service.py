@@ -1,0 +1,443 @@
+"""Partes do processo (docs/plano-partes-processo.md, §3).
+
+Regras que precisam de revisão humana (§3.3): quem edita a identidade de uma
+parte, inclusive de atendido de outra unidade, e a auditoria que cobre isso.
+
+- `PAPEIS_SEM_CASO` editam qualquer parte do tenant.
+- `PAPEIS_PARTICIPANTE` editam só partes de processos de casos de que
+  participam.
+- Desvincular parte de atendido: só `admin` (decisão 15).
+- Toda alteração de identidade grava `auditoria_cadastro` na mesma transação
+  (a sessão da requisição faz o commit no fim).
+"""
+
+import logging
+from typing import Any
+
+from gestaolegal.exceptions import (
+    ConflictException,
+    ForbiddenException,
+    NotFoundException,
+    ValidationException,
+)
+from gestaolegal.models.parte_input import ParteCreateInput, ParteUpdateInput
+from gestaolegal.models.user import UserInfo
+from gestaolegal.repositories.atendido_repository import AtendidoRepository
+from gestaolegal.repositories.parte_repository import PartesRepository
+from gestaolegal.utils.cpf import cpf_valido, so_digitos
+from gestaolegal.utils.request_context import RequestContext
+from gestaolegal.utils.texto import normalizar_chave
+
+logger = logging.getLogger(__name__)
+
+# Mesmas réguas de processo_service.py (importadas lá também).
+PAPEIS_SEM_CASO = ("admin", "prof", "orient", "colab_proj")
+PAPEIS_PARTICIPANTE = ("estag_direito", "colab_ext")
+PAPEIS_DESVINCULAR = ("admin",)
+PAPEIS_AUDITORIA = ("admin",)
+CAMPOS_IDENTIDADE = ("tipo", "id_atendido", "nome", "cpf", "cnpj", "obs")
+
+
+def _formatar(digitos: str) -> str:
+    """Como o cadastro de atendido grava: 000.000.000-00 e 00.000.000/0000-00."""
+    d = digitos
+    if len(d) == 11:
+        return f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}"
+    return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
+
+
+def documento(valor: str | None, campo: str) -> str | None:
+    """CPF ou CNPJ só com dígitos, validado; None continua None."""
+    if valor is None:
+        return None
+    digitos = so_digitos(valor)
+    if campo == "cpf":
+        if not cpf_valido(valor):
+            raise ValidationException("CPF inválido", field="cpf")
+    elif len(digitos) != 14 or not digitos.isascii():
+        raise ValidationException("CNPJ inválido", field="cnpj")
+    return digitos
+
+
+def _so_digitos_ou_none(valor: str | None, tamanho: int) -> str | None:
+    digitos = so_digitos(valor or "")
+    return digitos if len(digitos) == tamanho else None
+
+
+class ParteService:
+    def __init__(self):
+        self.repo = PartesRepository()
+        self.atendidos = AtendidoRepository()
+
+    # --- autorização ---------------------------------------------------------
+
+    def pode_editar(self, id_parte: int, user: UserInfo) -> bool:
+        if user.urole in PAPEIS_SEM_CASO:
+            return True
+        if user.urole in PAPEIS_PARTICIPANTE:
+            return self.repo.em_caso_do_participante(id_parte, user.id)
+        return False
+
+    def _exigir_edicao(self, id_parte: int, user: UserInfo) -> dict[str, Any]:
+        try:  # "Todas as unidades" é só consulta: recusa antes de qualquer outra regra.
+            RequestContext.get_unidade_ativa()
+        except RuntimeError:
+            pass  # fora de requisição (script): a auditoria grava sem unidade
+        parte = self.repo.por_id(id_parte, bloquear=True)
+        if parte is None:
+            raise NotFoundException(resource="Parte", resource_id=id_parte)
+        if not self.pode_editar(id_parte, user):
+            raise ForbiddenException()
+        return parte
+
+    @staticmethod
+    def ficha_visivel(unidade_atendido: int | None) -> bool:
+        return unidade_atendido is not None and unidade_atendido in (
+            RequestContext.get_unidades_visiveis()
+        )
+
+    # --- criação sob demanda (§3.1) -----------------------------------------
+
+    def parte_do_atendido(self, id_atendido: int, origem: str) -> int:
+        """A parte do atendido; cria se ainda não existe. Não faz commit.
+
+        A linha do atendido fica travada até o fim da transação: duas
+        requisições não criam duas partes (a UNIQUE recusaria a segunda)."""
+        atendido = self.repo.bloquear_atendido(id_atendido)
+        if atendido is None:
+            raise ValidationException("Parte não encontrada", field="partes")
+        existente = self.repo.por_atendido(id_atendido)
+        if existente:
+            return existente
+        tipo = (
+            "juridica"
+            if so_digitos(atendido["cnpj"] or "") or atendido["pj_constituida"] == "sim"
+            else "fisica"
+        )
+        id_parte = self.repo.criar(
+            {"tipo": tipo, "id_atendido": id_atendido, "id_criado_por": self._usuario()}
+        )
+        self.repo.auditar(
+            "parte", id_parte, id_parte, origem, "criar",
+            depois={"id_atendido": id_atendido, "tipo": tipo},
+        )
+        return id_parte
+
+    @staticmethod
+    def _usuario() -> int | None:
+        try:
+            return RequestContext.get_current_user().id
+        except RuntimeError:
+            return None
+
+    # --- leitura -------------------------------------------------------------
+
+    def _saida(self, parte: dict[str, Any], user: UserInfo) -> dict[str, Any]:
+        pode = self.pode_editar(parte["id"], user)
+        saida = {k: v for k, v in parte.items() if k != "unidade_atendido"}
+        saida["sem_triagem"] = bool(parte["sem_triagem"])
+        saida["pode_editar"] = pode
+        saida["ficha_visivel"] = self.ficha_visivel(parte["unidade_atendido"])
+        if not pode:
+            # Documentos só para quem pode editar (§3.3).
+            saida["cpf"] = saida["cnpj"] = None
+        return saida
+
+    def detalhe(self, id_parte: int, user: UserInfo) -> dict[str, Any]:
+        parte = self.repo.por_id(id_parte)
+        if parte is None:
+            raise NotFoundException(resource="Parte", resource_id=id_parte)
+        saida = self._saida(parte, user)
+        saida["nomes"] = self.repo.nomes(id_parte)
+        return saida
+
+    def buscar(self, termo: str | None, doc: str | None) -> list[dict[str, Any]]:
+        """Candidatas (§3.5): por nome/variação ou por documento."""
+        if doc:
+            digitos = so_digitos(doc)
+            campo = "cpf" if len(digitos) == 11 else "cnpj" if len(digitos) == 14 else None
+            if campo is None:
+                raise ValidationException("Documento inválido", field="documento")
+            resultado = [
+                {**self._candidata_atendido(a["id_atendido"]), "unidade": a["unidade"]}
+                for a in self.repo.atendidos_por_documento(campo, digitos, bloquear=False)
+            ]
+            id_parte = self.repo.por_documento(campo, digitos, bloquear=False)
+            if id_parte:
+                parte = self.repo.por_id(id_parte)
+                assert parte is not None
+                resultado.append({
+                    "id_parte": id_parte, "id_atendido": None, "nome": parte["nome"],
+                    "tipo": parte["tipo"], "sem_triagem": False,
+                })
+            return resultado
+        termo = " ".join((termo or "").split())
+        if len(termo) < 2:
+            raise ValidationException("Digite ao menos 2 letras", field="q")
+        return [
+            {**r, "sem_triagem": bool(r["sem_triagem"])}
+            for r in self.repo.buscar(termo[:100], RequestContext.get_unidades_visiveis())
+        ]
+
+    def _candidata_atendido(self, id_atendido: int) -> dict[str, Any]:
+        atendido = self.atendidos.find_by_id(id_atendido)
+        assert atendido is not None
+        return {
+            "id_parte": self.repo.por_atendido(id_atendido),
+            "id_atendido": id_atendido,
+            "nome": atendido.nome,
+            "tipo": "juridica" if so_digitos(atendido.cnpj or "") else "fisica",
+            "sem_triagem": bool(atendido.sem_triagem),
+        }
+
+    # --- documento único e ligação automática (§3.4) ------------------------
+
+    def _dono_do_documento(
+        self, campo: str, digitos: str, lado: str | None, ignorar_parte: int | None = None
+    ) -> tuple[str, int, dict[str, Any] | None] | None:
+        """("atendido", id_atendido, aviso) ou ("parte", id_parte, aviso), ou None."""
+        candidatos = self.repo.atendidos_por_documento(campo, digitos)
+        if len(candidatos) > 1:
+            raise ConflictException(
+                "Há mais de um atendido com este documento. Escolha qual é a parte.",
+                details={"field": campo, "candidatos": candidatos},
+            )
+        if candidatos:
+            a = candidatos[0]
+            mensagem = (
+                f"O documento é de {a['nome']}, atendido da unidade {a['unidade']}: "
+                "a parte foi ligada a esse cadastro."
+            )
+            if lado == "adversario":
+                mensagem += " Atenção: um atendido está sendo posto como adversário."
+            return "atendido", a["id_atendido"], {
+                "codigo": "documento_de_atendido",
+                "id_atendido": a["id_atendido"],
+                "nome": a["nome"],
+                "unidade": a["unidade"],
+                "mensagem": mensagem,
+            }
+        existente = self.repo.por_documento(campo, digitos)
+        if existente and existente != ignorar_parte:
+            return "parte", existente, {
+                "codigo": "parte_existente",
+                "mensagem": "Já havia uma parte com este documento; ela foi reaproveitada.",
+            }
+        return None
+
+    # --- cadastro de parte sem atendido --------------------------------------
+
+    def criar(self, dados: ParteCreateInput, user: UserInfo) -> dict[str, Any]:
+        if user.urole not in PAPEIS_SEM_CASO + PAPEIS_PARTICIPANTE:
+            raise ForbiddenException()
+        cpf, cnpj = documento(dados.cpf, "cpf"), documento(dados.cnpj, "cnpj")
+        if cpf and cnpj:
+            raise ValidationException("Informe CPF ou CNPJ, não os dois", field="cnpj")
+        aviso = None
+        dono = (
+            self._dono_do_documento("cpf" if cpf else "cnpj", cpf or cnpj or "", dados.lado)
+            if cpf or cnpj
+            else None
+        )
+        if dono and dono[0] == "atendido":
+            id_parte = self.parte_do_atendido(dono[1], "tela_partes")
+            aviso = dono[2]
+        elif dono:
+            id_parte, aviso = dono[1], dono[2]
+        else:
+            registro = {
+                "tipo": dados.tipo, "nome": dados.nome, "cpf": cpf, "cnpj": cnpj,
+                "obs": dados.obs, "id_criado_por": user.id,
+            }
+            id_parte = self.repo.criar(registro)
+            self.repo.auditar(
+                "parte", id_parte, id_parte, "tela_partes", "criar",
+                depois={k: v for k, v in registro.items() if k != "id_criado_por"},
+            )
+        return {"parte": self.detalhe(id_parte, user), "aviso": aviso}
+
+    # --- edição transparente (§3.2) ------------------------------------------
+
+    def editar(self, id_parte: int, dados: ParteUpdateInput, user: UserInfo) -> dict[str, Any]:
+        parte = self._exigir_edicao(id_parte, user)
+        campos = dados.model_fields_set
+        for obrigatorio in ("nome", "tipo"):
+            if obrigatorio in campos and getattr(dados, obrigatorio) is None:
+                raise ValidationException("Campo obrigatório", field=obrigatorio)
+        antes = {k: parte[k] for k in CAMPOS_IDENTIDADE}
+        aviso = None
+        locais = {c: getattr(dados, c) for c in ("tipo", "obs") if c in campos}
+        if parte["id_atendido"]:
+            self._editar_atendido(parte["id_atendido"], dados, campos)
+        else:
+            if "nome" in campos:
+                locais["nome"] = dados.nome
+            for campo in ("cpf", "cnpj"):
+                if campo in campos:
+                    locais[campo] = documento(getattr(dados, campo), campo)
+            cpf = locais.get("cpf", parte["cpf"])
+            cnpj = locais.get("cnpj", parte["cnpj"])
+            if cpf and cnpj:
+                raise ValidationException("Informe CPF ou CNPJ, não os dois", field="cnpj")
+            novo = next(
+                ((c, locais[c]) for c in ("cpf", "cnpj") if locais.get(c) and locais[c] != parte[c]),
+                None,
+            )
+            dono = self._dono_do_documento(*novo, None, ignorar_parte=id_parte) if novo else None
+            if dono and dono[0] == "parte":
+                raise ValidationException(
+                    "Já existe outra parte com este documento", field=novo[0]
+                )
+            if dono:
+                self.repo.atualizar(id_parte, {k: v for k, v in locais.items() if k in ("tipo", "obs")})
+                self.ligar(id_parte, dono[1], user, origem="tela_partes")
+                return {"parte": self.detalhe(id_parte, user), "aviso": dono[2]}
+        self.repo.atualizar(id_parte, locais)
+        atual = self.repo.por_id(id_parte)
+        assert atual is not None
+        self._guardar_nome_antigo(id_parte, antes["nome"], atual["nome"])
+        depois = {k: atual[k] for k in CAMPOS_IDENTIDADE}
+        if depois != antes:
+            ligada = parte["id_atendido"] is not None
+            self.repo.auditar(
+                "atendido" if ligada else "parte",
+                parte["id_atendido"] if ligada else id_parte,
+                id_parte, "tela_partes", "editar", antes, depois,
+            )
+        return {"parte": self.detalhe(id_parte, user), "aviso": aviso}
+
+    def _editar_atendido(self, id_atendido: int, dados: ParteUpdateInput, campos: set[str]) -> None:
+        """Grava no atendido, inclusive de outra unidade (§3.3), com as
+        validações do cadastro: CPF válido e único na unidade do atendido."""
+        atendido = self.atendidos.find_by_id(id_atendido)
+        assert atendido is not None
+        mudancas: dict[str, Any] = {}
+        if "nome" in campos:
+            if len(dados.nome or "") > 80:
+                raise ValidationException("Nome com mais de 80 caracteres", field="nome")
+            mudancas["nome"] = dados.nome
+        if "cpf" in campos:
+            cpf = documento(dados.cpf, "cpf")
+            if cpf and cpf != so_digitos(atendido.cpf or ""):
+                if self.atendidos.id_por_cpf(cpf, atendido.unidade_id, ignorar_id=id_atendido):
+                    raise ValidationException(
+                        "Já existe um cadastro com este CPF na unidade do atendido", field="cpf"
+                    )
+            mudancas["cpf"] = _formatar(cpf) if cpf else None
+        if "cnpj" in campos:
+            cnpj = documento(dados.cnpj, "cnpj")
+            mudancas["cnpj"] = _formatar(cnpj) if cnpj else None
+        if mudancas:
+            self.atendidos.update(id_atendido, mudancas)
+
+    def _guardar_nome_antigo(self, id_parte: int, antigo: str | None, novo: str | None) -> None:
+        """Renomear: o nome antigo vira variação quando o DJEN pode precisar dele."""
+        if not antigo or normalizar_chave(antigo) == normalizar_chave(novo):
+            return
+        if not (self.repo.nomes(id_parte) or self.repo.tem_publicacoes(id_parte)):
+            return
+        if not self.repo.nome_existe(id_parte, antigo):
+            self.repo.adicionar_nome(id_parte, antigo[:150])
+
+    # --- transições (§3.6) ---------------------------------------------------
+
+    def ligar(self, id_parte: int, id_atendido: Any, user: UserInfo, origem: str = "tela_partes") -> dict[str, Any]:
+        """Parte sem atendido passa a ler do atendido. O `lado` dos processos
+        não muda: é vínculo cadastral, não representação."""
+        if isinstance(id_atendido, bool) or not isinstance(id_atendido, int):
+            raise ValidationException("Informe o atendido", field="id_atendido")
+        parte = self._exigir_edicao(id_parte, user)
+        if parte["id_atendido"] is not None:
+            raise ValidationException("A parte já está ligada a um atendido")
+        atendido = self.atendidos.find_by_id(id_atendido)
+        if atendido is None:
+            raise ValidationException("Atendido não encontrado", field="id_atendido")
+        if self.repo.por_atendido(id_atendido):
+            raise ValidationException(
+                "Este atendido já é outra parte; junte as duas pela revisão de cadastro",
+                field="id_atendido",
+            )
+        if normalizar_chave(parte["nome"]) != normalizar_chave(atendido.nome) and not (
+            self.repo.nome_existe(id_parte, parte["nome"])
+        ):
+            self.repo.adicionar_nome(id_parte, parte["nome"])
+        self.repo.atualizar(
+            id_parte, {"id_atendido": id_atendido, "nome": None, "cpf": None, "cnpj": None}
+        )
+        self.repo.trocar_atendido_dos_vinculos(id_parte, id_atendido)
+        self.repo.auditar(
+            "parte", id_parte, id_parte, origem, "ligar",
+            {k: parte[k] for k in CAMPOS_IDENTIDADE}, {"id_atendido": id_atendido},
+        )
+        return self.detalhe(id_parte, user)
+
+    def desvincular(self, id_parte: int, user: UserInfo) -> dict[str, Any]:
+        """Correção de cadastro indevido (só admin): copia nome e documento do
+        atendido para a parte e solta o vínculo. O atendido não é inativado aqui."""
+        if user.urole not in PAPEIS_DESVINCULAR:
+            raise ForbiddenException()
+        parte = self._exigir_edicao(id_parte, user)
+        if parte["id_atendido"] is None:
+            raise ValidationException("A parte não está ligada a um atendido")
+        atendido = self.atendidos.find_by_id(parte["id_atendido"])
+        assert atendido is not None
+        cpf = _so_digitos_ou_none(atendido.cpf, 11)
+        cnpj = _so_digitos_ou_none(atendido.cnpj, 14)
+        if cpf and cnpj:
+            cpf, cnpj = (None, cnpj) if parte["tipo"] == "juridica" else (cpf, None)
+        for campo, valor in (("cpf", cpf), ("cnpj", cnpj)):
+            if valor and self.repo.por_documento(campo, valor):
+                raise ConflictException(
+                    "Outra parte sem atendido já tem este documento", details={"field": campo}
+                )
+        novos = {"id_atendido": None, "nome": atendido.nome, "cpf": cpf, "cnpj": cnpj}
+        self.repo.atualizar(id_parte, novos)
+        self.repo.trocar_atendido_dos_vinculos(id_parte, None)
+        self.repo.auditar(
+            "parte", id_parte, id_parte, "tela_partes", "desvincular",
+            {k: parte[k] for k in CAMPOS_IDENTIDADE}, novos,
+        )
+        return self.detalhe(id_parte, user)
+
+    # --- variações do nome (§2.3) --------------------------------------------
+
+    def nomes(self, id_parte: int) -> list[dict[str, Any]]:
+        if not self.repo.ids_existentes({id_parte}):
+            raise NotFoundException(resource="Parte", resource_id=id_parte)
+        return self.repo.nomes(id_parte)
+
+    def adicionar_nome(self, id_parte: int, nome: Any, origem: str, user: UserInfo | None = None) -> list[dict[str, Any]]:
+        """`user` None: quem chama já conferiu a permissão (tela do atendido)."""
+        parte = self._exigir_edicao(id_parte, user) if user else self.repo.por_id(id_parte)
+        assert parte is not None
+        if not isinstance(nome, str) or not " ".join(nome.split()):
+            raise ValidationException("Informe o nome", field="nome")
+        nome = " ".join(nome.split())
+        if len(nome) > 150:
+            raise ValidationException("Nome com mais de 150 caracteres", field="nome")
+        if normalizar_chave(nome) == normalizar_chave(parte["nome"]) or self.repo.nome_existe(
+            id_parte, nome
+        ):
+            raise ValidationException("Este nome já está cadastrado", field="nome")
+        nome_id = self.repo.adicionar_nome(id_parte, nome)
+        self.repo.auditar("parte_nome", nome_id, id_parte, origem, "criar", depois={"nome": nome})
+        return self.repo.nomes(id_parte)
+
+    def remover_nome(self, id_parte: int, nome_id: int, origem: str, user: UserInfo | None = None) -> None:
+        if user:
+            self._exigir_edicao(id_parte, user)
+        removido = self.repo.remover_nome(id_parte, nome_id)
+        if removido is None:
+            raise NotFoundException(resource="Nome", resource_id=nome_id)
+        self.repo.auditar(
+            "parte_nome", nome_id, id_parte, origem, "remover", antes={"nome": removido["nome"]}
+        )
+
+    # --- auditoria (§2.4) -----------------------------------------------------
+
+    def auditoria(self, id_parte: int, user: UserInfo) -> list[dict[str, Any]]:
+        if user.urole not in PAPEIS_AUDITORIA:
+            raise ForbiddenException()
+        if not self.repo.ids_existentes({id_parte}):
+            raise NotFoundException(resource="Parte", resource_id=id_parte)
+        return self.repo.auditoria_da_parte(id_parte)

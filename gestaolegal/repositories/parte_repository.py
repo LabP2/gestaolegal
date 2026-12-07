@@ -1,0 +1,446 @@
+"""Catálogo de partes (docs/plano-partes-processo.md, §2.5).
+
+A parte ligada a um atendido não guarda nome nem documento: `_projecao` lê do
+atendido pela FK. É o único lugar que monta essa leitura; lista e filtro de
+processos usam `nome_projetado` daqui.
+"""
+
+from typing import Any
+
+from sqlalchemy import case, delete as sql_delete
+from sqlalchemy import exists, func, insert, null, or_, select, union_all
+from sqlalchemy import update as sql_update
+
+from gestaolegal.database.tables import (
+    atendidos,
+    auditoria_cadastro,
+    casos,
+    djen_comunicacoes,
+    parte_nomes,
+    partes,
+    processo_partes,
+    processos,
+    unidades,
+)
+from gestaolegal.repositories.repository import BaseRepository
+from gestaolegal.utils.request_context import RequestContext
+from gestaolegal.utils.tempo import agora_utc
+from gestaolegal.utils.texto import normalizar_chave
+
+
+def _digitos(coluna):
+    return func.replace(func.replace(func.replace(func.replace(
+        coluna, ".", ""), "-", ""), "/", ""), " ", "")
+
+
+# Nome e documento da parte, venham do atendido ou de `partes`.
+nome_projetado = func.coalesce(atendidos.c.nome, partes.c.nome)
+cpf_projetado = case(
+    (partes.c.id_atendido.is_(None), partes.c.cpf), else_=_digitos(atendidos.c.cpf)
+)
+cnpj_projetado = case(
+    (partes.c.id_atendido.is_(None), partes.c.cnpj), else_=_digitos(atendidos.c.cnpj)
+)
+
+
+class PartesRepository(BaseRepository):
+    def _junta_atendido(self, origem=partes):
+        return origem.outerjoin(
+            atendidos,
+            (atendidos.c.id == partes.c.id_atendido) & self.no_tenant(atendidos),
+        )
+
+    def _projecao(self):
+        return select(
+            partes.c.id,
+            partes.c.tipo,
+            partes.c.id_atendido,
+            nome_projetado.label("nome"),
+            cpf_projetado.label("cpf"),
+            cnpj_projetado.label("cnpj"),
+            partes.c.obs,
+            func.coalesce(atendidos.c.sem_triagem, False).label("sem_triagem"),
+            atendidos.c.unidade_id.label("unidade_atendido"),
+        ).select_from(self._junta_atendido())
+
+    # --- leitura -------------------------------------------------------------
+
+    def por_id(self, id_parte: int, bloquear: bool = False) -> dict[str, Any] | None:
+        stmt = self.escopo(self._projecao().where(partes.c.id == id_parte), partes)
+        if bloquear:
+            stmt = stmt.with_for_update(of=partes)
+        row = self.session.execute(stmt).mappings().first()
+        return dict(row) if row else None
+
+    def ids_existentes(self, ids: set[int]) -> set[int]:
+        return self.ids_do_tenant(partes, ids)
+
+    def bloquear_atendido(self, id_atendido: int) -> dict[str, Any] | None:
+        stmt = self.escopo(
+            select(atendidos.c.id, atendidos.c.cnpj, atendidos.c.pj_constituida)
+            .where(atendidos.c.id == id_atendido)
+            .with_for_update(),
+            atendidos,
+        )
+        row = self.session.execute(stmt).mappings().first()
+        return dict(row) if row else None
+
+    def por_atendido(self, id_atendido: int) -> int | None:
+        stmt = self.escopo(
+            select(partes.c.id).where(partes.c.id_atendido == id_atendido), partes
+        )
+        return self.session.execute(stmt).scalar()
+
+    def por_documento(self, campo: str, digitos: str, bloquear: bool = True) -> int | None:
+        """Parte sem atendido com este CPF/CNPJ (a UNIQUE garante no máximo uma)."""
+        stmt = self.escopo(select(partes.c.id).where(partes.c[campo] == digitos), partes)
+        if bloquear:
+            stmt = stmt.with_for_update()
+        return self.session.execute(stmt).scalar()
+
+    def atendidos_por_documento(
+        self, campo: str, digitos: str, bloquear: bool = True
+    ) -> list[dict[str, Any]]:
+        """Atendidos do tenant inteiro (todas as unidades) com este documento."""
+        stmt = self.escopo(
+            select(
+                atendidos.c.id.label("id_atendido"),
+                atendidos.c.nome,
+                unidades.c.nome.label("unidade"),
+            )
+            .join(
+                unidades,
+                (unidades.c.id == atendidos.c.unidade_id) & self.no_tenant(unidades),
+            )
+            .where(_digitos(atendidos.c[campo]) == digitos)
+            .order_by(atendidos.c.id),
+            atendidos,
+        )
+        if bloquear:
+            # Serializa a ligação automática com quem cadastra o mesmo documento.
+            stmt = stmt.with_for_update(of=atendidos)
+        return [dict(r) for r in self.session.execute(stmt).mappings()]
+
+    def _da_unidade(self):
+        return (unidades.c.id == atendidos.c.unidade_id) & self.no_tenant(unidades)
+
+    def buscar(
+        self, termo: str, unidades_visiveis: list[int], limite: int = 20
+    ) -> list[dict[str, Any]]:
+        """Candidatas pelo nome ou variação (§3.5): partes do tenant inteiro e
+        atendidos ainda sem parte das unidades visíveis. Deduplica pela
+        identidade, nunca pelo nome."""
+        padrao = f"%{termo}%"
+        chave = f"%{normalizar_chave(termo)}%"
+        variacao = exists(
+            self.escopo(
+                select(parte_nomes.c.id).where(
+                    parte_nomes.c.id_parte == partes.c.id,
+                    parte_nomes.c.nome_normalizado.like(chave),
+                ),
+                parte_nomes,
+            )
+        )
+        das_partes = self.escopo(
+            select(
+                partes.c.id.label("id_parte"),
+                partes.c.id_atendido,
+                nome_projetado.label("nome"),
+                partes.c.tipo,
+                func.coalesce(atendidos.c.sem_triagem, False).label("sem_triagem"),
+                unidades.c.nome.label("unidade"),  # distingue homônimos de unidades diferentes
+            )
+            .select_from(self._junta_atendido().outerjoin(unidades, self._da_unidade()))
+            .where(or_(nome_projetado.ilike(padrao), variacao)),
+            partes,
+        )
+        sem_parte = self.escopo(
+            select(
+                null().label("id_parte"),
+                atendidos.c.id.label("id_atendido"),
+                atendidos.c.nome,
+                case(
+                    (or_(_digitos(func.coalesce(atendidos.c.cnpj, "")) != "",
+                         atendidos.c.pj_constituida == "sim"), "juridica"),
+                    else_="fisica",
+                ).label("tipo"),
+                atendidos.c.sem_triagem,
+                unidades.c.nome.label("unidade"),
+            ).select_from(atendidos.join(unidades, self._da_unidade())).where(
+                atendidos.c.nome.ilike(padrao),
+                atendidos.c.status == 1,
+                atendidos.c.unidade_id.in_(unidades_visiveis),
+                ~exists(
+                    self.escopo(
+                        select(partes.c.id).where(partes.c.id_atendido == atendidos.c.id),
+                        partes,
+                    )
+                ),
+            ),
+            atendidos,
+        )
+        uniao = union_all(das_partes, sem_parte).subquery()
+        stmt = select(uniao).order_by(uniao.c.nome, uniao.c.id_atendido).limit(limite)
+        return [dict(r) for r in self.session.execute(stmt).mappings()]
+
+    def tem_publicacoes(self, id_parte: int) -> bool:
+        stmt = self.escopo(
+            select(djen_comunicacoes.c.id)
+            .join(
+                processo_partes,
+                (processo_partes.c.id_processo == djen_comunicacoes.c.id_processo)
+                & self.no_tenant(processo_partes),
+            )
+            .where(processo_partes.c.id_parte == id_parte)
+            .limit(1),
+            djen_comunicacoes,
+        )
+        return self.session.execute(stmt).first() is not None
+
+    def em_caso_do_participante(self, id_parte: int, usuario_id: int) -> bool:
+        """A parte está em processo de caso de que o usuário participa."""
+        stmt = self.escopo(
+            select(processo_partes.c.id)
+            .join(
+                processos,
+                (processos.c.id == processo_partes.c.id_processo)
+                & self.no_tenant(processos),
+            )
+            .join(casos, (casos.c.id == processos.c.id_caso) & self.no_tenant(casos))
+            .where(
+                processo_partes.c.id_parte == id_parte,
+                or_(
+                    casos.c.id_orientador == usuario_id,
+                    casos.c.id_estagiario == usuario_id,
+                    casos.c.id_colaborador == usuario_id,
+                    casos.c.id_usuario_responsavel == usuario_id,
+                ),
+            )
+            .limit(1),
+            processo_partes,
+        )
+        return self.session.execute(stmt).first() is not None
+
+    # --- vínculos com processos ---------------------------------------------
+
+    def do_processo(self, processo_id: int) -> list[dict[str, Any]]:
+        stmt = self.escopo(
+            select(
+                processo_partes.c.id,
+                processo_partes.c.id_parte,
+                processo_partes.c.polo,
+                processo_partes.c.lado,
+                partes.c.tipo,
+                partes.c.id_atendido,
+                nome_projetado.label("nome"),
+                func.coalesce(atendidos.c.sem_triagem, False).label("sem_triagem"),
+                atendidos.c.unidade_id.label("unidade_atendido"),
+            )
+            .select_from(
+                self._junta_atendido(
+                    processo_partes.join(
+                        partes,
+                        (partes.c.id == processo_partes.c.id_parte)
+                        & self.no_tenant(partes),
+                    )
+                )
+            )
+            .where(processo_partes.c.id_processo == processo_id)
+            .order_by(processo_partes.c.id),
+            processo_partes,
+        )
+        return [dict(r) for r in self.session.execute(stmt).mappings()]
+
+    def nomes_dos_processos(self, ids: list[int]) -> dict[int, list[str]]:
+        nomes: dict[int, list[str]] = {pid: [] for pid in ids}
+        if not ids:
+            return nomes
+        stmt = self.escopo(
+            select(processo_partes.c.id_processo, nome_projetado.label("nome"))
+            .select_from(
+                self._junta_atendido(
+                    processo_partes.join(
+                        partes,
+                        (partes.c.id == processo_partes.c.id_parte)
+                        & self.no_tenant(partes),
+                    )
+                )
+            )
+            .where(processo_partes.c.id_processo.in_(ids))
+            .order_by(processo_partes.c.id),
+            processo_partes,
+        )
+        for row in self.session.execute(stmt):
+            if row.nome not in nomes[row.id_processo]:
+                nomes[row.id_processo].append(row.nome)
+        return nomes
+
+    def processos_com_nome(self, termo: str):
+        """Subconsulta: ids dos processos com parte cujo nome ou variação contém o termo."""
+        variacoes = self.escopo(
+            select(parte_nomes.c.id_parte).where(
+                parte_nomes.c.nome_normalizado.like(f"%{normalizar_chave(termo)}%")
+            ),
+            parte_nomes,
+        )
+        return self.escopo(
+            select(processo_partes.c.id_processo)
+            .select_from(
+                self._junta_atendido(
+                    processo_partes.join(
+                        partes,
+                        (partes.c.id == processo_partes.c.id_parte)
+                        & self.no_tenant(partes),
+                    )
+                )
+            )
+            .where(
+                or_(nome_projetado.ilike(f"%{termo}%"), partes.c.id.in_(variacoes))
+            ),
+            processo_partes,
+        )
+
+    def definir_do_processo(self, processo_id: int, vinculos: list[dict[str, Any]]) -> None:
+        self.session.execute(
+            self.escopo(
+                sql_delete(processo_partes).where(processo_partes.c.id_processo == processo_id),
+                processo_partes,
+            )
+        )
+        for v in vinculos:
+            self.session.execute(
+                insert(processo_partes).values(
+                    **self.valores(
+                        {
+                            "id_processo": processo_id,
+                            "id_parte": v["id_parte"],
+                            # Legado mantido em dia até a fase 5.
+                            "id_atendido": v.get("id_atendido"),
+                            "polo": v.get("polo"),
+                            "lado": v["lado"],
+                        }
+                    )
+                )
+            )
+        self.session.flush()
+
+    # --- escrita da parte ----------------------------------------------------
+
+    def criar(self, dados: dict[str, Any]) -> int:
+        result = self.session.execute(
+            insert(partes).values(**self.valores({"criado_em": agora_utc(), **dados}))
+        )
+        self.session.flush()
+        return result.lastrowid
+
+    def atualizar(self, id_parte: int, dados: dict[str, Any]) -> None:
+        if dados:
+            self.session.execute(
+                self.escopo(sql_update(partes).where(partes.c.id == id_parte), partes)
+                .values(**dados)
+            )
+            self.session.flush()
+
+    def trocar_atendido_dos_vinculos(self, id_parte: int, id_atendido: int | None) -> None:
+        """Mantém `processo_partes.id_atendido` (legado) igual ao da parte."""
+        self.session.execute(
+            self.escopo(
+                sql_update(processo_partes).where(processo_partes.c.id_parte == id_parte),
+                processo_partes,
+            ).values(id_atendido=id_atendido)
+        )
+
+    # --- variações do nome ---------------------------------------------------
+
+    def nomes(self, id_parte: int) -> list[dict[str, Any]]:
+        stmt = self.escopo(
+            select(parte_nomes.c.id, parte_nomes.c.nome)
+            .where(parte_nomes.c.id_parte == id_parte)
+            .order_by(parte_nomes.c.nome),
+            parte_nomes,
+        )
+        return [dict(r) for r in self.session.execute(stmt).mappings()]
+
+    def nome_existe(self, id_parte: int, nome: str) -> bool:
+        stmt = self.escopo(
+            select(parte_nomes.c.id).where(
+                parte_nomes.c.id_parte == id_parte,
+                parte_nomes.c.nome_normalizado == normalizar_chave(nome),
+            ),
+            parte_nomes,
+        )
+        return self.session.execute(stmt).first() is not None
+
+    def adicionar_nome(self, id_parte: int, nome: str) -> int:
+        result = self.session.execute(
+            insert(parte_nomes).values(
+                **self.valores(
+                    {"id_parte": id_parte, "nome": nome, "nome_normalizado": normalizar_chave(nome)}
+                )
+            )
+        )
+        self.session.flush()
+        return result.lastrowid
+
+    def remover_nome(self, id_parte: int, nome_id: int) -> dict[str, Any] | None:
+        stmt = self.escopo(
+            select(parte_nomes.c.id, parte_nomes.c.nome).where(
+                parte_nomes.c.id == nome_id, parte_nomes.c.id_parte == id_parte
+            ),
+            parte_nomes,
+        )
+        row = self.session.execute(stmt).mappings().first()
+        if row:
+            self.session.execute(
+                self.escopo(
+                    sql_delete(parte_nomes).where(parte_nomes.c.id == nome_id), parte_nomes
+                )
+            )
+        return dict(row) if row else None
+
+    # --- auditoria -----------------------------------------------------------
+
+    def auditar(
+        self,
+        entidade: str,
+        id_entidade: int,
+        id_parte: int | None,
+        origem: str,
+        acao: str,
+        antes: Any = None,
+        depois: Any = None,
+    ) -> None:
+        try:
+            unidade_id = RequestContext.get_unidade_ativa()
+            usuario_id = RequestContext.get_current_user().id
+        except RuntimeError:
+            unidade_id = usuario_id = None
+        self.session.execute(
+            insert(auditoria_cadastro).values(
+                **self.valores(
+                    {
+                        "unidade_id": unidade_id,
+                        "id_usuario": usuario_id,
+                        "entidade": entidade,
+                        "id_entidade": id_entidade,
+                        "id_parte": id_parte,
+                        "origem": origem,
+                        "acao": acao,
+                        "antes": antes,
+                        "depois": depois,
+                        "criado_em": agora_utc(),
+                    }
+                )
+            )
+        )
+
+    def auditoria_da_parte(self, id_parte: int) -> list[dict[str, Any]]:
+        t = auditoria_cadastro
+        stmt = self.escopo(
+            select(t.c.id, t.c.criado_em, t.c.id_usuario, t.c.unidade_id, t.c.entidade,
+                   t.c.id_entidade, t.c.origem, t.c.acao, t.c.antes, t.c.depois)
+            .where(t.c.id_parte == id_parte)
+            .order_by(t.c.id.desc()),
+            t,
+        )
+        return [dict(r) for r in self.session.execute(stmt).mappings()]

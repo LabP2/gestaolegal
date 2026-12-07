@@ -4,7 +4,8 @@
 
 from sqlalchemy import insert, update
 from gestaolegal.database.session import get_session
-from gestaolegal.database.tables import atendido_nomes, atendidos
+from gestaolegal.database.tables import atendidos, parte_nomes, partes
+from gestaolegal.utils.tempo import agora_utc
 from gestaolegal.utils.request_context import contexto_tenant
 from .conftest import (
     TENANT_DAJ,
@@ -39,9 +40,18 @@ def test_sugestoes_nomes_variacoes_homonimos_e_unidade(client, auth_headers, lot
                     )
                 ).lastrowid
             )
+        # Variação do nome: agora em `parte_nomes`, na parte do atendido.
+        parte = session.execute(
+            insert(partes).values(
+                tipo="fisica", id_atendido=ids[1], criado_em=agora_utc(), tenant_id=TENANT_DAJ
+            )
+        ).lastrowid
         session.execute(
-            insert(atendido_nomes).values(
-                id_atendido=ids[1], nome="Fulana de Tal Fictícia", tenant_id=TENANT_DAJ
+            insert(parte_nomes).values(
+                id_parte=parte,
+                nome="Fulana de Tal Fictícia",
+                nome_normalizado="fulana de tal ficticia",
+                tenant_id=TENANT_DAJ,
             )
         )
         session.commit()

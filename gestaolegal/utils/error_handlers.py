@@ -14,6 +14,7 @@ from werkzeug.exceptions import HTTPException
 
 from gestaolegal.exceptions import (
     BusinessLogicException,
+    ConflictException,
     DatabaseException,
     FileOperationException,
     ForbiddenException,
@@ -73,6 +74,13 @@ def register_error_handlers(app: Flask) -> None:
         logger.warning(f"Forbidden: {e.message}")
         return error_response(
             message=e.message, error_code=e.error_code, status_code=403
+        )
+
+    @app.errorhandler(ConflictException)
+    def handle_conflict(e: ConflictException) -> Response:
+        logger.warning(f"Conflict: {e.message}")
+        return error_response(
+            message=e.message, error_code=e.error_code, details=e.details, status_code=409
         )
 
     @app.errorhandler(BusinessLogicException)

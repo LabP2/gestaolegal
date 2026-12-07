@@ -954,15 +954,53 @@ djen_oabs = Table(
 )
 
 
-# Partes do processo sem caso (docs/plano-processos-avulsos.md, §1). No
-# processo de caso, as partes continuam vindo de `casos_atendidos`.
+# Catálogo de partes do NPJ (docs/plano-partes-processo.md, §2.1). A parte que
+# é atendido não copia nome nem documento: lê pela FK (`PartesRepository`).
+# A parte sem atendido guarda nome e documento (só dígitos) aqui.
+partes = Table(
+    "partes",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("tipo", String(15), nullable=False),  # fisica | juridica | orgao_publico
+    Column("id_atendido", Integer, nullable=True),
+    Column("nome", String(150), nullable=True),
+    Column("cpf", String(11), nullable=True),
+    Column("cnpj", String(14), nullable=True),
+    Column("obs", Text, nullable=True),
+    Column("criado_em", DateTime, nullable=False),
+    Column("id_criado_por", Integer, nullable=True),  # nulo: criada pela migração
+    coluna_tenant(),
+    unica_tenant_id("partes"),
+    UniqueConstraint("tenant_id", "id_atendido", name="uq_partes_tenant_atendido"),
+    UniqueConstraint("tenant_id", "cpf", name="uq_partes_tenant_cpf"),
+    UniqueConstraint("tenant_id", "cnpj", name="uq_partes_tenant_cnpj"),
+    # Ligada ao atendido: nada local. Sem atendido: nome obrigatório.
+    CheckConstraint(
+        "(id_atendido IS NOT NULL AND nome IS NULL AND cpf IS NULL AND cnpj IS NULL)"
+        " OR (id_atendido IS NULL AND nome IS NOT NULL AND TRIM(nome) <> '')",
+        name="ck_partes_origem",
+    ),
+    CheckConstraint(
+        "tipo IN ('fisica','juridica','orgao_publico')", name="ck_partes_tipo"
+    ),
+    CheckConstraint("cpf IS NULL OR cnpj IS NULL", name="ck_partes_documento"),
+    # Sem ondelete: CHECK não pode citar coluna de FK com ação referencial (MySQL 3823).
+    fk_tenant("partes", "id_atendido", "atendidos"),
+    fk_tenant("partes", "id_criado_por", "usuarios"),
+)
+
+# Partes de qualquer processo, com ou sem caso (docs/plano-partes-processo.md,
+# §2.2). `id_atendido` é legado (fase 5 remove); `lado` NULL só nos vínculos
+# migrados pendentes de revisão: o service exige o lado em vínculo novo.
 processo_partes = Table(
     "processo_partes",
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("id_processo", Integer, nullable=False),
-    Column("id_atendido", Integer, nullable=False),
+    Column("id_atendido", Integer, nullable=True),
+    Column("id_parte", Integer, nullable=True),
     Column("polo", String(10), nullable=True),  # ativo | passivo | outro
+    Column("lado", String(15), nullable=True),  # representado | adversario | interessado
     coluna_tenant(),
     UniqueConstraint(
         "tenant_id",
@@ -970,12 +1008,64 @@ processo_partes = Table(
         "id_atendido",
         name="uq_processo_partes_tenant_parte",
     ),
+    UniqueConstraint(
+        "tenant_id", "id_processo", "id_parte", name="uq_processo_partes_tenant_id_parte"
+    ),
+    CheckConstraint(
+        "polo IS NULL OR polo IN ('ativo','passivo','outro')",
+        name="ck_processo_partes_polo",
+    ),
+    CheckConstraint(
+        "lado IS NULL OR lado IN ('representado','adversario','interessado')",
+        name="ck_processo_partes_lado",
+    ),
     fk_tenant("processo_partes", "id_processo", "processos"),
     fk_tenant("processo_partes", "id_atendido", "atendidos"),
+    fk_tenant("processo_partes", "id_parte", "partes"),
 )
 
-# Variações do nome do atendido, para a busca por parte no DJEN e para o
-# filtro de parte da lista de processos.
+# Variações do nome da parte, para a busca no DJEN e o filtro de parte da lista
+# de processos. Substitui `atendido_nomes` (§2.3).
+parte_nomes = Table(
+    "parte_nomes",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("id_parte", Integer, nullable=False),
+    Column("nome", String(150), nullable=False),
+    Column("nome_normalizado", String(150), nullable=False),
+    coluna_tenant(),
+    UniqueConstraint(
+        "tenant_id", "id_parte", "nome_normalizado", name="uq_parte_nomes_tenant_nome"
+    ),
+    Index("ix_parte_nomes_tenant_normalizado", "tenant_id", "nome_normalizado"),
+    fk_tenant("parte_nomes", "id_parte", "partes"),
+)
+
+# Histórico de edição de identidade (nome, CPF, CNPJ, vínculo), gravado na
+# mesma transação da alteração (§2.4). `antes`/`depois` guardam CPF e CNPJ
+# inteiros: leitura só para admin. `unidade_id` é a unidade ativa de quem
+# alterou (nula na migração), não a do registro.
+auditoria_cadastro = Table(
+    "auditoria_cadastro",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("unidade_id", Integer, nullable=True),
+    Column("id_usuario", Integer, nullable=True),
+    Column("entidade", String(20), nullable=False),
+    Column("id_entidade", Integer, nullable=False),
+    Column("id_parte", Integer, nullable=True, index=True),
+    Column("origem", String(20), nullable=False),
+    Column("acao", String(30), nullable=False),
+    Column("antes", JSON, nullable=True),
+    Column("depois", JSON, nullable=True),
+    Column("criado_em", DateTime, nullable=False),
+    coluna_tenant(),
+    fk_tenant("auditoria_cadastro", "unidade_id", "unidades"),
+    fk_tenant("auditoria_cadastro", "id_usuario", "usuarios"),
+)
+
+# Legado: variações do nome do atendido, copiadas para `parte_nomes` pela
+# migração das partes. A aplicação não lê nem grava; a fase 5 remove.
 atendido_nomes = Table(
     "atendido_nomes",
     metadata,

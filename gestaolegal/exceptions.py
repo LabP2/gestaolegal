@@ -96,6 +96,15 @@ class ForbiddenException(GestaoLegalException):
         super().__init__(message=message, error_code="FORBIDDEN")
 
 
+class ConflictException(GestaoLegalException):
+    """O pedido colide com o estado atual e precisa de escolha do usuário (409).
+
+    `details` leva o que o usuário precisa para escolher (ex.: candidatos)."""
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None):
+        super().__init__(message=message, error_code="CONFLICT", details=details)
+
+
 class BusinessLogicException(GestaoLegalException):
     """
     Raised when business logic rules are violated.

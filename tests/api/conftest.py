@@ -23,7 +23,7 @@ import bcrypt
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
-from sqlalchemy import create_engine, orm, text
+from sqlalchemy import create_engine, orm, select, text
 from sqlalchemy.engine import Engine
 from werkzeug.test import TestResponse
 
@@ -125,6 +125,16 @@ def clean_tables(*table_names: str) -> None:
     session = db_session_module.get_session()
     try:
         with sem_tenant("fixture de teste: limpeza de tabelas"):
+            if "atendidos" in table_names:
+                # No MySQL a FK recusaria apagar atendido que é parte; aqui
+                # a parte ficaria órfã e grudaria no próximo atendido com o
+                # mesmo id. Some junto, com os vínculos e as variações.
+                partes = metadata.tables["partes"]
+                ligadas = select(partes.c.id).where(partes.c.id_atendido.is_not(None))
+                for dependente in ("parte_nomes", "processo_partes"):
+                    tabela = metadata.tables[dependente]
+                    session.execute(tabela.delete().where(tabela.c.id_parte.in_(ligadas)))
+                session.execute(partes.delete().where(partes.c.id_atendido.is_not(None)))
             for table_name in table_names:
                 if table_name in metadata.tables:
                     table = metadata.tables[table_name]

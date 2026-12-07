@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from gestaolegal.models.base_model import BaseModel
 
@@ -75,8 +75,21 @@ class ProcessoUpdateInput(ProcessoNumeroInput):
 
 
 class ParteInput(BaseModel):
-    id_atendido: int
+    """Vínculo de parte com o processo (docs/plano-partes-processo.md, §7.1).
+
+    `id_parte` ou `id_atendido` (transição: cria a parte sob demanda), e o
+    `lado`, obrigatório em todo vínculo novo ou editado."""
+
+    id_parte: int | None = None
+    id_atendido: int | None = None
     polo: Literal["ativo", "passivo", "outro"] | None = None
+    lado: Literal["representado", "adversario", "interessado"]
+
+    @model_validator(mode="after")
+    def exigir_id(self) -> "ParteInput":
+        if (self.id_parte is None) == (self.id_atendido is None):
+            raise ValueError("Informe id_parte ou id_atendido")
+        return self
 
 
 class ProcessoSemCasoInput(ProcessoCreateInput):

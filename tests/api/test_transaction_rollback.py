@@ -263,7 +263,7 @@ def test_edicao_de_processo_recusada_nao_troca_partes(
     p2 = processo_sem_caso(client, auth_headers, [a["id"]])
     r = client.put(
         f"/api/processos/{p2['id']}",
-        json={"numero": p1["numero"], "partes": [{"id_atendido": b["id"]}]},
+        json={"numero": p1["numero"], "partes": [{"id_atendido": b["id"], "lado": "representado"}]},
         headers=auth_headers,
     )
     assert r.status_code == 400

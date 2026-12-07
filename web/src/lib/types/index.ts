@@ -32,13 +32,25 @@ export type {
 	ProcessoCreateInput,
 	ProcessoUpdateInput,
 	PoloParte,
+	LadoParte,
 	ParteProcesso,
+	ParteVinculoInput,
 	ProcessoDetalhe,
 	ProcessoListItem,
 	PaginaProcessos,
 	ProcessoSemCasoInput
 } from './processo';
-export { POLO_PARTE_LABEL, PROCESSO_PAPEIS_SEM_CASO } from './processo';
+export { POLO_PARTE_LABEL, LADO_PARTE_LABEL, PROCESSO_PAPEIS_SEM_CASO } from './processo';
+export type {
+	TipoParte,
+	Parte,
+	ParteCandidata,
+	AvisoParte,
+	ParteGravada,
+	ParteCreateInput,
+	ParteUpdateInput
+} from './parte';
+export { TIPO_PARTE_LABEL } from './parte';
 export type { SearchResultGroup, SearchResults, SearchResponse, SearchResultItem } from './search';
 export type { FilaItem, FilaHoje, SenhaPreview } from './fila-atendimento';
 export { FilaPrioridade, FilaStatus } from './fila-atendimento';

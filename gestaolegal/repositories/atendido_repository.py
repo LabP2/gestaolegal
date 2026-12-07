@@ -3,7 +3,6 @@ import logging
 import re
 from typing import Any
 
-from sqlalchemy import delete as sql_delete
 from sqlalchemy import func, insert, or_, select
 from sqlalchemy import update as sql_update
 
@@ -11,9 +10,10 @@ from gestaolegal.common import PaginatedResult
 from gestaolegal.database.tables import (
     assistidos,
     assistidos_pessoa_juridica,
-    atendido_nomes,
     atendido_xOrientacaoJuridica,
     atendidos,
+    parte_nomes,
+    partes,
 )
 from gestaolegal.models.assistido import Assistido
 from gestaolegal.models.assistido_pessoa_juridica import AssistidoPessoaJuridica
@@ -44,18 +44,20 @@ class AtendidoRepository(BaseRepository):
         encontrados = {n: {} for n in procurados}
         if not procurados:
             return {n: [] for n in nomes}
+        # Variações em `parte_nomes`, pela parte do atendido (plano das partes, §5).
         stmt = self.escopo(
             select(
                 atendidos.c.id,
                 atendidos.c.nome,
-                atendido_nomes.c.nome.label("variacao"),
+                parte_nomes.c.nome.label("variacao"),
             )
             .outerjoin(
-                atendido_nomes,
-                (
-                    (atendido_nomes.c.id_atendido == atendidos.c.id)
-                    & self.no_tenant(atendido_nomes)
-                ),
+                partes,
+                (partes.c.id_atendido == atendidos.c.id) & self.no_tenant(partes),
+            )
+            .outerjoin(
+                parte_nomes,
+                (parte_nomes.c.id_parte == partes.c.id) & self.no_tenant(parte_nomes),
             )
             .where(atendidos.c.unidade_id == unidade_id, atendidos.c.status == 1),
             atendidos,
@@ -371,45 +373,3 @@ class AtendidoRepository(BaseRepository):
                 )
             )
         self.session.flush()
-
-    # --- variações do nome (busca no DJEN) -------------------------------------
-
-    def nomes(self, id_atendido: int) -> list[dict[str, Any]]:
-        stmt = self.escopo(
-            select(atendido_nomes.c.id, atendido_nomes.c.nome)
-            .where(atendido_nomes.c.id_atendido == id_atendido)
-            .order_by(atendido_nomes.c.nome),
-            atendido_nomes,
-        )
-        return [dict(r) for r in self.session.execute(stmt).mappings()]
-
-    def nome_existe(self, id_atendido: int, nome: str) -> bool:
-        stmt = self.escopo(
-            select(atendido_nomes.c.id).where(
-                atendido_nomes.c.id_atendido == id_atendido,
-                func.lower(atendido_nomes.c.nome) == nome.lower(),
-            ),
-            atendido_nomes,
-        )
-        return self.session.execute(stmt).first() is not None
-
-    def adicionar_nome(self, id_atendido: int, nome: str) -> int:
-        result = self.session.execute(
-            insert(atendido_nomes).values(
-                **self.valores({"id_atendido": id_atendido, "nome": nome})
-            )
-        )
-        self.session.flush()
-        return result.lastrowid
-
-    def remover_nome(self, id_atendido: int, nome_id: int) -> bool:
-        result = self.session.execute(
-            self.escopo(
-                sql_delete(atendido_nomes).where(
-                    atendido_nomes.c.id == nome_id,
-                    atendido_nomes.c.id_atendido == id_atendido,
-                ),
-                atendido_nomes,
-            )
-        )
-        return (result.rowcount or 0) > 0

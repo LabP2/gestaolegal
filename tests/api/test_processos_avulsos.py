@@ -15,11 +15,11 @@ from gestaolegal.database.tables import (
     assistidos,
     casos,
     casos_atendidos,
-    atendido_nomes,
     atendidos,
     djen_comunicacoes,
     eventos,
     notificacao,
+    parte_nomes,
     processo_partes,
     processos,
 )
@@ -62,7 +62,7 @@ def _sem_sobras(app: Flask):
     o id, e uma ficha que sobrasse daqui passaria a pertencer a um atendido
     novo de outro teste.
     """
-    tabelas = (processo_partes, atendido_nomes, assistidos)
+    tabelas = (processo_partes, parte_nomes, assistidos)
     session = db_session_module.get_session()
     try:
         with sem_tenant("teste: registros anteriores"):
@@ -116,7 +116,7 @@ def processo_sem_caso(client, h, ids_partes: list[int], **extra) -> dict:
     corpo = {
         "especie": "Ação",
         "numero": mascara(numero_cnj_novo()),
-        "partes": [{"id_atendido": p} for p in ids_partes],
+        "partes": [{"id_atendido": p, "lado": "representado"} for p in ids_partes],
         **extra,
     }
     r = client.post("/api/processos", json=corpo, headers=h)
@@ -246,7 +246,7 @@ class TestProcessoSemCaso:
             auth_headers,
             [a["id"]],
             numero=mascara(numero),
-            partes=[{"id_atendido": a["id"], "polo": "passivo"}, {"id_atendido": b["id"]}],
+            partes=[{"id_atendido": a["id"], "polo": "passivo", "lado": "representado"}, {"id_atendido": b["id"], "lado": "representado"}],
         )
         assert p["id_caso"] is None
         assert p["unidade_id"] == UNIDADE_BH
@@ -266,7 +266,7 @@ class TestProcessoSemCaso:
         a = parte(client, auth_headers)
         r = client.post(
             "/api/processos",
-            json={"especie": "Ação", "partes": [{"id_atendido": a["id"]}]},
+            json={"especie": "Ação", "partes": [{"id_atendido": a["id"], "lado": "representado"}]},
             headers=papeis[papel]["h"],
         )
         assert r.status_code == 403
@@ -278,11 +278,11 @@ class TestProcessoSemCaso:
         for corpo in (
             {"especie": "Ação", "partes": []},
             {"especie": "Ação"},
-            {"especie": "Ação", "partes": [{"id_atendido": 987654}]},
+            {"especie": "Ação", "partes": [{"id_atendido": 987654, "lado": "representado"}]},
             # Parte de outra unidade: mesma resposta de um id inexistente.
-            {"especie": "Ação", "partes": [{"id_atendido": de_nl["id"]}]},
-            {"especie": "Ação", "partes": [{"id_atendido": a["id"], "polo": "x"}]},
-            {"especie": "Ação", "id_caso": 1, "partes": [{"id_atendido": a["id"]}]},
+            {"especie": "Ação", "partes": [{"id_atendido": de_nl["id"], "lado": "representado"}]},
+            {"especie": "Ação", "partes": [{"id_atendido": a["id"], "polo": "x", "lado": "representado"}]},
+            {"especie": "Ação", "id_caso": 1, "partes": [{"id_atendido": a["id"], "lado": "representado"}]},
         ):
             r = client.post("/api/processos", json=corpo, headers=auth_headers)
             assert r.status_code == 400, (corpo, r.get_json())
@@ -293,7 +293,7 @@ class TestProcessoSemCaso:
         p = processo_sem_caso(client, auth_headers, [a["id"]])
         r = client.post(
             "/api/processos",
-            json={"especie": "Ação", "numero": p["numero"], "partes": [{"id_atendido": a["id"]}]},
+            json={"especie": "Ação", "numero": p["numero"], "partes": [{"id_atendido": a["id"], "lado": "representado"}]},
             headers=auth_headers,
         )
         assert r.status_code == 400
@@ -304,7 +304,7 @@ class TestProcessoSemCaso:
         p = processo_sem_caso(client, auth_headers, [a["id"]])
         r = client.put(
             f"/api/processos/{p['id']}",
-            json={"vara": "2ª Vara Fictícia", "partes": [{"id_atendido": b["id"], "polo": "ativo"}]},
+            json={"vara": "2ª Vara Fictícia", "partes": [{"id_atendido": b["id"], "polo": "ativo", "lado": "representado"}]},
             headers=auth_headers,
         )
         assert r.status_code == 200, r.get_json()
@@ -331,10 +331,14 @@ class TestProcessoSemCaso:
         assert p["unidade_id"] == UNIDADE_BH
         d = get_success_data(client.get(f"/api/processos/{p['id']}", headers=auth_headers))
         assert d["id_caso"] == caso
-        assert [(x["id_atendido"], x["origem"]) for x in d["partes"]] == [(a["id"], "caso")]
-        # As partes do processo de caso vêm do caso; o resto se edita aqui.
-        r = client.put(f"/api/processos/{p['id']}", json={"partes": [{"id_atendido": a["id"]}]}, headers=auth_headers)
-        assert r.status_code == 400
+        # docs/plano-partes-processo.md, §4: o atendido do caso entra como
+        # representado em `processo_partes`, e as partes se editam aqui também.
+        assert [(x["id_atendido"], x["origem"], x["lado"]) for x in d["partes"]] == [
+            (a["id"], "processo", "representado")
+        ]
+        r = client.put(f"/api/processos/{p['id']}", json={"partes": [{"id_atendido": a["id"], "lado": "interessado"}]}, headers=auth_headers)
+        assert r.status_code == 200, r.get_json()
+        assert [x["lado"] for x in get_success_data(r)["partes"]] == ["interessado"]
         r = client.put(f"/api/processos/{p['id']}", json={"obs": "Editado"}, headers=auth_headers)
         assert get_success_data(r)["obs"] == "Editado"
         # Excluir processo de caso continua só para admin, como na rota do caso.
@@ -623,6 +627,7 @@ class TestBuscaParte:
                 "ate": busca["ate"],
                 "ids": [82030],
                 "id_atendido": a["id"],
+                "lado": "representado",
             },
             headers=auth_headers,
         )
@@ -751,7 +756,7 @@ class TestImportacao:
         assert client.get("/api/djen/busca-parte", query_string={"nome": nome, **PERIODO}, headers=auth_headers).status_code == 200
         r = client.post(
             "/api/djen/busca-parte/importar",
-            json={"nome": nome, **PERIODO, "ids": [83001, 83002, 83003], "id_atendido": nova_parte["id"]},
+            json={"nome": nome, **PERIODO, "ids": [83001, 83002, 83003], "id_atendido": nova_parte["id"], "lado": "representado"},
             headers=auth_headers,
         )
         assert r.status_code == 200, r.get_json()
@@ -788,7 +793,7 @@ class TestImportacao:
         de_nl = parte(client, auth_headers_nl)
         r = client.post(
             "/api/djen/busca-parte/importar",
-            json={"nome": "Fulana", **PERIODO, "ids": [1], "id_atendido": de_nl["id"]},
+            json={"nome": "Fulana", **PERIODO, "ids": [1], "id_atendido": de_nl["id"], "lado": "representado"},
             headers=auth_headers,
         )
         assert r.status_code == 400

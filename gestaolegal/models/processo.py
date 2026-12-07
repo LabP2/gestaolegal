@@ -36,15 +36,21 @@ class Processo:
 
 @dataclass
 class ParteProcesso:
-    """Parte de um processo: de `processo_partes` ou, no processo de caso, do
-    caso (`casos_atendidos`, sem polo)."""
+    """Vínculo de parte com o processo (`processo_partes` + projeção da parte,
+    docs/plano-partes-processo.md, §7.1). Vale para processo com e sem caso."""
 
-    id_atendido: int
+    id: int  # linha de `processo_partes`
+    id_parte: int
     nome: str
-    origem: str  # processo | caso
-    polo: str | None = None
+    tipo: str  # fisica | juridica | orgao_publico
+    id_atendido: int | None = None
+    polo: str | None = None  # ativo | passivo | outro
+    lado: str | None = None  # representado | adversario | interessado; None = revisão
     sem_triagem: bool = False
-    id: int | None = None  # linha de `processo_partes`
+    pode_editar: bool = False
+    # Link para a ficha só quando o usuário vê a unidade do atendido.
+    ficha_visivel: bool = False
+    origem: str = "processo"  # mantido na transição; a fase 5 remove
 
 
 @dataclass
