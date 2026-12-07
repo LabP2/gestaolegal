@@ -46,7 +46,8 @@ export type {
 	Parte,
 	ParteCandidata,
 	AvisoParte,
-	ParteGravada,
+	ParteConferida,
+	ParteNovaInput,
 	AuditoriaParte,
 	ParteCreateInput,
 	ParteUpdateInput

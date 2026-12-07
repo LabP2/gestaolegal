@@ -394,7 +394,8 @@ class ProcessoService:
         self, partes: list[ParteInput], origem: str = "tela_partes"
     ) -> list[dict[str, Any]]:
         """Partes do catálogo do NPJ (o catálogo é do tenant inteiro, decisão 1).
-        `id_atendido` cria a parte sob demanda. Parte inexistente: 400 genérico,
+        `id_atendido` cria a parte sob demanda; `nova`, a parte sem atendido,
+        aqui, na transação do processo. Parte inexistente: 400 genérico,
         como em `services/referencias.py` (não revela se o id existe em outro NPJ)."""
         repo = PartesRepository()
         servico = ParteService()
@@ -404,7 +405,10 @@ class ProcessoService:
         vistos: set[int] = set()
         resultado = []
         for parte in partes:
-            id_parte = parte.id_parte or repo.por_atendido(parte.id_atendido)
+            if parte.nova is not None:
+                id_parte = servico.criar_avulsa(parte.nova, origem)
+            else:
+                id_parte = parte.id_parte or repo.por_atendido(parte.id_atendido)
             if id_parte is None:
                 # Atendido que ainda não é parte: só da unidade visível (como a
                 # ficha). Depois de virar parte, entra no catálogo do tenant.

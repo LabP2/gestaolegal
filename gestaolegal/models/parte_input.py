@@ -18,14 +18,19 @@ class _Aparar(BaseModel):
         return value
 
 
-class ParteCreateInput(_Aparar):
-    """`POST /api/partes`: parte sem atendido."""
+class ParteNovaInput(_Aparar):
+    """Parte sem atendido, gravada junto com o processo (`partes[].nova`)."""
 
     tipo: TipoParte
     nome: str = Field(min_length=1, max_length=150)
     cpf: str | None = Field(default=None, max_length=14)
     cnpj: str | None = Field(default=None, max_length=18)
     obs: str | None = None
+
+
+class ParteCreateInput(ParteNovaInput):
+    """`POST /api/partes/conferir`: consulta antes de montar a parte nova."""
+
     # Só para o aviso: um atendido posto como adversário (§3.4).
     lado: Literal["representado", "adversario", "interessado"] | None = None
 

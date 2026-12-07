@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field, field_validator, model_validator
 
 from gestaolegal.models.base_model import BaseModel
+from gestaolegal.models.parte_input import ParteNovaInput
 
 if TYPE_CHECKING:
     pass
@@ -77,11 +78,13 @@ class ProcessoUpdateInput(ProcessoNumeroInput):
 class ParteInput(BaseModel):
     """Vínculo de parte com o processo (docs/plano-partes-processo.md, §7.1).
 
-    `id_parte` ou `id_atendido` (transição: cria a parte sob demanda), e o
-    `lado`, obrigatório em todo vínculo novo ou editado."""
+    `id_parte`, `id_atendido` (cria a parte sob demanda) ou `nova` (parte sem
+    atendido, criada na mesma transação), e o `lado`, obrigatório em todo
+    vínculo novo ou editado."""
 
     id_parte: int | None = None
     id_atendido: int | None = None
+    nova: ParteNovaInput | None = None
     polo: Literal["ativo", "passivo", "outro"] | None = None
     lado: Literal["representado", "adversario", "interessado"]
     # CPF/CNPJ informado no cadastro da parte: permite incluir atendido de outra
@@ -90,8 +93,8 @@ class ParteInput(BaseModel):
 
     @model_validator(mode="after")
     def exigir_id(self) -> "ParteInput":
-        if (self.id_parte is None) == (self.id_atendido is None):
-            raise ValueError("Informe id_parte ou id_atendido")
+        if [self.id_parte, self.id_atendido, self.nova].count(None) != 2:
+            raise ValueError("Informe id_parte, id_atendido ou nova")
         return self
 
 

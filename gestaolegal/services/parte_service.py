@@ -14,13 +14,19 @@ parte, inclusive de atendido de outra unidade, e a auditoria que cobre isso.
 import logging
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
+
 from gestaolegal.exceptions import (
     ConflictException,
     ForbiddenException,
     NotFoundException,
     ValidationException,
 )
-from gestaolegal.models.parte_input import ParteCreateInput, ParteUpdateInput
+from gestaolegal.models.parte_input import (
+    ParteCreateInput,
+    ParteNovaInput,
+    ParteUpdateInput,
+)
 from gestaolegal.models.user import UserInfo
 from gestaolegal.repositories.atendido_repository import AtendidoRepository
 from gestaolegal.repositories.parte_repository import PartesRepository
@@ -193,10 +199,11 @@ class ParteService:
     # --- documento único e ligação automática (§3.4) ------------------------
 
     def _dono_do_documento(
-        self, campo: str, digitos: str, lado: str | None, ignorar_parte: int | None = None
+        self, campo: str, digitos: str, lado: str | None, ignorar_parte: int | None = None,
+        bloquear: bool = True,
     ) -> tuple[str, int, dict[str, Any] | None] | None:
         """("atendido", id_atendido, aviso) ou ("parte", id_parte, aviso), ou None."""
-        candidatos = self.repo.atendidos_por_documento(campo, digitos)
+        candidatos = self.repo.atendidos_por_documento(campo, digitos, bloquear=bloquear)
         if len(candidatos) > 1:
             raise ConflictException(
                 "Há mais de um atendido com este documento. Escolha qual é a parte.",
@@ -217,7 +224,7 @@ class ParteService:
                 "unidade": a["unidade"],
                 "mensagem": mensagem,
             }
-        existente = self.repo.por_documento(campo, digitos)
+        existente = self.repo.por_documento(campo, digitos, bloquear=bloquear)
         if existente and existente != ignorar_parte:
             return "parte", existente, {
                 "codigo": "parte_existente",
@@ -226,40 +233,74 @@ class ParteService:
         return None
 
     # --- cadastro de parte sem atendido --------------------------------------
+    # A parte sem atendido só é gravada junto com o processo (`criar_avulsa`):
+    # cancelar o formulário não deixa parte no catálogo.
 
-    def criar(self, dados: ParteCreateInput, user: UserInfo) -> dict[str, Any]:
-        if user.urole not in PAPEIS_SEM_CASO + PAPEIS_PARTICIPANTE:
-            raise ForbiddenException()
+    @staticmethod
+    def _documentos(dados: ParteNovaInput) -> tuple[str | None, str | None]:
         cpf, cnpj = documento(dados.cpf, "cpf"), documento(dados.cnpj, "cnpj")
         if cpf and cnpj:
             raise ValidationException("Informe CPF ou CNPJ, não os dois", field="cnpj")
-        aviso = None
+        return cpf, cnpj
+
+    def conferir(self, dados: ParteCreateInput, user: UserInfo) -> dict[str, Any]:
+        """Consulta, sem gravar: a candidata quando o documento já tem dono
+        (parte ou atendido), com o aviso; senão `candidata` nula."""
+        if user.urole not in PAPEIS_SEM_CASO + PAPEIS_PARTICIPANTE:
+            raise ForbiddenException()
+        # Parte do cadastro de processo, que "Todas as unidades" não permite.
+        RequestContext.get_unidade_ativa()
+        cpf, cnpj = self._documentos(dados)
         dono = (
-            self._dono_do_documento("cpf" if cpf else "cnpj", cpf or cnpj or "", dados.lado)
+            self._dono_do_documento("cpf" if cpf else "cnpj", cpf or cnpj or "", dados.lado, bloquear=False)
             if cpf or cnpj
             else None
         )
-        if dono and dono[0] == "atendido":
-            # O atendido só vira parte quando entra num processo (na gravação dele).
-            candidata = self._candidata_atendido(dono[1])
-            if candidata["id_parte"] is None:
-                return {"parte": None, "candidata": candidata, "aviso": dono[2]}
-            id_parte, aviso = candidata["id_parte"], dono[2]
-        elif dono:
-            id_parte, aviso = dono[1], dono[2]
-        else:
-            registro = {
-                "tipo": dados.tipo, "nome": dados.nome, "cpf": cpf, "cnpj": cnpj,
-                "obs": dados.obs, "id_criado_por": user.id,
-            }
-            id_parte = self.repo.criar(registro)
-            self.repo.auditar(
-                "parte", id_parte, id_parte, "tela_partes", "criar",
-                depois={k: v for k, v in registro.items() if k != "id_criado_por"},
+        if dono is None:
+            return {"candidata": None, "aviso": None}
+        if dono[0] == "atendido":
+            return {"candidata": self._candidata_atendido(dono[1]), "aviso": dono[2]}
+        parte = self.repo.por_id(dono[1])
+        assert parte is not None
+        candidata = {
+            "id_parte": dono[1], "id_atendido": parte["id_atendido"], "nome": parte["nome"],
+            "tipo": parte["tipo"], "sem_triagem": bool(parte["sem_triagem"]),
+        }
+        return {"candidata": candidata, "aviso": dono[2]}
+
+    def criar_avulsa(self, dados: ParteNovaInput, origem: str) -> int:
+        """Grava a parte sem atendido na transação do processo. Não faz commit.
+
+        O documento é conferido de novo aqui: entre o diálogo e o salvamento,
+        outra pessoa pode tê-lo cadastrado."""
+        cpf, cnpj = self._documentos(dados)
+        campo = "cpf" if cpf else "cnpj"
+        if (cpf or cnpj) and self._dono_do_documento(campo, cpf or cnpj or "", None):
+            raise ConflictException(
+                f"O {campo.upper()} de {dados.nome} foi cadastrado por outra pessoa enquanto "
+                "o processo era preenchido. Remova a parte nova e busque-a pelo nome ou "
+                "cadastre de novo para reaproveitar o cadastro existente.",
+                details={"field": campo},
             )
-        parte = self.detalhe(id_parte, user)
-        candidata = {k: parte[k] for k in ("id_atendido", "nome", "tipo", "sem_triagem")}
-        return {"parte": parte, "candidata": {"id_parte": id_parte, **candidata}, "aviso": aviso}
+        registro = {
+            "tipo": dados.tipo, "nome": dados.nome, "cpf": cpf, "cnpj": cnpj,
+            "obs": dados.obs, "id_criado_por": self._usuario(),
+        }
+        try:
+            id_parte = self.repo.criar(registro)
+        except IntegrityError as e:
+            # Duas gravações simultâneas com o mesmo documento: a UNIQUE recusa a
+            # segunda. A requisição desfaz a transação inteira no erro.
+            raise ConflictException(
+                f"Outra pessoa acabou de cadastrar uma parte com este {campo.upper()}. "
+                "Remova a parte nova e busque-a pelo nome.",
+                details={"field": campo},
+            ) from e
+        self.repo.auditar(
+            "parte", id_parte, id_parte, origem, "criar",
+            depois={k: v for k, v in registro.items() if k != "id_criado_por"},
+        )
+        return id_parte
 
     # --- edição transparente (§3.2) ------------------------------------------
 

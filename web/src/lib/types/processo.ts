@@ -1,5 +1,5 @@
 import type { Etiqueta } from './etiqueta';
-import type { TipoParte } from './parte';
+import type { ParteNovaInput, TipoParte } from './parte';
 import type { User } from './user';
 
 export interface Processo {
@@ -117,10 +117,12 @@ export interface ParteProcesso {
 	origem: 'processo';
 }
 
-/** Vínculo enviado ao gravar o processo: `id_parte` ou `id_atendido`, e o lado. */
+/** Vínculo enviado ao gravar o processo: `id_parte`, `id_atendido` ou `nova`, e o lado. */
 export interface ParteVinculoInput {
 	id_parte?: number | null;
 	id_atendido?: number | null;
+	/** Parte sem atendido criada na mesma transação do processo. */
+	nova?: ParteNovaInput;
 	/** CPF/CNPJ do cadastro, para atendido de outra unidade que ainda não é parte. */
 	documento?: string;
 	polo: PoloParte | null;
