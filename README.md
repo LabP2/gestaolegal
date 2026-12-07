@@ -35,6 +35,8 @@ O laboratório desenvolve e integra tecnologias livres e abertas para atender à
 - Cadastro e acompanhamento de clientes
 - Controle de orientações jurídicas
 - Gerenciamento de equipe (orientadores, estagiários, colaboradores)
+- Ativação e desativação de usuários por interruptor, com confirmação e data de
+  desligamento opcional
 - Acompanhamento de eventos e prazos processuais
 - Upload e gerenciamento de documentos
 - Organização dos atendimentos por unidade, com a opção "Todas as unidades" para
@@ -44,6 +46,8 @@ O laboratório desenvolve e integra tecnologias livres e abertas para atender à
   vínculo aos processos e casos
 - Dashboard de carga por estagiário, com casos em andamento e divisão por área
 - Busca e filtro de casos por descrição, parte envolvida e estagiário responsável
+- Indeferimento de casos em massa, com justificativa, para o administrador
+- Etiquetas em processos, com cores, filtro na lista e gestão do catálogo por NPJ
 - Número CNJ com máscara na digitação e na exibição
 - Vários NPJs na mesma instalação, com dados isolados entre eles
 
