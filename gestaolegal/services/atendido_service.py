@@ -363,28 +363,35 @@ class AtendidoService:
             raise NotFoundException(resource="Atendido", resource_id=atendido_id)
         return atendido
 
+    # Variações do nome: gravadas em `parte_nomes`, na parte do atendido
+    # (docs/plano-partes-processo.md, §5). A rota e a tela não mudam.
+
     def nomes(self, atendido_id: int) -> list[dict[str, Any]]:
+        from gestaolegal.repositories.parte_repository import PartesRepository
+
         self._da_unidade(atendido_id)
-        return self.repository.nomes(atendido_id)
+        repo = PartesRepository()
+        id_parte = repo.por_atendido(atendido_id)
+        return repo.nomes(id_parte) if id_parte else []
 
     def adicionar_nome(self, atendido_id: int, nome: Any) -> list[dict[str, Any]]:
-        atendido = self._da_unidade(atendido_id)
-        if not isinstance(nome, str) or not " ".join(nome.split()):
-            raise ValidationException("Informe o nome", field="nome")
-        nome = " ".join(nome.split())
-        if len(nome) > 150:
-            raise ValidationException("Nome com mais de 150 caracteres", field="nome")
-        if nome.lower() == (atendido.nome or "").lower() or self.repository.nome_existe(
-            atendido_id, nome
-        ):
-            raise ValidationException("Este nome já está cadastrado", field="nome")
-        self.repository.adicionar_nome(atendido_id, nome)
-        return self.repository.nomes(atendido_id)
+        from gestaolegal.services.parte_service import ParteService
+
+        self._da_unidade(atendido_id)
+        servico = ParteService()
+        # Único caso em que o atendido vira parte sem estar num processo (§3.1).
+        id_parte = servico.parte_do_atendido(atendido_id, "tela_atendido")
+        return servico.adicionar_nome(id_parte, nome, "tela_atendido")
 
     def remover_nome(self, atendido_id: int, nome_id: int) -> None:
+        from gestaolegal.services.parte_service import ParteService
+
         self._da_unidade(atendido_id)
-        if not self.repository.remover_nome(atendido_id, nome_id):
+        servico = ParteService()
+        id_parte = servico.repo.por_atendido(atendido_id)
+        if id_parte is None:
             raise NotFoundException(resource="Nome", resource_id=nome_id)
+        servico.remover_nome(id_parte, nome_id, "tela_atendido")
 
     def soft_delete(self, atendido_id: int):
         logger.info(f"Soft deleting atendido with id: {atendido_id}")

@@ -40,6 +40,7 @@ from gestaolegal.models.djen import (
 )
 from gestaolegal.models.processo import Processo
 from gestaolegal.models.processo_input import ParteInput, ProcessoDjenInput
+from gestaolegal.repositories.parte_repository import PartesRepository
 from gestaolegal.models.user import UserInfo
 from gestaolegal.repositories.caso_repository import CasoRepository
 from gestaolegal.repositories.djen_repository import (
@@ -1091,8 +1092,22 @@ class DJENService:
                 is None
             ):
                 raise ValidationException("Parte não encontrada", field="id_atendido")
+        # Parte do catálogo (docs/plano-partes-processo.md, §5): `id_parte` ou
+        # `id_atendido` (cria a parte sob demanda), sempre com o `lado`.
+        id_parte = corpo.get("id_parte")
+        if id_parte is not None and (
+            isinstance(id_parte, bool)
+            or not isinstance(id_parte, int)
+            or id_atendido is not None
+            or not PartesRepository().ids_existentes({id_parte})
+        ):
+            raise ValidationException("Parte não encontrada", field="id_parte")
+        lado = corpo.get("lado")
+        com_parte = id_atendido is not None or id_parte is not None
+        if com_parte and lado not in ("representado", "adversario", "interessado"):
+            raise ValidationException("Informe o lado da parte", field="lado")
         sem_parte = corpo.get("sem_parte", False)
-        if not isinstance(sem_parte, bool) or (sem_parte and id_atendido is not None):
+        if not isinstance(sem_parte, bool) or (sem_parte and com_parte):
             raise ValidationException("Opção sem parte inválida", field="sem_parte")
         especie = corpo.get("especie") or ESPECIE_IMPORTADA
         if not isinstance(especie, str) or len(especie) > 25:
@@ -1113,7 +1128,7 @@ class DJENService:
             {i.numero_processo for i in escolhidos}, unidade_id
         )
         sem_processo = sorted({i.numero_processo for i in escolhidos} - set(processos))
-        if sem_processo and id_atendido is None and not sem_parte:
+        if sem_processo and not com_parte and not sem_parte:
             raise ValidationException(
                 "Informe a parte do processo sem caso para os números sem processo: "
                 + ", ".join(mascarar_cnj(n) or n for n in sem_processo),
@@ -1149,9 +1164,11 @@ class DJENService:
                     identificacao=djen_html.corrigir_c1(
                         djen_html.corrigir_caixa(exemplo.nome_classe)
                     ),
-                    partes=[ParteInput(id_atendido=id_atendido)] if id_atendido is not None else [],
+                    partes=[ParteInput(id_atendido=id_atendido, id_parte=id_parte, lado=lado)]
+                    if com_parte
+                    else [],
                 )
-                novo = servico.criar_sem_caso(dados, user, unidade_id)
+                novo = servico.criar_sem_caso(dados, user, unidade_id, origem="djen")
                 processos[numero] = self.processos.find_by_id(novo["id"])
                 criados.append(novo["id"])
             processos_bloqueados = {}

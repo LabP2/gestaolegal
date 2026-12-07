@@ -782,6 +782,128 @@ test("processo sem caso: seleciona caso e atualiza detalhes após vincular", asy
   expect(errors).toEqual([]);
 });
 
+// --- partes do processo (PR #467) ------------------------------------------
+const parteSemAtendido = {
+  id: 5, tipo: "juridica", id_atendido: null, nome: "Banco Fictício", cpf: null,
+  cnpj: "11222333000181", obs: null, sem_triagem: false, pode_editar: true,
+  ficha_visivel: false, nomes: [],
+};
+const parteLigada = {
+  ...parteSemAtendido, id: 6, tipo: "fisica", id_atendido: 11, nome: "Pessoa Teste",
+  cpf: "52998224725", cnpj: null,
+};
+const vinculo = (p, lado) => ({
+  id: p.id, id_parte: p.id, nome: p.nome, tipo: p.tipo, id_atendido: p.id_atendido,
+  polo: null, lado, sem_triagem: false, pode_editar: p.pode_editar,
+  ficha_visivel: false, origem: "processo",
+});
+async function processoComPartes(page, overrides = {}) {
+  const ctx = await setup(page, overrides);
+  const chamadas = [];
+  const nomes = { 5: [], 6: [] };
+  const processo = {
+    id: 91, especie: "Ação", numero: "0000001-00.2026.8.13.0000", id_caso: null,
+    unidade_id: 1, status: true, id_criado_por: 1, total_publicacoes: 0, etiquetas: [],
+    partes: [vinculo(parteSemAtendido, "adversario"), vinculo(parteLigada, "representado")],
+  };
+  await page.route("**/api/processos/91", (r) => r.fulfill({ json: { success: true, data: processo } }));
+  await page.route(/\/api\/partes\/\d+(\/.*)?$/, async (route) => {
+    const req = route.request();
+    const [, id, resto] = new URL(req.url()).pathname.match(/\/api\/partes\/(\d+)(\/.*)?$/);
+    chamadas.push({ metodo: req.method(), caminho: resto ?? "", corpo: req.postDataJSON?.() ?? null });
+    const parte = { 5: parteSemAtendido, 6: parteLigada }[id];
+    let data = parte;
+    if (resto === "/nomes" && req.method() === "POST") {
+      nomes[id] = [...nomes[id], { id: 70 + nomes[id].length, nome: req.postDataJSON().nome }];
+      return route.fulfill({ status: 201, json: { success: true, data: nomes[id] } });
+    }
+    if (resto === "/nomes") data = nomes[id];
+    if (resto === "/auditoria")
+      data = [{
+        id: 1, criado_em: "2026-12-07T12:00:00Z", id_usuario: 1, autor: "Admin Teste",
+        unidade_id: 1, entidade: "parte", id_entidade: Number(id), origem: "tela_partes",
+        acao: "criar", antes: null, depois: { nome: parte.nome, cnpj: parte.cnpj },
+      }];
+    if (resto === "/desvincular") data = { ...parte, id_atendido: null };
+    await route.fulfill({ json: { success: true, data } });
+  });
+  await page.goto("/processos/91");
+  return { ...ctx, chamadas };
+}
+
+test("partes: cadastro por documento de atendido não grava parte e leva o documento ao processo", async ({ page }) => {
+  const { errors } = await setup(page);
+  let processoEnviado;
+  await page.route("**/api/partes", (route) =>
+    route.fulfill({ status: 201, json: { success: true, data: {
+      parte: null,
+      candidata: { id_parte: null, id_atendido: 11, nome: "Pessoa Teste", tipo: "fisica", sem_triagem: false },
+      aviso: { codigo: "documento_de_atendido", id_atendido: 11, nome: "Pessoa Teste",
+        unidade: "Belo Horizonte", mensagem: "O documento é de Pessoa Teste: a parte é esse cadastro." },
+    } } }));
+  await page.route("**/api/processos", async (route) => {
+    processoEnviado = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { success: true, data: { id: 92 } } });
+  });
+  await page.goto("/processos/novo");
+  await page.getByRole("combobox").filter({ hasText: "Espécie" }).click();
+  await page.getByRole("option").first().click();
+  await page.getByRole("button", { name: "Cadastrar parte" }).click();
+  await page.locator("#parte-nome").fill("Nome digitado");
+  await page.locator("#parte-cpf").fill("529.982.247-25");
+  await page.getByRole("button", { name: "Cadastrar", exact: true }).click();
+  await expect(page.getByLabel("Lado de Pessoa Teste")).toHaveText(/Adversário/);
+  await page.getByRole("button", { name: "Criar Processo" }).click();
+  await expect.poll(() => processoEnviado).toBeTruthy();
+  expect(processoEnviado.partes).toEqual([
+    { id_atendido: 11, documento: "52998224725", polo: null, lado: "adversario" },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test("partes: variações da parte sem atendido no diálogo de edição", async ({ page }) => {
+  const { chamadas, errors } = await processoComPartes(page);
+  await page.getByLabel("Editar dados de Banco Fictício").click();
+  await expect(page.getByText("Nenhuma variação cadastrada.")).toBeVisible();
+  await page.getByLabel("Nova variação do nome").fill("BF Sigla");
+  await page.getByRole("button", { name: "Adicionar", exact: true }).click();
+  await expect(page.getByRole("dialog").getByText("BF Sigla")).toBeVisible();
+  expect(chamadas).toContainEqual({ metodo: "POST", caminho: "/nomes", corpo: { nome: "BF Sigla" } });
+  expect(errors).toEqual([]);
+});
+
+test("partes: admin vê histórico com documento inteiro e desvincula com confirmação", async ({ page }) => {
+  const { chamadas, errors } = await processoComPartes(page);
+  await page.getByLabel("Editar dados de Banco Fictício").click();
+  await expect(page.getByRole("button", { name: "Desvincular do atendido" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Ver histórico" }).click();
+  const historico = page.getByRole("region", { name: "Histórico da parte" });
+  await expect(historico.getByText("Criou")).toBeVisible();
+  await expect(historico.getByText(/Admin Teste · Tela de partes/)).toBeVisible();
+  await expect(historico.getByText("11222333000181")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByLabel("Editar dados de Pessoa Teste").click();
+  await page.getByRole("button", { name: "Desvincular do atendido" }).click();
+  const confirmacao = page.getByRole("alertdialog");
+  await expect(confirmacao).toContainText("Desvincular Pessoa Teste do atendido?");
+  await confirmacao.getByRole("button", { name: "Cancelar" }).click();
+  expect(chamadas.filter((c) => c.caminho === "/desvincular")).toEqual([]);
+  await page.getByRole("button", { name: "Desvincular do atendido" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Desvincular", exact: true }).click();
+  await expect.poll(() => chamadas.filter((c) => c.caminho === "/desvincular").length).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("partes: quem não é admin não vê histórico nem desvincular", async ({ page }) => {
+  const { chamadas } = await processoComPartes(page, { user: { ...user, urole: "orient" } });
+  await page.getByLabel("Editar dados de Pessoa Teste").click();
+  await expect(page.getByLabel("Nova variação do nome")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ver histórico" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Desvincular do atendido" })).toHaveCount(0);
+  expect(chamadas.filter((c) => c.caminho === "/auditoria")).toEqual([]);
+});
+
 for (const tipo of ['oab', 'parte', 'processo']) {
   test(`DJEN: buscar todos os ${tipo} ativos continua após falha`, async ({ page }) => {
     await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
@@ -1842,7 +1964,9 @@ test('DJEN fora da demonstração: sem nota de publicações fictícias', async 
 });
 async function setupProcesso(page, falhar = false) {
   const estado = {
-    processo: { id: 51, id_caso: 21, unidade_id: 1, especie: "Ação", numero: null, identificacao: "Processo Teste", link: null, status: true, id_criado_por: 1, partes: [], etiquetas: [], total_publicacoes: 0 },
+    processo: { id: 51, id_caso: 21, unidade_id: 1, especie: "Ação", numero: null, identificacao: "Processo Teste", link: null, status: true, id_criado_por: 1, etiquetas: [], total_publicacoes: 0,
+      partes: [{ id: 1, id_parte: 7, nome: "Pessoa Teste", tipo: "fisica", id_atendido: 11, polo: "ativo", lado: "representado",
+        sem_triagem: false, pode_editar: true, ficha_visivel: true, origem: "processo" }] },
     enviado: null,
     errors: (await setup(page)).errors,
   };
@@ -1881,10 +2005,36 @@ test("processo de caso: salvar volta para a visualização com o valor novo e um
   await page.locator('[name="link"]').fill("https://www.tjmg.jus.br");
   await page.getByRole("button", { name: "Salvar Alterações" }).click();
   await expect(page).toHaveURL(/\/processos\/51$/);
-  // Processo de caso: as partes vêm do caso e não vão no PUT.
-  expect(estado.enviado).not.toHaveProperty("partes");
+  // Processo de caso também edita as partes (F3 do PR #467): seguem no PUT como estavam.
+  expect(estado.enviado.partes).toEqual([{ id_parte: 7, polo: "ativo", lado: "representado" }]);
   await expect(page.locator('a[href="https://www.tjmg.jus.br"]')).toBeVisible();
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+test("processo de caso: diálogo do caso carrega e grava as partes (F3)", async ({ page }) => {
+  const { errors } = await setup(page, {
+    caso: { ...caso, pode_editar_processos: true, processos: [{ id: 51, especie: "Ação", numero: null, status: true, id_caso: 21 }] },
+  });
+  let enviado;
+  const detalhe = {
+    id: 51, id_caso: 21, unidade_id: 1, especie: "Ação", numero: null, status: true, id_criado_por: 1,
+    etiquetas: [], total_publicacoes: 0,
+    partes: [{ id: 1, id_parte: 7, nome: "Pessoa Teste", tipo: "fisica", id_atendido: 11, polo: null, lado: "representado",
+      sem_triagem: false, pode_editar: true, ficha_visivel: true, origem: "processo" }],
+  };
+  await page.route("**/api/processos/51", async (route) => {
+    if (route.request().method() === "PUT") enviado = route.request().postDataJSON();
+    await route.fulfill({ json: { success: true, data: detalhe } });
+  });
+  await page.goto("/casos/21");
+  await page.locator('button[title="Editar"]').click();
+  const dialogo = page.getByRole("dialog");
+  await expect(dialogo.getByLabel("Lado de Pessoa Teste")).toHaveText(/Representado/);
+  await dialogo.getByLabel("Polo de Pessoa Teste").click();
+  await page.getByRole("option", { name: /ativo/i }).click();
+  await dialogo.getByRole("button", { name: "Salvar Alterações" }).click();
+  await expect.poll(() => enviado).toBeTruthy();
+  expect(enviado.partes).toEqual([{ id_parte: 7, polo: "ativo", lado: "representado" }]);
   expect(errors).toEqual([]);
 });
 test("processo de caso: erro ao salvar mantém a edição e mostra um aviso só", async ({ page }) => {

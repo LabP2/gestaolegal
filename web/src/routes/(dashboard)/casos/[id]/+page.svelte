@@ -722,6 +722,7 @@
 <EventoDialog {eventoFormData} bind:open={eventoDialogOpen} onSuccess={refreshEventos} />
 <ProcessoDialog
 	casoId={caso.id}
+	clientes={caso.clientes ?? []}
 	processo={editingProcesso}
 	formData={data.processoFormData}
 	bind:open={processoDialogOpen}

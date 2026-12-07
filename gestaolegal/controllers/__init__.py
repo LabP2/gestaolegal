@@ -12,6 +12,7 @@ from .orientacao_juridica_controller import (
     orientacao_juridica_controller as orientacao_juridica_controller_api,
 )
 from .plantao_controller import plantao_controller
+from .parte_controller import parte_controller
 from .processo_controller import processo_controller
 from .plataforma_controller import plataforma_controller
 from .presenca_controller import presenca_controller
@@ -43,5 +44,6 @@ routes = [
     (djen_controller, "/api"),
     # Lista geral e processo sem caso (docs/plano-processos-avulsos.md, §3).
     (processo_controller, "/api/processos"),
+    (parte_controller, "/api/partes"),
     (etiqueta_controller, "/api/etiquetas"),
 ]

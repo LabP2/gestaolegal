@@ -1,6 +1,9 @@
 <script lang="ts">
 	import ProcessoForm from '#lib/forms/processo-form.svelte';
-	import PartesEditor, { type ParteEditavel } from '#lib/components/processos/partes-editor.svelte';
+	import PartesEditor, {
+		partesParaApi,
+		type ParteEditavel
+	} from '#lib/components/processos/partes-editor.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { api } from '#lib/api-client.ts';
 	import { goto } from '$app/navigation';
@@ -12,13 +15,9 @@
 	let partes = $state<ParteEditavel[]>([]);
 
 	async function salvar(dados: Record<string, unknown>) {
-		if (partes.length === 0) {
-			throw new ApiException('Informe pelo menos uma parte do processo', 'VALIDATION_ERROR');
-		}
-		return api.post<Processo>('processos', {
-			...dados,
-			partes: partes.map((p) => ({ id_atendido: p.id_atendido, polo: p.polo }))
-		});
+		const corpo = partesParaApi(partes);
+		if (corpo.erro) throw new ApiException(corpo.erro, 'VALIDATION_ERROR');
+		return api.post<Processo>('processos', { ...dados, partes: corpo.partes });
 	}
 </script>
 

@@ -291,7 +291,9 @@
 			for (let i = 0; i < marcados.length; i += LOTE_IMPORTACAO) {
 				const lote = await api.post<ImportacaoBuscaParte>('djen/busca-parte/importar', {
 					...corpoDoLote(marcados.slice(i, i + LOTE_IMPORTACAO)),
-					id_atendido: parteId ? Number(parteId) : null
+					id_atendido: parteId ? Number(parteId) : null,
+					// O atendido escolhido é quem a DAJ representa no processo criado.
+					...(parteId ? { lado: 'representado' } : {})
 				});
 				r.novas += lote.novas;
 				r.atualizadas += lote.atualizadas;

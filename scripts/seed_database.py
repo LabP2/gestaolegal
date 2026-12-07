@@ -400,8 +400,11 @@ class Seed:
                     vara="Vara de demonstração", data_distribuicao=hoje,
                     obs="Processo fictício, sem número judicial real.")
                 self.numerar_processo(processo, numero)
+                # Partes do processo: catálogo `partes` (docs/plano-partes-processo.md).
+                parte = self.garantir("partes", {"id_atendido": atendido}, tipo="fisica",
+                                      criado_em=agora)
                 self.garantir("processo_partes", {"id_processo": processo, "id_atendido": atendido},
-                              polo="ativo")
+                              polo="ativo", id_parte=parte, lado="representado")
                 for numero, (tipo, dias, descricao) in enumerate((
                     ("reuniao", -7, "Entrevista inicial"),
                     ("audencia", 7, "Audiência de conciliação"),

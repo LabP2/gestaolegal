@@ -2,7 +2,6 @@ from datetime import date
 from typing import Any, NoReturn
 import re
 
-from sqlalchemy import delete as sql_delete
 from sqlalchemy import func, insert, or_, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
@@ -10,16 +9,12 @@ from sqlalchemy.exc import IntegrityError
 
 from gestaolegal.common import PageParams, PaginatedResult
 from gestaolegal.database.tables import (
-    atendido_nomes,
-    atendidos,
     casos,
-    casos_atendidos,
     djen_comunicacoes,
     processo_etiquetas,
-    processo_partes,
     processos,
 )
-from gestaolegal.models.processo import ParteProcesso, Processo, ProcessoListItem
+from gestaolegal.models.processo import Processo, ProcessoListItem
 from gestaolegal.exceptions import ValidationException
 from gestaolegal.repositories.repository import (
     filtro_unidade,
@@ -145,6 +140,8 @@ class ProcessoRepository(BaseRepository):
         return result.lastrowid
 
     def update(self, id: int, data: dict[str, Any]) -> None:
+        if not data:  # PUT só com as partes
+            return
         stmt = self.escopo(
             sql_update(processos).where(processos.c.id == id), processos
         ).values(**data)
@@ -178,20 +175,6 @@ class ProcessoRepository(BaseRepository):
     def participa_do_caso(self, caso_id: int, usuario_id: int) -> bool:
         stmt = self._casos_do_participante(usuario_id).where(casos.c.id == caso_id)
         return self.session.execute(stmt).first() is not None
-
-    def _atendidos_com_nome(self, termo: str):
-        """Ids dos atendidos cujo nome, ou uma variação do nome, contém o termo."""
-        padrao = f"%{termo}%"
-        variacoes = self.escopo(
-            select(atendido_nomes.c.id_atendido).where(atendido_nomes.c.nome.ilike(padrao)),
-            atendido_nomes,
-        )
-        return self.escopo(
-            select(atendidos.c.id).where(
-                or_(atendidos.c.nome.ilike(padrao), atendidos.c.id.in_(variacoes))
-            ),
-            atendidos,
-        )
 
     def listar(
         self,
@@ -255,20 +238,9 @@ class ProcessoRepository(BaseRepository):
                 condicoes.append(t.c.numero_cnj.like(f"%{digitos}%"))
             stmt = stmt.where(or_(*condicoes))
         if parte:
-            com_nome = self._atendidos_com_nome(parte)
-            das_partes = self.escopo(
-                select(processo_partes.c.id_processo).where(
-                    processo_partes.c.id_atendido.in_(com_nome)
-                ),
-                processo_partes,
-            )
-            dos_casos = self.escopo(
-                select(casos_atendidos.c.id_caso).where(
-                    casos_atendidos.c.id_atendido.in_(self._atendidos_com_nome(parte))
-                ),
-                casos_atendidos,
-            )
-            stmt = stmt.where(or_(t.c.id.in_(das_partes), t.c.id_caso.in_(dos_casos)))
+            from gestaolegal.repositories.parte_repository import PartesRepository
+
+            stmt = stmt.where(t.c.id.in_(PartesRepository().processos_com_nome(parte)))
         stmt = stmt.order_by(t.c.data_distribuicao.desc(), t.c.id.desc())
         stmt = self._apply_pagination(stmt, page_params)
         rows = self.session.execute(stmt).mappings().all()
@@ -281,49 +253,6 @@ class ProcessoRepository(BaseRepository):
             items=items, total=total, page=page_params["page"], per_page=page_params["per_page"]
         )
 
-    def nomes_das_partes(self, itens: list[tuple[int, int | None]]) -> dict[int, list[str]]:
-        """{id do processo: nomes das partes}, para (id, id_caso) da página.
-
-        Sem caso, as partes vêm de `processo_partes`; com caso, do caso.
-        """
-        nomes: dict[int, list[str]] = {pid: [] for pid, _ in itens}
-        if not itens:
-            return nomes
-        stmt = self.escopo(
-            select(processo_partes.c.id_processo, atendidos.c.nome)
-            .join(
-                atendidos,
-                (atendidos.c.id == processo_partes.c.id_atendido)
-                & self.no_tenant(atendidos),
-            )
-            .where(processo_partes.c.id_processo.in_(list(nomes)))
-            .order_by(processo_partes.c.id),
-            processo_partes,
-        )
-        for row in self.session.execute(stmt):
-            nomes[row.id_processo].append(row.nome)
-        por_caso: dict[int, list[int]] = {}
-        for pid, caso_id in itens:
-            if caso_id is not None:
-                por_caso.setdefault(caso_id, []).append(pid)
-        if por_caso:
-            stmt = self.escopo(
-                select(casos_atendidos.c.id_caso, atendidos.c.nome)
-                .join(
-                    atendidos,
-                    (atendidos.c.id == casos_atendidos.c.id_atendido)
-                    & self.no_tenant(atendidos),
-                )
-                .where(casos_atendidos.c.id_caso.in_(list(por_caso)))
-                .order_by(atendidos.c.nome),
-                casos_atendidos,
-            )
-            for row in self.session.execute(stmt):
-                for pid in por_caso[row.id_caso]:
-                    if row.nome not in nomes[pid]:
-                        nomes[pid].append(row.nome)
-        return nomes
-
     def total_publicacoes(self, ids: list[int]) -> dict[int, int]:
         """Publicações do DJEN vinculadas a cada processo."""
         if not ids:
@@ -335,79 +264,3 @@ class ProcessoRepository(BaseRepository):
             djen_comunicacoes,
         )
         return {row.id_processo: row.total for row in self.session.execute(stmt)}
-
-    def partes(self, processo: Processo) -> list[ParteProcesso]:
-        stmt = self.escopo(
-            select(
-                processo_partes.c.id,
-                processo_partes.c.id_atendido,
-                processo_partes.c.polo,
-                atendidos.c.nome,
-                atendidos.c.sem_triagem,
-            )
-            .join(
-                atendidos,
-                (atendidos.c.id == processo_partes.c.id_atendido)
-                & self.no_tenant(atendidos),
-            )
-            .where(processo_partes.c.id_processo == processo.id)
-            .order_by(processo_partes.c.id),
-            processo_partes,
-        )
-        resultado = [
-            ParteProcesso(
-                id=r.id,
-                id_atendido=r.id_atendido,
-                nome=r.nome,
-                polo=r.polo,
-                sem_triagem=bool(r.sem_triagem),
-                origem="processo",
-            )
-            for r in self.session.execute(stmt)
-        ]
-        if processo.id_caso is not None:
-            stmt = self.escopo(
-                select(atendidos.c.id, atendidos.c.nome, atendidos.c.sem_triagem)
-                .join(
-                    casos_atendidos,
-                    (casos_atendidos.c.id_atendido == atendidos.c.id)
-                    & self.no_tenant(casos_atendidos),
-                )
-                .where(casos_atendidos.c.id_caso == processo.id_caso)
-                .order_by(atendidos.c.nome),
-                atendidos,
-            )
-            ja = {p.id_atendido for p in resultado}
-            resultado += [
-                ParteProcesso(
-                    id_atendido=r.id,
-                    nome=r.nome,
-                    sem_triagem=bool(r.sem_triagem),
-                    origem="caso",
-                )
-                for r in self.session.execute(stmt)
-                if r.id not in ja
-            ]
-        return resultado
-
-    def definir_partes(self, processo_id: int, partes: list[dict[str, Any]]) -> None:
-        """Troca as partes do processo pelas informadas."""
-        self.session.execute(
-            self.escopo(
-                sql_delete(processo_partes).where(processo_partes.c.id_processo == processo_id),
-                processo_partes,
-            )
-        )
-        for parte in partes:
-            self.session.execute(
-                insert(processo_partes).values(
-                    **self.valores(
-                        {
-                            "id_processo": processo_id,
-                            "id_atendido": parte["id_atendido"],
-                            "polo": parte.get("polo"),
-                        }
-                    )
-                )
-            )
-        self.session.flush()

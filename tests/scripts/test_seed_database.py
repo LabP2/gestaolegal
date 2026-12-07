@@ -353,6 +353,15 @@ def test_atendido_do_caso_e_parte_ativa_do_processo(engine):
                          .join(links, links.c.id_caso == processos.c.id_caso))
         ).mappings().all()
     assert len(rows) == 6
+    with engine.connect() as conn:
+        catalogo = {
+            r["id"]: r["id_atendido"]
+            for r in conn.execute(select(metadata.tables["partes"])).mappings()
+        }
+        vinculos = conn.execute(select(partes)).mappings().all()
+    for v in vinculos:
+        assert v["lado"] == "representado"
+        assert catalogo[v["id_parte"]] == v["id_atendido"]
     for r in rows:
         assert r["polo"] == "ativo"
         assert r["tenant_id"] == r["tp"]

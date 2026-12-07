@@ -1,0 +1,109 @@
+"""Catálogo de partes (docs/plano-partes-processo.md, §7.1). Montado em `/api/partes`.
+
+Leitura para quem vê processos; a edição é decidida no `ParteService`
+(`pode_editar`), não só aqui.
+"""
+
+from typing import Any
+
+from flask import Blueprint, request
+
+from gestaolegal.exceptions import ValidationException
+from gestaolegal.models.parte_input import ParteCreateInput, ParteUpdateInput
+from gestaolegal.services.parte_service import (
+    PAPEIS_PARTICIPANTE,
+    PAPEIS_SEM_CASO,
+    ParteService,
+)
+from gestaolegal.utils.api_decorators import authorized
+from gestaolegal.utils.api_response import success_response
+from gestaolegal.utils.request_context import RequestContext
+
+parte_controller = Blueprint("parte_api", __name__)
+
+PAPEIS_LEITURA = PAPEIS_SEM_CASO + PAPEIS_PARTICIPANTE
+
+
+def _corpo() -> dict[str, Any]:
+    corpo = request.get_json(silent=True)
+    if not isinstance(corpo, dict):
+        raise ValidationException("Corpo da requisição inválido")
+    return corpo
+
+
+@parte_controller.route("", methods=["GET"])
+@authorized(*PAPEIS_LEITURA)
+def buscar():
+    return success_response(
+        data=ParteService().buscar(request.args.get("q"), request.args.get("documento"))
+    )
+
+
+@parte_controller.route("", methods=["POST"])
+@authorized(*PAPEIS_LEITURA)
+def criar():
+    resultado = ParteService().criar(
+        ParteCreateInput.model_validate(_corpo()), RequestContext.get_current_user()
+    )
+    return success_response(data=resultado, message="Parte cadastrada", status_code=201)
+
+
+@parte_controller.route("/<int:id>", methods=["GET"])
+@authorized(*PAPEIS_LEITURA)
+def detalhe(id: int):
+    return success_response(data=ParteService().detalhe(id, RequestContext.get_current_user()))
+
+
+@parte_controller.route("/<int:id>", methods=["PUT"])
+@authorized(*PAPEIS_LEITURA)
+def editar(id: int):
+    resultado = ParteService().editar(
+        id, ParteUpdateInput.model_validate(_corpo()), RequestContext.get_current_user()
+    )
+    return success_response(data=resultado, message="Parte atualizada")
+
+
+@parte_controller.route("/<int:id>/ligar", methods=["POST"])
+@authorized(*PAPEIS_LEITURA)
+def ligar(id: int):
+    parte = ParteService().ligar(
+        id, _corpo().get("id_atendido"), RequestContext.get_current_user()
+    )
+    return success_response(data=parte, message="Parte ligada ao atendido")
+
+
+@parte_controller.route("/<int:id>/desvincular", methods=["POST"])
+@authorized("admin")
+def desvincular(id: int):
+    parte = ParteService().desvincular(id, RequestContext.get_current_user())
+    return success_response(data=parte, message="Parte desvinculada do atendido")
+
+
+@parte_controller.route("/<int:id>/auditoria", methods=["GET"])
+@authorized("admin")
+def auditoria(id: int):
+    return success_response(
+        data=ParteService().auditoria(id, RequestContext.get_current_user())
+    )
+
+
+@parte_controller.route("/<int:id>/nomes", methods=["GET"])
+@authorized(*PAPEIS_LEITURA)
+def listar_nomes(id: int):
+    return success_response(data=ParteService().nomes(id))
+
+
+@parte_controller.route("/<int:id>/nomes", methods=["POST"])
+@authorized(*PAPEIS_LEITURA)
+def adicionar_nome(id: int):
+    nomes = ParteService().adicionar_nome(
+        id, _corpo().get("nome"), "tela_partes", RequestContext.get_current_user()
+    )
+    return success_response(data=nomes, message="Nome adicionado", status_code=201)
+
+
+@parte_controller.route("/<int:id>/nomes/<int:nome_id>", methods=["DELETE"])
+@authorized(*PAPEIS_LEITURA)
+def remover_nome(id: int, nome_id: int):
+    ParteService().remover_nome(id, nome_id, "tela_partes", RequestContext.get_current_user())
+    return success_response(message="Nome removido")

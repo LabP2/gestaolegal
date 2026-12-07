@@ -16,7 +16,7 @@ from gestaolegal.models.lembrete_input import (
     LembreteCreateInput,
     LembreteUpdateInput,
 )
-from gestaolegal.models.processo_input import ProcessoCreateInput
+from gestaolegal.models.processo_input import ParteInput, ProcessoCreateInput
 from gestaolegal.models.user import UserInfo
 from gestaolegal.services import private_file_storage
 from gestaolegal.services.caso_service import CasoService
@@ -213,6 +213,15 @@ def indeferir_lote():
     )
 
 
+def _partes(brutas: Any) -> list[ParteInput] | None:
+    """`partes` opcional nas rotas de processo de caso (plano das partes, §7.1)."""
+    if brutas is None:
+        return None
+    if not isinstance(brutas, list):
+        raise ValidationException("Partes inválidas", field="partes")
+    return [ParteInput.model_validate(p) for p in brutas]
+
+
 @caso_controller.route("/<int:caso_id>/processos", methods=["GET"])
 @authenticated
 def get_processos_by_caso(caso_id: int):
@@ -242,11 +251,13 @@ def create_processo(caso_id: int):
     processo_service = ProcessoService()
 
     json_data = cast(dict[str, Any], request.get_json(force=True))
+    partes = _partes(json_data.pop("partes", None))
     processo_input = ProcessoCreateInput(**json_data)
     processo = processo_service.create(
         caso_id=caso_id,
         processo_input=processo_input,
         criado_por_id=current_user.id,
+        partes=partes,
     )
 
     return success_response(

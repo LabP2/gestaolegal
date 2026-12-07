@@ -139,11 +139,12 @@ def test_migrations_com_dois_npjs(mysql_descartavel):
     with pytest.raises(RuntimeError, match="Remova-os antes do downgrade"):
         command.downgrade(cfg, "a0b1c2d3e4f5")
     command.upgrade(cfg, "head")
-    # O ciclo de downgrade apagou as tabelas posteriores à M2 (partes do
-    # processo, OAB do DJEN): o seed as completa, e só elas, e a reexecução
-    # seguinte não cria nada.
+    # O ciclo de downgrade apagou as tabelas posteriores à M2. As partes do
+    # processo voltam pela própria migration b8c4d2e6f1a3, que as recria a
+    # partir dos casos; a OAB do DJEN, o seed completa, e só ela. A
+    # reexecução seguinte não cria nada.
     criados = seed_database(engine, senha="123456", tenants=("daj-ufmg", "npj-demo"))
-    assert set(criados) == {"processo_partes", "djen_oabs"}
+    assert set(criados) == {"djen_oabs"}
     assert not seed_database(engine, senha="123456", tenants=("daj-ufmg", "npj-demo"))
 
 
