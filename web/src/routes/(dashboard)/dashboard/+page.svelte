@@ -208,6 +208,11 @@
 		return mes ? `${mes}/${ano}` : ano;
 	}
 
+	/** "< 5" na suprimida; "oculto" na complementar, que pode valer 5 ou mais. */
+	function oculto(item: { suprimido: boolean; complementar: boolean }): string | null {
+		return item.complementar ? 'oculto' : item.suprimido ? '< 5' : null;
+	}
+
 	/** Frase visível com o total e a maior categoria (nunca uma suprimida). */
 	function resumo(dimensao: string, dist: Distribuicao, unidade: string): string {
 		const total = `${numero(dist.total)} ${unidade}`;
@@ -270,11 +275,11 @@
 						rotulo={titulo}
 						categorias={dist.itens.map((i) => nome(dimensao, i))}
 						series={[{ nome: 'Quantidade', valores: dist.itens.map((i) => i.quantidade ?? 0) }]}
-						suprimidos={dist.itens.map((i) => i.suprimido)}
+						ocultos={dist.itens.map(oculto)}
 					/>
 					{@render tabela(
 						[titulo.split(' por ')[1] ?? 'Categoria', 'Quantidade'],
-						dist.itens.map((i) => [nome(dimensao, i), numero(i.quantidade)])
+						dist.itens.map((i) => [nome(dimensao, i), oculto(i) ?? numero(i.quantidade)])
 					)}
 				{/if}
 			</Card.Content>
@@ -295,6 +300,7 @@
 						rotulo={titulo}
 						periodos={dados.itens.map((i) => mesAno(i.periodo))}
 						valores={dados.itens.map((i) => i.quantidade)}
+						ocultos={dados.itens.map(oculto)}
 						{parcial}
 					/>
 					{#if parcial}
@@ -302,7 +308,7 @@
 					{/if}
 					{@render tabela(
 						['Mês', 'Quantidade'],
-						dados.itens.map((i) => [mesAno(i.periodo), numero(i.quantidade)])
+						dados.itens.map((i) => [mesAno(i.periodo), oculto(i) ?? numero(i.quantidade)])
 					)}
 				{/if}
 			</Card.Content>
@@ -393,9 +399,9 @@
 
 	{#if data.aba === 'atendimento'}
 		{@render totais([
-			{ rotulo: 'Casos no período', valor: ind.casos?.total ?? 0 },
-			{ rotulo: 'Orientações no período', valor: ind.orientacoes?.total ?? 0 },
-			{ rotulo: 'Pessoas atendidas no período', valor: ind.atendidos?.total ?? 0 },
+			{ rotulo: 'Casos no período', valor: ind.casos?.total ?? null },
+			{ rotulo: 'Orientações no período', valor: ind.orientacoes?.total ?? null },
+			{ rotulo: 'Pessoas atendidas no período', valor: ind.atendidos?.total ?? null },
 			{ rotulo: 'Equipe ativa na unidade', valor: dashboard.totais.usuarios_ativos }
 		])}
 		{#if filtroPessoa}
@@ -530,7 +536,7 @@
 			)}
 		</div>
 	{:else if data.aba === 'equipe'}
-		{@render totais([{ rotulo: 'Equipe ativa na unidade', valor: ind.equipe?.total ?? 0 }])}
+		{@render totais([{ rotulo: 'Equipe ativa na unidade', valor: ind.equipe?.total ?? null }])}
 		{@render distribuicao('Equipe ativa por papel', 'urole', ind.equipe, 'usuários')}
 	{/if}
 </div>

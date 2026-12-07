@@ -298,7 +298,7 @@ class TestSerie:
         _orientacao(app, pessoas=[p1])
         _orientacao(app, pessoas=[p1], data=datetime(2031, 8, 1, 12))
         data = _ok(client, auth_headers, "serie", metrica="atendidos", granularidade="ano")
-        assert data["itens"] == [{"periodo": "2031", "quantidade": 2, "suprimido": False}]
+        assert data["itens"] == [{"periodo": "2031", "quantidade": 2, "suprimido": False, "complementar": False}]
         assert data["total"] == 2
 
     def test_orientacoes_ignoram_excluidas_e_fora_do_periodo(self, client, app, auth_headers):
@@ -372,12 +372,49 @@ def _cinco(app, **ficha):
 class TestPerfil:
     def test_suprime_de_1_a_4_e_total_exato(self, client, app, auth_headers):
         _cinco(app, sexo="F")
+        _cinco(app, raca="branca")
+        _caso(app, pessoas=[_pessoa(app, ficha={"sexo": "M", "raca": "preta"})])
+        _caso(app, pessoas=[_pessoa(app, ficha={"sexo": "M", "raca": "preta"})])
+        _caso(app, pessoas=[_pessoa(app)])
+        dist, data = _dist(client, auth_headers, "casos", "sexo")
+        assert dist == {"F": 10, "M": None, "sem_ficha": None}
+        assert [i["suprimido"] for i in data["itens"]] == [False, True, True]
+        assert data["total"] == 13
+
+    def test_primarias_todas_1_exigem_complementar(self, client, app, auth_headers):
+        # M=1 e sem ficha=1: total menos F revelaria que as duas valem 1.
+        _cinco(app, sexo="F")
         _caso(app, pessoas=[_pessoa(app, ficha={"sexo": "M"})])
         _caso(app, pessoas=[_pessoa(app)])
         dist, data = _dist(client, auth_headers, "casos", "sexo")
-        assert dist == {"F": 5, "M": None, "sem_ficha": None}
-        assert [i["suprimido"] for i in data["itens"]] == [False, True, True]
+        assert dist == {"F": None, "M": None, "sem_ficha": None}
+        assert [i["complementar"] for i in data["itens"]] == [True, False, False]
         assert data["total"] == 7
+
+    def test_uma_suprimida_esconde_a_menor_visivel(self, client, app, auth_headers):
+        """Relatório do PR #469: total 10, F=6 e M "< 5" deixavam inferir M=4."""
+        for _ in range(6):
+            _caso(app, pessoas=[_pessoa(app, ficha={"sexo": "F"})])
+        for _ in range(4):
+            _caso(app, pessoas=[_pessoa(app, ficha={"sexo": "M"})])
+        dist, data = _dist(client, auth_headers, "casos", "sexo")
+        assert dist == {"F": None, "M": None}
+        assert {i["chave"]: i["complementar"] for i in data["itens"]} == {"F": True, "M": False}
+        assert data["total"] == 10
+
+    def test_unica_categoria_suprimida_esconde_o_total(self, client, app, auth_headers):
+        """Relatório do PR #469: filtro Cível/BH com 4 pessoas publicava total 4."""
+        for _ in range(4):
+            _caso(app, area_direito="civel", pessoas=[_pessoa(app, ficha={"raca": "parda"})])
+        _cinco(app, raca="branca")  # Outra área: fica fora do filtro.
+        _, data = _dist(client, auth_headers, "casos", "raca", areas="civel")
+        assert data["itens"] == [
+            {"chave": "parda", "quantidade": None, "suprimido": True, "complementar": False}
+        ]
+        assert data["total"] is None
+        serie = _ok(client, auth_headers, "serie", metrica="casos", areas="civel", raca="parda")
+        assert serie["total"] is None
+        assert all(i["quantidade"] in (0, None) for i in serie["itens"])
 
     def test_valor_fora_do_vocabulario_vira_outra(self, client, app, auth_headers):
         _cinco(app, raca="verde")
@@ -436,14 +473,17 @@ class TestPerfil:
 
         casos_f = _dist(client, auth_headers, "casos", "area", sexo="F")[1]
         assert casos_f["total"] == 5
-        assert casos_f["itens"] == [{"chave": "penal", "quantidade": 5, "suprimido": False}]
+        assert casos_f["itens"] == [{"chave": "penal", "quantidade": 5, "suprimido": False, "complementar": False}]
         assert _ok(client, auth_headers, "serie", metrica="atendidos", sexo="M")["total"] == 6
         # O total é exato mesmo com filtro de perfil; as células pequenas não.
         so_m = _ok(client, auth_headers, "serie", metrica="casos", sexo="M", granularidade="ano")
         assert so_m["total"] == 6
         _caso(app, pessoas=[_pessoa(app, ficha={"sexo": "O"})])
         so_o = _dist(client, auth_headers, "casos", "area", sexo="O")[1]
-        assert so_o["itens"] == [{"chave": "penal", "quantidade": None, "suprimido": True}]
+        assert so_o["itens"] == [
+            {"chave": "penal", "quantidade": None, "suprimido": True, "complementar": False}
+        ]
+        assert so_o["total"] is None
 
     def test_atendidos_por_perfil_inclui_orientacoes(self, client, app, auth_headers):
         pessoas = [_pessoa(app) for _ in range(5)]

@@ -11,12 +11,14 @@
 		rotulo,
 		periodos,
 		valores,
+		ocultos = [],
 		parcial = false
 	}: {
 		rotulo: string;
 		periodos: string[];
-		/** Nulo = contagem suprimida (1 a 4): sem barra, rótulo "< 5". */
+		/** Nulo = contagem oculta: sem barra, rótulo de `ocultos` (ou "< 5"). */
 		valores: (number | null)[];
+		ocultos?: (string | null)[];
 		/** A última coluna ainda está em curso (o período termina hoje). */
 		parcial?: boolean;
 	} = $props();
@@ -83,7 +85,9 @@
 							position: 'top',
 							color: cor.texto,
 							formatter: (p: { dataIndex: number }) =>
-								valores[p.dataIndex] === null ? '< 5' : String(valores[p.dataIndex])
+								valores[p.dataIndex] === null
+									? (ocultos[p.dataIndex] ?? '< 5')
+									: String(valores[p.dataIndex])
 						}
 					}
 				]

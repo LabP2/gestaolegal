@@ -109,10 +109,22 @@ def categoria_perfil(dimensao: str, perfil: dict) -> str | None:
     return valor if valor in (SEXOS if dimensao == "sexo" else RACAS) else OUTRA
 
 
-def suprimir(quantidade: int) -> tuple[int | None, bool]:
-    if 0 < quantidade < LIMIAR_SUPRESSAO:
-        return None, True
-    return quantidade, False
+def suprimir(quantidades: dict) -> tuple[dict, bool]:
+    """Células ocultas (`suprimido` ou `complementar`) e se o total também vai oculto.
+
+    Primária: contagem de 1 a 4. Complementar: com uma só primária (ou primárias
+    que só podem ser todas 1 ou todas 4), o total menos as visíveis revelaria o
+    valor; esconde-se então a menor célula visível não nula. Sem candidata, o
+    total vai oculto.
+    """
+    ocultas = {k: "suprimido" for k, q in quantidades.items() if 0 < q < LIMIAR_SUPRESSAO}
+    soma, n = sum(quantidades[k] for k in ocultas), len(ocultas)
+    if n and (n == 1 or soma in (n, n * (LIMIAR_SUPRESSAO - 1))):
+        visiveis = [k for k, q in quantidades.items() if k not in ocultas and q > 0]
+        if not visiveis:
+            return ocultas, True
+        ocultas[min(visiveis, key=lambda k: quantidades[k])] = "complementar"
+    return ocultas, False
 
 
 class RelatorioService:
@@ -508,7 +520,7 @@ class RelatorioService:
             chaves = sorted(
                 quantidades,
                 key=lambda k: (
-                    -quantidades[k] if not suprime or quantidades[k] >= LIMIAR_SUPRESSAO else 0,
+                    0 if suprime and quantidades[k] < LIMIAR_SUPRESSAO else -quantidades[k],
                     k,
                 ),
             )
@@ -523,11 +535,15 @@ class RelatorioService:
 
     @staticmethod
     def _resposta(itens: list[dict], quantidades: list[int], total: int, suprime: bool):
-        for item, quantidade in zip(itens, quantidades):
-            item["quantidade"], item["suprimido"] = (
-                suprimir(quantidade) if suprime else (quantidade, False)
-            )
-        return {"itens": itens, "total": total}
+        ocultas, total_oculto = (
+            suprimir(dict(enumerate(quantidades))) if suprime else ({}, False)
+        )
+        for i, (item, quantidade) in enumerate(zip(itens, quantidades)):
+            motivo = ocultas.get(i)
+            item["quantidade"] = None if motivo else quantidade
+            item["suprimido"] = motivo is not None
+            item["complementar"] = motivo == "complementar"
+        return {"itens": itens, "total": None if total_oculto else total}
 
     def carga(
         self, papel: str, areas: str | None, pessoas_params: dict[str, str | None]

@@ -11,14 +11,14 @@
 		rotulo,
 		categorias,
 		series,
-		suprimidos = [],
+		ocultos = [],
 		aoClicarCategoria
 	}: {
 		rotulo: string;
 		categorias: string[];
 		series: { nome: string; valores: number[] }[];
-		/** Categorias com contagem suprimida (1 a 4): o rótulo mostra "< 5". */
-		suprimidos?: boolean[];
+		/** Rótulo no lugar do número das categorias ocultas ("< 5", "oculto"). */
+		ocultos?: (string | null)[];
 		aoClicarCategoria?: (indice: number) => void;
 	} = $props();
 
@@ -107,7 +107,7 @@
 						position: 'right',
 						color: cor.texto,
 						formatter: (p: { dataIndex: number }) =>
-							suprimidos[p.dataIndex] ? '< 5' : String(totais[p.dataIndex])
+							ocultos[p.dataIndex] ?? String(totais[p.dataIndex])
 					}
 				}))
 			},

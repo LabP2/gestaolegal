@@ -1947,7 +1947,10 @@ const distribuicoesDados = {
     { chave: "F", quantidade: 120, suprimido: false },
     { chave: "M", quantidade: null, suprimido: true },
   ],
-  raca: [{ chave: "parda", quantidade: 80, suprimido: false }],
+  raca: [
+    { chave: "branca", quantidade: null, suprimido: true, complementar: true },
+    { chave: "parda", quantidade: null, suprimido: true, complementar: false },
+  ],
   faixa_renda: [{ chave: "ate_meio_sm", quantidade: 60, suprimido: false }],
   urole: [
     { chave: "orient", quantidade: 3, suprimido: false },
@@ -2265,6 +2268,12 @@ test("dashboard: perfil mostra < 5 no gráfico e na tabela e filtra por sexo", a
   await sexo.getByText("Ver tabela").click();
   await expect(sexo.getByRole("row", { name: /^Feminino 120$/ })).toBeVisible();
   await expect(sexo.getByRole("row", { name: /^Masculino < 5$/ })).toBeVisible();
+  // A complementar não é "< 5": pode valer 5 ou mais.
+  const raca = regiao(page, "Pessoas por raça/cor");
+  await expect(raca.locator("[role=img]")).toContainText("oculto");
+  await raca.getByText("Ver tabela").click();
+  await expect(raca.getByRole("row", { name: /^Branca oculto$/ })).toBeVisible();
+  await expect(raca.getByRole("row", { name: /^Parda < 5$/ })).toBeVisible();
   const dimensoes = pedidosIndicadores.map((p) => p.params.get("dimensao"));
   expect(dimensoes).toEqual(expect.arrayContaining(["sexo", "raca", "faixa_renda"]));
 
