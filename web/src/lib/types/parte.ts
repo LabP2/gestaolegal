@@ -64,3 +64,19 @@ export interface ParteCreateInput {
 
 /** Corpo de `PUT /api/partes/<id>`: ausente fica; `null` limpa. */
 export type ParteUpdateInput = Partial<Omit<ParteCreateInput, 'lado'>>;
+
+/** Item de `GET /api/partes/<id>/auditoria` (só admin; CPF/CNPJ inteiros). */
+export interface AuditoriaParte {
+	id: number;
+	criado_em: string;
+	id_usuario: number | null;
+	/** Nome do usuário; nulo na migração e em scripts. */
+	autor: string | null;
+	unidade_id: number | null;
+	entidade: 'parte' | 'atendido' | 'processo_parte' | 'parte_nome';
+	id_entidade: number;
+	origem: string;
+	acao: string;
+	antes: Record<string, unknown> | null;
+	depois: Record<string, unknown> | null;
+}

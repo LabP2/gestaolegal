@@ -402,7 +402,7 @@
 					rotulo,
 					contexto_ids: contextoId ? [Number(contextoId)] : contextosAvaliados,
 					id_atendido: atendido,
-					lado: atendido === null ? null : 'representado',
+					...(atendido === null ? {} : { lado: 'representado' }),
 					...(acao === 'importar' ? { sem_parte: atendido === null } : {})
 				});
 				concluidas += lote.length;

@@ -293,7 +293,7 @@
 					...corpoDoLote(marcados.slice(i, i + LOTE_IMPORTACAO)),
 					id_atendido: parteId ? Number(parteId) : null,
 					// O atendido escolhido é quem a DAJ representa no processo criado.
-					lado: parteId ? 'representado' : null
+					...(parteId ? { lado: 'representado' } : {})
 				});
 				r.novas += lote.novas;
 				r.atualizadas += lote.atualizadas;

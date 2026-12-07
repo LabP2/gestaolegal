@@ -286,4 +286,9 @@
 	</div>
 </div>
 
-<ParteDialog idParte={parteEmEdicao} bind:open={dialogoParte} onSalvo={refreshAll} />
+<ParteDialog
+	idParte={parteEmEdicao}
+	bind:open={dialogoParte}
+	urole={me.urole}
+	onSalvo={refreshAll}
+/>

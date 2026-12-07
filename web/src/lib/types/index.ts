@@ -47,6 +47,7 @@ export type {
 	ParteCandidata,
 	AvisoParte,
 	ParteGravada,
+	AuditoriaParte,
 	ParteCreateInput,
 	ParteUpdateInput
 } from './parte';

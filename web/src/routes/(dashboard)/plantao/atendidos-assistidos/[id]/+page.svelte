@@ -14,6 +14,7 @@
 	import { formatDateOnly } from '#lib/utils/date.ts';
 	import { siglaNpj } from '#lib/utils/npj.ts';
 	import NomesDjen from '#lib/components/atendidos/nomes-djen.svelte';
+	import { PROCESSO_PAPEIS_SEM_CASO } from '#lib/types/index.ts';
 
 	let { data }: { data: PageData } = $props();
 	const { atendido } = $derived(data);
@@ -231,7 +232,10 @@
 				</Card.Content>
 			</Card.Root>
 
-			<NomesDjen atendidoId={atendido.id} urole={data.me.urole} />
+			<NomesDjen
+				base="atendido/{atendido.id}"
+				podeEditar={PROCESSO_PAPEIS_SEM_CASO.includes(data.me.urole)}
+			/>
 
 			{#if atendido.endereco}
 				<Card.Root>

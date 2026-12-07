@@ -394,6 +394,30 @@ def test_ligar_e_desvincular_preservam_lado(client, auth_headers, papeis):
     [vinculo] = _linhas(processo_partes, id_processo=proc["id"])
     assert (vinculo["lado"], vinculo["id_atendido"]) == ("adversario", None)
     assert _linhas(atendidos, id=a["id"])[0]["status"] == 1  # não inativa
+    # Já desvinculada: nova tentativa é recusada.
+    assert client.post(f"/api/partes/{adv['id']}/desvincular", headers=auth_headers).status_code == 400
+
+
+def test_variacoes_da_parte_sem_atendido(client, auth_headers, papeis):
+    adv = criar_parte(client, auth_headers, nome=_unico("Banco Fictício"))["parte"]
+    url = f"/api/partes/{adv['id']}/nomes"
+    r = client.post(url, json={"nome": "  BF   Sigla  "}, headers=auth_headers)
+    assert r.status_code == 201, r.get_json()
+    [nome] = get_success_data(r)
+    assert nome["nome"] == "BF Sigla"
+    # Repetida (ou igual ao próprio nome, sem caixa nem acento) é recusada.
+    assert client.post(url, json={"nome": "bf sigla"}, headers=auth_headers).status_code == 400
+    assert client.post(url, json={"nome": adv["nome"].upper()}, headers=auth_headers).status_code == 400
+    # Quem não edita a parte (estagiário fora dos casos dela) lê, mas não grava.
+    estag = papeis["estag_direito"]["h"]
+    assert [n["nome"] for n in get_success_data(client.get(url, headers=estag))] == ["BF Sigla"]
+    assert client.post(url, json={"nome": "Outra"}, headers=estag).status_code == 403
+    assert client.delete(f"{url}/{nome['id']}", headers=estag).status_code == 403
+    assert client.delete(f"{url}/{nome['id']}", headers=auth_headers).status_code == 200
+    assert get_success_data(client.get(url, headers=auth_headers)) == []
+    acoes = [a["acao"] for a in get_success_data(
+        client.get(f"/api/partes/{adv['id']}/auditoria", headers=auth_headers))]
+    assert acoes[:2] == ["remover", "criar"]
 
 
 def test_auditoria_so_para_admin_com_documento_inteiro(client, auth_headers, papeis):
@@ -404,6 +428,8 @@ def test_auditoria_so_para_admin_com_documento_inteiro(client, auth_headers, pap
     assert r.status_code == 200
     [criacao] = get_success_data(r)
     assert criacao["acao"] == "criar" and criacao["depois"]["cpf"] == cpf
+    # A tela mostra quem fez, quando e por onde.
+    assert criacao["autor"] and criacao["criado_em"] and criacao["origem"] == "tela_partes"
 
 
 # --- variações na tela do atendido -------------------------------------------

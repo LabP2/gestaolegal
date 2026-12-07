@@ -8,16 +8,15 @@
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { toast } from 'svelte-sonner';
 	import { onMount } from 'svelte';
-	import { PROCESSO_PAPEIS_SEM_CASO, type AtendidoNome } from '#lib/types/index.ts';
+	import type { AtendidoNome } from '#lib/types/index.ts';
 	import X from '@lucide/svelte/icons/x';
 
 	/**
 	 * Variações do nome da parte (siglas, grafias antigas), usadas na busca por
-	 * parte no DJEN (docs/plano-processos-avulsos.md).
+	 * parte no DJEN (docs/plano-processos-avulsos.md). O cadastro de nomes é
+	 * único: `base` é `atendido/<id>` na ficha ou `partes/<id>` na parte.
 	 */
-	let { atendidoId, urole }: { atendidoId: number; urole: string } = $props();
-
-	const podeEditar = $derived(PROCESSO_PAPEIS_SEM_CASO.includes(urole));
+	let { base, podeEditar }: { base: string; podeEditar: boolean } = $props();
 
 	let nomes = $state<AtendidoNome[]>([]);
 	let carregado = $state(false);
@@ -26,7 +25,7 @@
 
 	onMount(async () => {
 		try {
-			nomes = await api.get<AtendidoNome[]>(`atendido/${atendidoId}/nomes`);
+			nomes = await api.get<AtendidoNome[]>(`${base}/nomes`);
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Não foi possível carregar as variações do nome.'));
 		} finally {
@@ -39,7 +38,7 @@
 		if (!novo.trim()) return;
 		enviando = true;
 		try {
-			nomes = await api.post<AtendidoNome[]>(`atendido/${atendidoId}/nomes`, { nome: novo });
+			nomes = await api.post<AtendidoNome[]>(`${base}/nomes`, { nome: novo });
 			novo = '';
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Não foi possível adicionar o nome.'));
@@ -50,7 +49,7 @@
 
 	async function remover(nome: AtendidoNome) {
 		try {
-			await api.delete(`atendido/${atendidoId}/nomes/${nome.id}`);
+			await api.delete(`${base}/nomes/${nome.id}`);
 			nomes = nomes.filter((n) => n.id !== nome.id);
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Não foi possível remover o nome.'));

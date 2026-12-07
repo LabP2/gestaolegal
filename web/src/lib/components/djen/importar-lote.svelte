@@ -139,7 +139,7 @@
 					await api.post('djen/busca-parte/importar', {
 						ids,
 						id_atendido: grupo.id,
-						lado: grupo.id === null ? null : 'representado',
+						...(grupo.id === null ? {} : { lado: 'representado' }),
 						sem_parte: grupo.id === null,
 						contexto_ids: contextos
 					});

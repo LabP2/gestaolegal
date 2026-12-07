@@ -21,6 +21,7 @@ from gestaolegal.database.tables import (
     processo_partes,
     processos,
     unidades,
+    usuarios,
 )
 from gestaolegal.repositories.repository import BaseRepository
 from gestaolegal.utils.request_context import RequestContext
@@ -437,8 +438,11 @@ class PartesRepository(BaseRepository):
     def auditoria_da_parte(self, id_parte: int) -> list[dict[str, Any]]:
         t = auditoria_cadastro
         stmt = self.escopo(
-            select(t.c.id, t.c.criado_em, t.c.id_usuario, t.c.unidade_id, t.c.entidade,
-                   t.c.id_entidade, t.c.origem, t.c.acao, t.c.antes, t.c.depois)
+            select(t.c.id, t.c.criado_em, t.c.id_usuario, usuarios.c.nome.label("autor"),
+                   t.c.unidade_id, t.c.entidade, t.c.id_entidade, t.c.origem, t.c.acao,
+                   t.c.antes, t.c.depois)
+            .select_from(t.outerjoin(
+                usuarios, (usuarios.c.id == t.c.id_usuario) & self.no_tenant(usuarios)))
             .where(t.c.id_parte == id_parte)
             .order_by(t.c.id.desc()),
             t,
