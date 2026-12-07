@@ -16,7 +16,7 @@ from gestaolegal.models.lembrete_input import (
     LembreteCreateInput,
     LembreteUpdateInput,
 )
-from gestaolegal.models.processo_input import ProcessoCreateInput, ProcessoUpdateInput
+from gestaolegal.models.processo_input import ProcessoCreateInput
 from gestaolegal.models.user import UserInfo
 from gestaolegal.services import private_file_storage
 from gestaolegal.services.caso_service import CasoService
@@ -105,7 +105,11 @@ def find_by_id(id: int):
     if not caso:
         raise NotFoundException(resource="Caso", resource_id=id)
 
-    return success_response(data=asdict(caso))
+    dados = asdict(caso)
+    dados["pode_editar_processos"] = ProcessoService().pode_editar_processos_do_caso(
+        id, RequestContext.get_current_user()
+    )
+    return success_response(data=dados)
 
 
 @caso_controller.route("/", methods=["POST"])
@@ -249,40 +253,6 @@ def create_processo(caso_id: int):
         data=asdict(processo),
         message="Processo criado com sucesso",
         status_code=201,
-    )
-
-
-@caso_controller.route("/<int:caso_id>/processos/<int:processo_id>", methods=["GET"])
-@authenticated
-def get_processo(caso_id: int, processo_id: int):
-    processo_service = ProcessoService()
-
-    processo = processo_service.validate_processo_for_caso(processo_id, caso_id)
-    if not processo:
-        raise NotFoundException(resource="Processo", resource_id=processo_id)
-
-    return success_response(data=asdict(processo))
-
-
-@caso_controller.route("/<int:caso_id>/processos/<int:processo_id>", methods=["PUT"])
-@authenticated
-def update_processo(caso_id: int, processo_id: int):
-    processo_service = ProcessoService()
-
-    existing_processo = processo_service.validate_processo_for_caso(
-        processo_id, caso_id
-    )
-    if not existing_processo:
-        raise NotFoundException(resource="Processo", resource_id=processo_id)
-
-    json_data = cast(dict[str, Any], request.get_json(force=True))
-    processo_input = ProcessoUpdateInput(**json_data)
-    processo = processo_service.update(processo_id, processo_input)
-    if not processo:
-        raise NotFoundException(resource="Processo", resource_id=processo_id)
-
-    return success_response(
-        data=asdict(processo), message="Processo atualizado com sucesso"
     )
 
 

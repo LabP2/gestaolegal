@@ -92,7 +92,7 @@
 	}
 
 	function urlEditar(p: ProcessoListItem) {
-		return p.id_caso ? `/casos/${p.id_caso}/processos/${p.id}/editar` : `/processos/${p.id}/editar`;
+		return `/processos/${p.id}/editar`;
 	}
 
 	// Voltar/avançar no navegador ou clicar no menu: os filtros seguem a URL.

@@ -4,6 +4,8 @@ import type { Processo } from './processo';
 
 export interface Caso {
 	id: number;
+	/** `GET /api/caso/<id>`: o usuário pode editar os processos deste caso. */
+	pode_editar_processos?: boolean;
 	unidade_id: number;
 	id_usuario_responsavel: number;
 	usuario_responsavel: User;

@@ -454,6 +454,22 @@ class TestLista:
             assert client.put(f"/api/processos/{pid}", json={"obs": "x"}, headers=h).status_code == 404
             assert client.delete(f"/api/processos/{pid}", headers=h).status_code == 404
 
+    @pytest.mark.parametrize("papel", ["prof", "orient", "colab_proj", "estag_direito", "colab_ext"])
+    def test_caso_diz_se_pode_editar_os_processos(self, client, papeis, cenario_lista, papel):
+        # A tela do caso esconde "Editar" por este campo: ele tem de bater com o PUT.
+        h = papeis[papel]["h"]
+        for chave in ("estag", "alheio"):
+            processo = cenario_lista[chave]
+            caso = client.get(f"/api/caso/{processo['id_caso']}", headers=h)
+            assert caso.status_code == 200, caso.get_json()
+            pode = get_success_data(caso)["pode_editar_processos"]
+            put = client.put(f"/api/processos/{processo['id']}", json={"obs": "x"}, headers=h)
+            assert pode is (put.status_code == 200), (chave, pode, put.status_code)
+            participa = papel not in ("estag_direito", "colab_ext") or (
+                papel == "estag_direito" and chave == "estag"
+            )
+            assert pode is participa, (chave, pode)
+
     def test_colab_ext_sem_caso_nenhum_nao_ve_nada(self, client, papeis, cenario_lista):
         h = papeis["colab_ext"]["h"]
         assert ids(listar(client, h, parte=cenario_lista["marca"])) == set()

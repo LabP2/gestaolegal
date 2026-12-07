@@ -140,7 +140,7 @@ class TestProcessoCNJ:
         p = criar_processo(client, auth_headers, caso, f"ANTIGO-{next(_seq)}")
         novo = numero_cnj_novo()
         r = client.put(
-            f"/api/caso/{caso}/processos/{p['id']}",
+            f"/api/processos/{p['id']}",
             json={"numero": mascara(novo)},
             headers=auth_headers,
         )
@@ -152,7 +152,7 @@ class TestProcessoCNJ:
         caso = criar_caso(client, auth_headers)
         p = criar_processo(client, auth_headers, caso, f"ANTIGO-{next(_seq)}")
         r = client.put(
-            f"/api/caso/{caso}/processos/{p['id']}", json={"obs": "x"}, headers=auth_headers
+            f"/api/processos/{p['id']}", json={"obs": "x"}, headers=auth_headers
         )
         assert get_success_data(r)["djen_pendente"] is False
 

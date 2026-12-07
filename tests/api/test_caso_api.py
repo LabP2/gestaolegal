@@ -514,7 +514,7 @@ def test_update_processo_for_caso(
 
     update_data = {"especie": "Ação Penal Privada", "numero": "654321"}
     response = client.put(
-        f"/api/caso/{caso_id}/processos/{processo_id}",
+        f"/api/processos/{processo_id}",
         json=update_data,
         headers=auth_headers,
     )
@@ -585,7 +585,7 @@ def test_get_single_processo_for_caso(
     processo_id = processo_data_response["id"]
 
     response = client.get(
-        f"/api/caso/{caso_id}/processos/{processo_id}",
+        f"/api/processos/{processo_id}",
         headers=auth_headers,
     )
 
@@ -594,9 +594,10 @@ def test_get_single_processo_for_caso(
     assert data is not None
     assert data["especie"] == "Habeas Corpus"
     assert data["id"] == processo_id
+    assert data["id_caso"] == caso_id
 
 
-def test_update_processo_wrong_caso_returns_error(
+def test_update_processo_nao_muda_de_caso(
     client: FlaskClient,
     auth_headers: dict[str, str],
     sample_caso_data: dict[str, Any],
@@ -627,13 +628,17 @@ def test_update_processo_wrong_caso_returns_error(
     assert processo_data_response is not None
     processo_id = processo_data_response["id"]
 
+    # A rota geral não troca o caso do processo (antes, PUT na URL de outro caso dava 404).
     response = client.put(
-        f"/api/caso/{caso_id_2}/processos/{processo_id}",
-        json={"especie": "Updated"},
+        f"/api/processos/{processo_id}",
+        json={"especie": "Updated", "id_caso": caso_id_2},
         headers=auth_headers,
     )
 
-    assert response.status_code == 404
+    assert response.status_code == 400
+    atual = get_success_data(client.get(f"/api/processos/{processo_id}", headers=auth_headers))
+    assert atual["id_caso"] == caso_id_1
+    assert atual["especie"] == "Ação de Despejo"
 
 
 def test_update_evento_for_caso(
@@ -1219,7 +1224,7 @@ def test_get_processo_not_found(
     assert caso_data is not None
     caso_id = caso_data["id"]
 
-    response = client.get(f"/api/caso/{caso_id}/processos/99999", headers=auth_headers)
+    response = client.get("/api/processos/99999", headers=auth_headers)
 
     assert response.status_code == 404
 

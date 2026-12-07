@@ -352,9 +352,18 @@ class ProcessoService:
         logger.info(f"Processo sem caso {processo_id} criado por {user.id}")
         return self.detalhe(processo_id, user, unidade_id)
 
+    def pode_editar_processos_do_caso(self, caso_id: int, user: UserInfo) -> bool:
+        """Se `PUT /api/processos/<id>` aceita os processos deste caso
+        (`_visivel` + `_pode_editar`), para a tela do caso esconder a edição."""
+        if user.urole in PAPEIS_SEM_CASO:
+            return True
+        if user.urole in PAPEIS_PARTICIPANTE:
+            return self.repository.participa_do_caso(caso_id, user.id)
+        return False
+
     def _pode_editar(self, processo: Processo, user: UserInfo) -> None:
-        # O processo de caso segue a régua do caso: quem o vê, edita (como
-        # PUT /caso/<id>/processos/<id>). O sem caso, só os papéis da unidade.
+        # O processo de caso segue a régua do caso: quem o vê, edita. O sem
+        # caso, só os papéis da unidade.
         if processo.id_caso is None and user.urole not in PAPEIS_SEM_CASO:
             raise ForbiddenException()
 

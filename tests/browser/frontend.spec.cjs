@@ -46,6 +46,7 @@ const atendido = {
 };
 const caso = {
   id: 21,
+  pode_editar_processos: true,
   descricao: "Descrição original",
   id_usuario_responsavel: 1,
   area_direito: "civel",
@@ -756,7 +757,7 @@ test("processo sem caso: seleciona caso e atualiza detalhes após vincular", asy
   const processo = {
     id: 91, especie: "Ação", numero: "0000001-00.2026.8.13.0000",
     id_caso: null, unidade_id: 1, status: true, id_criado_por: 1,
-    partes: [], total_publicacoes: 2
+    partes: [], etiquetas: [], total_publicacoes: 2
   };
   let enviado;
   await page.route("**/api/processos/91", (route) =>
@@ -838,7 +839,7 @@ test('DJEN: CNJ vinculado é link e histórico completo ignora filtros',async({p
 
 test('DJEN: detalhes do processo busca histórico com progresso',async({page})=>{
   await setup(page,{user:{...user,tenant:{sigla:'ENS',djen_ativo:true}}});
-  const processo={id:91,especie:'Ação',numero:'00000010020268130001',numero_cnj:'00000010020268130001',id_caso:null,unidade_id:1,status:true,id_criado_por:1,partes:[],total_publicacoes:0};
+  const processo={id:91,especie:'Ação',numero:'00000010020268130001',numero_cnj:'00000010020268130001',id_caso:null,unidade_id:1,status:true,id_criado_por:1,partes:[],etiquetas:[],total_publicacoes:0};
   await page.route('**/api/processos/91',r=>r.fulfill({json:{success:true,data:processo}}));
   let concluir;
   const aguardar=new Promise(resolve=>{concluir=resolve;});
@@ -1841,34 +1842,54 @@ test('DJEN fora da demonstração: sem nota de publicações fictícias', async 
 });
 async function setupProcesso(page, falhar = false) {
   const estado = {
-    processo: { id: 51, id_caso: 21, especie: "Ação", numero: null, identificacao: "Processo Teste", link: null, status: true },
+    processo: { id: 51, id_caso: 21, unidade_id: 1, especie: "Ação", numero: null, identificacao: "Processo Teste", link: null, status: true, id_criado_por: 1, partes: [], etiquetas: [], total_publicacoes: 0 },
+    enviado: null,
     errors: (await setup(page)).errors,
   };
-  await page.route("**/api/caso/21/processos/51", async (route) => {
+  await page.route("**/api/processos/51", async (route) => {
     const req = route.request();
     if (req.method() === "PUT") {
       if (falhar)
         return route.fulfill({ status: 400, json: { success: false, error: { message: "Link recusado" } } });
-      Object.assign(estado.processo, req.postDataJSON());
+      estado.enviado = req.postDataJSON();
+      Object.assign(estado.processo, estado.enviado);
     }
     return route.fulfill({ json: { success: true, data: estado.processo } });
   });
+  await page.route("**/api/processos/51/etiquetas", (route) =>
+    route.fulfill({ json: { success: true, data: [] } }));
+  await page.route("**/api/etiquetas", (route) =>
+    route.fulfill({ json: { success: true, data: [] } }));
   return estado;
 }
+for (const pode of [true, false]) {
+  test(`caso: Editar do processo ${pode ? "aparece para quem participa" : "some para quem não participa"}`, async ({ page }) => {
+    const { errors } = await setup(page, {
+      caso: { ...caso, pode_editar_processos: pode, processos: [{ id: 51, especie: "Ação", numero: null, status: true, id_caso: 21 }] },
+    });
+    await page.goto("/casos/21");
+    await expect(page.getByRole("link", { name: "Ação", exact: true })).toBeVisible();
+    await expect(page.locator('button[title="Editar"]')).toHaveCount(pode ? 1 : 0);
+    expect(errors).toEqual([]);
+  });
+}
 test("processo de caso: salvar volta para a visualização com o valor novo e um aviso só", async ({ page }) => {
-  const { errors } = await setupProcesso(page);
-  await page.goto("/casos/21/processos/51");
-  await page.locator('a[href="/casos/21/processos/51/editar"]').click();
+  const estado = await setupProcesso(page);
+  const { errors } = estado;
+  await page.goto("/processos/51");
+  await page.locator('a[href="/processos/51/editar"]').click();
   await page.locator('[name="link"]').fill("https://www.tjmg.jus.br");
   await page.getByRole("button", { name: "Salvar Alterações" }).click();
-  await expect(page).toHaveURL(/\/casos\/21\/processos\/51$/);
+  await expect(page).toHaveURL(/\/processos\/51$/);
+  // Processo de caso: as partes vêm do caso e não vão no PUT.
+  expect(estado.enviado).not.toHaveProperty("partes");
   await expect(page.locator('a[href="https://www.tjmg.jus.br"]')).toBeVisible();
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 test("processo de caso: erro ao salvar mantém a edição e mostra um aviso só", async ({ page }) => {
   await setupProcesso(page, true);
-  await page.goto("/casos/21/processos/51/editar");
+  await page.goto("/processos/51/editar");
   await page.locator('[name="link"]').fill("javascript:alert(1)");
   await page.getByRole("button", { name: "Salvar Alterações" }).click();
   await expect(page.locator("[data-sonner-toast]")).toContainText(["Link recusado"]);

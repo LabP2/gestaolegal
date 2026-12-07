@@ -165,7 +165,7 @@ def test_update_processo_partial_data(
     update_data = {"probabilidade": "Alta", "posicao_assistido": "Autor"}
 
     response = client.put(
-        f"/api/caso/{caso_id}/processos/{processo_id}",
+        f"/api/processos/{processo_id}",
         json=update_data,
         headers=auth_headers,
     )
@@ -278,7 +278,7 @@ def test_processos_de_caso_de_outra_unidade_respondem_404(
     auth_headers_nl: dict[str, str],
     sample_caso_data: dict[str, Any],
 ) -> None:
-    """As seis rotas de processo recusam caso que não é da unidade ativa.
+    """As rotas de processo de caso recusam caso que não é da unidade ativa.
 
     O DELETE é @authorized("admin") e o admin tem as duas unidades: ele navega
     com uma por vez, então a guarda vale para ele igual.
@@ -288,7 +288,7 @@ def test_processos_de_caso_de_outra_unidade_respondem_404(
     )
 
     colecao = f"/api/caso/{caso_nl}/processos"
-    item = f"{colecao}/{processo_id}"
+    item = f"/api/processos/{processo_id}"
 
     assert client.get(colecao, headers=auth_headers).status_code == 404
     assert (
@@ -306,7 +306,7 @@ def test_processos_de_caso_de_outra_unidade_respondem_404(
         ).status_code
         == 404
     )
-    assert client.delete(item, headers=auth_headers).status_code == 404
+    assert client.delete(f"{colecao}/{processo_id}", headers=auth_headers).status_code == 404
 
 
 def test_processos_da_unidade_ativa_seguem_funcionando(
@@ -320,7 +320,7 @@ def test_processos_da_unidade_ativa_seguem_funcionando(
     )
 
     colecao = f"/api/caso/{caso_nl}/processos"
-    item = f"{colecao}/{processo_id}"
+    item = f"/api/processos/{processo_id}"
 
     listagem = client.get(colecao, headers=auth_headers_nl)
     assert listagem.status_code == 200
@@ -341,7 +341,7 @@ def test_processos_da_unidade_ativa_seguem_funcionando(
     assert edicao.status_code == 200
     assert get_success_data(edicao)["especie"] == "Ação renomeada"
 
-    assert client.delete(item, headers=auth_headers_nl).status_code == 200
+    assert client.delete(f"{colecao}/{processo_id}", headers=auth_headers_nl).status_code == 200
 
 
 @pytest.mark.parametrize("numero", ["5003975-52.2025.8.13.0188", "00039755220258130188"])
@@ -352,7 +352,7 @@ def test_numero_processo_texto_roundtrip(client, auth_headers, sample_caso_data,
     assert response.status_code == 201
     processo = get_success_data(response)
     assert processo["numero"] == numero
-    detail_url = f"{url}/{processo['id']}"
+    detail_url = f"/api/processos/{processo['id']}"
     assert get_success_data(client.get(detail_url, headers=auth_headers))["numero"] == numero
     response = client.put(detail_url, json={"numero": "0000123-45.2026.8.13.0001"}, headers=auth_headers)
     assert response.status_code == 200
@@ -374,14 +374,16 @@ def test_numero_duplicado_mensagem_clara_e_preserva_dados(client, auth_headers, 
     total_antes = get_success_data(client.get(url, headers=auth_headers))['total']
     for response in (
         client.post(url, json={'especie': 'Ação', 'numero': numero}, headers=auth_headers),
-        client.put(f"{url}/{outro['id']}", json={'numero': numero, 'obs': 'Não deve salvar'}, headers=auth_headers),
+        client.put(f"/api/processos/{outro['id']}", json={'numero': numero, 'obs': 'Não deve salvar'}, headers=auth_headers),
     ):
         assert response.status_code == 400
         assert response.json['error']['message'] == 'Já existe um processo cadastrado com esse número.'
-    assert get_success_data(client.get(f"{url}/{original['id']}", headers=auth_headers)) == original
-    assert get_success_data(client.get(f"{url}/{outro['id']}", headers=auth_headers)) == outro
+    for criado in (original, outro):
+        atual = get_success_data(client.get(f"/api/processos/{criado['id']}", headers=auth_headers))
+        # A rota geral acrescenta partes, etiquetas e publicações ao processo.
+        assert {k: atual[k] for k in criado} == criado
     assert get_success_data(client.get(url, headers=auth_headers))['total'] == total_antes
-    assert client.put(f"{url}/{original['id']}", json={'numero': numero}, headers=auth_headers).status_code == 200
+    assert client.put(f"/api/processos/{original['id']}", json={'numero': numero}, headers=auth_headers).status_code == 200
 
 
 def test_numero_processo_limite_e_tipo():
@@ -403,7 +405,7 @@ def test_valores_monetarios_preservam_centavos_e_limpeza(client, auth_headers, s
                                      'valor_causa_atual': 0.01}, headers=auth_headers)
     assert response.status_code == 201
     processo = get_success_data(response)
-    detail = f"{url}/{processo['id']}"
+    detail = f"/api/processos/{processo['id']}"
     data = get_success_data(client.get(detail, headers=auth_headers))
     assert data['valor_causa_inicial'] == 1234.56
     assert data['valor_causa_atual'] == 0.01
@@ -468,9 +470,9 @@ def test_processo_nao_muda_para_caso_de_outra_unidade(
     p = get_success_data(
         client.post(f"/api/caso/{bh}/processos", json={"especie": "Ação", "status": True}, headers=auth_headers)
     )
-    r = client.put(f"/api/caso/{bh}/processos/{p['id']}", json={"id_caso": nl}, headers=auth_headers)
+    r = client.put(f"/api/processos/{p['id']}", json={"id_caso": nl}, headers=auth_headers)
     assert r.status_code in (400, 404)
-    atual = get_success_data(client.get(f"/api/caso/{bh}/processos/{p['id']}", headers=auth_headers))
+    atual = get_success_data(client.get(f"/api/processos/{p['id']}", headers=auth_headers))
     assert atual["id_caso"] == bh
     assert atual["unidade_id"] == 1
 
@@ -486,7 +488,7 @@ def test_esvaziar_link_apaga_o_link(client, auth_headers, sample_caso_data):
             headers=auth_headers,
         )
     )
-    url = f"/api/caso/{caso}/processos/{p['id']}"
+    url = f"/api/processos/{p['id']}"
     # Editar outro campo, sem mandar o link, não o apaga.
     assert client.put(url, json={"vara": "1ª"}, headers=auth_headers).status_code == 200
     assert get_success_data(client.get(url, headers=auth_headers))["link"] == "https://a.br/x"

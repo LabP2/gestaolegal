@@ -376,12 +376,6 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ),
     ("GET", "/api/caso/<int:caso_id>/processos"): Rota("id", _CASO),
     ("POST", "/api/caso/<int:caso_id>/processos"): Rota("id", _CASO, json=_processo),
-    ("GET", "/api/caso/<int:caso_id>/processos/<int:processo_id>"): Rota(
-        "id", {**_CASO, "processo_id": "processo"}
-    ),
-    ("PUT", "/api/caso/<int:caso_id>/processos/<int:processo_id>"): Rota(
-        "id", {**_CASO, "processo_id": "processo"}, json=_processo
-    ),
     ("DELETE", "/api/caso/<int:caso_id>/processos/<int:processo_id>"): Rota(
         "id", {**_CASO, "processo_id": "processo"}
     ),
@@ -1034,6 +1028,27 @@ def test_escrita_no_proprio_npj_nao_toca_outro(client, cenario, caplog, chave):
     assert motivos <= {MOTIVO_AUTENTICACAO} | ROTAS[chave].motivos
 
 
+# `ROTAS` tem uma entrada por regra, e a de `/api/processos/<int:id>` usa o
+# processo sem caso. O processo de caso (antes lido e editado por
+# `/api/caso/<c>/processos/<p>`, removidas) passa pela mesma varredura aqui.
+PROCESSO_DE_CASO = {
+    ("GET", "/api/processos/<int:id>"): Rota("id", {"id": "processo"}),
+    ("PUT", "/api/processos/<int:id>"): Rota("id", {"id": "processo"}, json=lambda _: {"obs": "Outro"}),
+}
+
+
+@pytest.mark.parametrize("chave", list(PROCESSO_DE_CASO), ids=_id_teste)
+def test_processo_de_caso_de_outro_npj_e_recusado(client, cenario, caplog, chave):
+    caplog.set_level(logging.INFO, logger=LOGGER_CONTEXTO)
+    rota = PROCESSO_DE_CASO[chave]
+    response = _chamar(client, *chave, rota, cenario.ids, cenario.outro)
+    motivos = _motivos(caplog)
+    _conferir_resposta(response, cenario)
+    assert response.status_code in (403, 404), (response.status_code, _corpo(response))
+    assert _fotografia_da_daj() == cenario.foto
+    assert motivos <= {MOTIVO_AUTENTICACAO} | rota.motivos
+
+
 # Referências a ids da DAJ no corpo de uma criação. Os services conferem cada
 # id no repositório do tenant e recusam com 400, igual a um id inexistente.
 # Sem isso, a referência cruzada era gravada (a leitura não mostrava nada).
@@ -1081,7 +1096,7 @@ def test_dono_continua_lendo_os_proprios_dados(client, cenario):
     for url in (
         f"/api/atendido/{ids['atendido']}",
         f"/api/caso/{ids['caso']}",
-        f"/api/caso/{ids['caso']}/processos/{ids['processo']}",
+        f"/api/processos/{ids['processo']}",
         f"/api/caso/{ids['caso']}/eventos/{ids['evento']}",
         f"/api/caso/{ids['caso']}/lembretes/{ids['lembrete']}",
         f"/api/caso/{ids['caso']}/arquivos/{ids['arquivo_caso']}/download",

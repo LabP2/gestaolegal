@@ -1,8 +1,9 @@
 """Lista geral de processos e processo sem caso (docs/plano-processos-avulsos.md).
 
-Montado em `/api/processos`. As rotas de processo dentro do caso continuam em
-`/api/caso/<id>/processos`; estas valem para os dois tipos e filtram pela
-unidade do processo (`processos.unidade_id`).
+Montado em `/api/processos`. Leitura e edição por id valem para os dois tipos
+(com e sem caso) e filtram pela unidade do processo (`processos.unidade_id`).
+Dentro do caso ficam só a lista, a criação e a inativação
+(`/api/caso/<id>/processos`).
 """
 
 from datetime import date

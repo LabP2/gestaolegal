@@ -28,17 +28,24 @@
 	);
 
 	let etiquetas = $state<Etiqueta[]>(processo.etiquetas);
+	// As partes do processo de caso vêm do caso; só o sem caso as edita aqui.
+	const semCaso = processo.id_caso === null;
 
 	async function salvar(dados: Record<string, unknown>) {
-		if (partes.length === 0) {
+		if (semCaso && partes.length === 0) {
 			throw new ApiException('Informe pelo menos uma parte do processo', 'VALIDATION_ERROR');
 		}
 		// Independentes: em paralelo, para não somar a espera das duas gravações.
 		const [salvo] = await Promise.all([
-			api.put<Processo>(`processos/${processo.id}`, {
-				...dados,
-				partes: partes.map((p) => ({ id_atendido: p.id_atendido, polo: p.polo }))
-			}),
+			api.put<Processo>(
+				`processos/${processo.id}`,
+				semCaso
+					? {
+							...dados,
+							partes: partes.map((p) => ({ id_atendido: p.id_atendido, polo: p.polo }))
+						}
+					: dados
+			),
 			api.put(`processos/${processo.id}/etiquetas`, { etiquetas: etiquetas.map((e) => e.id) })
 		]);
 		return salvo;
@@ -51,7 +58,15 @@
 			<h1 class="text-3xl font-bold tracking-tight text-foreground">
 				Editar processo {formatarCnj(processo.numero) || `#${processo.id}`}
 			</h1>
-			<p class="mt-2 text-muted-foreground">Processo sem caso</p>
+			<p class="mt-2 text-muted-foreground">
+				{#if semCaso}
+					Processo sem caso
+				{:else}
+					Processo do <a class="underline" href="/casos/{processo.id_caso}">
+						caso #{processo.id_caso}
+					</a>
+				{/if}
+			</p>
 		</div>
 		<Button variant="outline" href="/processos/{processo.id}">Voltar</Button>
 	</div>
@@ -60,11 +75,12 @@
 		data={data.form}
 		isCreateMode={false}
 		{salvar}
-		onUpdate={() => goto(`/processos/${processo.id}`)}
 		onCancel={() => goto(`/processos/${processo.id}`)}
 	>
 		{#snippet extra()}
-			<PartesEditor bind:partes />
+			{#if semCaso}
+				<PartesEditor bind:partes />
+			{/if}
 			<div class="mt-6 space-y-2">
 				<label for="processo-etiquetas" class="text-sm font-medium">Etiquetas</label>
 				<EtiquetasInput
