@@ -46,6 +46,7 @@ const atendido = {
 };
 const caso = {
   id: 21,
+  pode_editar_processos: true,
   descricao: "Descrição original",
   id_usuario_responsavel: 1,
   area_direito: "civel",
@@ -1860,6 +1861,17 @@ async function setupProcesso(page, falhar = false) {
   await page.route("**/api/etiquetas", (route) =>
     route.fulfill({ json: { success: true, data: [] } }));
   return estado;
+}
+for (const pode of [true, false]) {
+  test(`caso: Editar do processo ${pode ? "aparece para quem participa" : "some para quem não participa"}`, async ({ page }) => {
+    const { errors } = await setup(page, {
+      caso: { ...caso, pode_editar_processos: pode, processos: [{ id: 51, especie: "Ação", numero: null, status: true, id_caso: 21 }] },
+    });
+    await page.goto("/casos/21");
+    await expect(page.getByRole("link", { name: "Ação", exact: true })).toBeVisible();
+    await expect(page.locator('button[title="Editar"]')).toHaveCount(pode ? 1 : 0);
+    expect(errors).toEqual([]);
+  });
 }
 test("processo de caso: salvar volta para a visualização com o valor novo e um aviso só", async ({ page }) => {
   const estado = await setupProcesso(page);

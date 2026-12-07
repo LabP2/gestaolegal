@@ -105,7 +105,11 @@ def find_by_id(id: int):
     if not caso:
         raise NotFoundException(resource="Caso", resource_id=id)
 
-    return success_response(data=asdict(caso))
+    dados = asdict(caso)
+    dados["pode_editar_processos"] = ProcessoService().pode_editar_processos_do_caso(
+        id, RequestContext.get_current_user()
+    )
+    return success_response(data=dados)
 
 
 @caso_controller.route("/", methods=["POST"])

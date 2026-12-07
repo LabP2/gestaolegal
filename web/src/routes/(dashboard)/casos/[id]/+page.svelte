@@ -463,15 +463,17 @@
 									>
 										<Eye class="h-4 w-4" />
 									</Button>
-									<Button
-										variant="ghost"
-										size="sm"
-										onclick={() => openEditProcesso(processo)}
-										title="Editar"
-										{...$soConsulta}
-									>
-										<Edit class="h-4 w-4" />
-									</Button>
+									{#if caso.pode_editar_processos}
+										<Button
+											variant="ghost"
+											size="sm"
+											onclick={() => openEditProcesso(processo)}
+											title="Editar"
+											{...$soConsulta}
+										>
+											<Edit class="h-4 w-4" />
+										</Button>
+									{/if}
 									{#if isAdmin}
 										<ConfirmAction
 											title="Inativar processo?"
