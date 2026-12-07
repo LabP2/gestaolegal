@@ -1,14 +1,32 @@
 from flask import Blueprint, request
 
-from gestaolegal.exceptions import ValidationException
-from gestaolegal.services.relatorio_service import RelatorioService
+from gestaolegal.exceptions import ForbiddenException, ValidationException
+from gestaolegal.services.relatorio_service import (
+    DIMENSOES_PERFIL,
+    FILTROS_PESSOA,
+    RelatorioService,
+)
 from gestaolegal.utils.api_decorators import authorized
 from gestaolegal.utils.api_response import success_response
+from gestaolegal.utils.request_context import RequestContext
 
 relatorio_controller = Blueprint("relatorio_api", __name__)
 
 ALLOWED_ROLES = ("admin", "orient", "colab_ext")
 DASHBOARD_ROLES = ("admin", "orient", "prof")
+# Perfil socioeconômico dos atendidos (sexo, raça, renda): constante própria para
+# poder ser restringido sem mexer no resto do dashboard.
+PERFIL_ROLES = ("admin", "orient", "prof")
+
+
+def _recorte(metrica: str):
+    """Recorte dos indicadores; filtro ou dimensão de perfil exige PERFIL_ROLES."""
+    usa_perfil = request.args.get("dimensao") in DIMENSOES_PERFIL or any(
+        request.args.get(d) for d in DIMENSOES_PERFIL
+    )
+    if usa_perfil and RequestContext.get_current_user().urole not in PERFIL_ROLES:
+        raise ForbiddenException()
+    return RelatorioService().recorte(request.args.to_dict(), metrica)
 
 
 def _params() -> tuple[str, str, str | None]:
@@ -56,6 +74,37 @@ def dashboard():
         areas,
         orientador=request.args.get("orientador"),
         estagiario=request.args.get("estagiario"),
+    )
+    return success_response(data=result)
+
+
+@relatorio_controller.route("/indicadores/serie", methods=["GET"])
+@authorized(*DASHBOARD_ROLES)
+def indicadores_serie():
+    metrica = request.args.get("metrica", "")
+    result = RelatorioService().serie(
+        metrica, request.args.get("granularidade", "mes"), _recorte(metrica)
+    )
+    return success_response(data=result)
+
+
+@relatorio_controller.route("/indicadores/distribuicao", methods=["GET"])
+@authorized(*DASHBOARD_ROLES)
+def indicadores_distribuicao():
+    metrica = request.args.get("metrica", "")
+    result = RelatorioService().distribuicao(
+        metrica, request.args.get("dimensao", ""), _recorte(metrica)
+    )
+    return success_response(data=result)
+
+
+@relatorio_controller.route("/indicadores/carga", methods=["GET"])
+@authorized(*DASHBOARD_ROLES)
+def indicadores_carga():
+    result = RelatorioService().carga(
+        request.args.get("papel", ""),
+        request.args.get("areas"),
+        {p: request.args.get(p) for p in FILTROS_PESSOA},
     )
     return success_response(data=result)
 

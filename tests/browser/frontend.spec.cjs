@@ -1926,9 +1926,56 @@ const dashboardDados = {
     ],
   },
 };
-async function dashboardSetup(page, { urole = "prof", responder } = {}) {
-  const state = await setup(page, { user: { ...user, urole } });
+const serieDados = {
+  itens: [
+    { periodo: "2026-01", quantidade: 7, suprimido: false },
+    { periodo: "2026-02", quantidade: 5, suprimido: false },
+  ],
+  total: 12,
+};
+const distribuicoesDados = {
+  area: [{ chave: "civel", quantidade: 12, suprimido: false }],
+  situacao: [
+    { chave: "ativo", quantidade: 9, suprimido: false },
+    { chave: "outra", quantidade: 3, suprimido: false },
+  ],
+  autor: [
+    { chave: "9", rotulo: "Olívia", quantidade: 6, suprimido: false },
+    { chave: "desconhecido", quantidade: 2, suprimido: false },
+  ],
+  sexo: [
+    { chave: "F", quantidade: 120, suprimido: false },
+    { chave: "M", quantidade: null, suprimido: true },
+  ],
+  raca: [{ chave: "parda", quantidade: 80, suprimido: false }],
+  faixa_renda: [{ chave: "ate_meio_sm", quantidade: 60, suprimido: false }],
+  urole: [
+    { chave: "orient", quantidade: 3, suprimido: false },
+    { chave: "estag_direito", quantidade: 2, suprimido: false },
+  ],
+};
+const cargaOrientador = {
+  itens: [{ id_usuario: 9, nome: "Olívia", ativos: 4, aguardando: 1, total: 5, disponivel: true }],
+  sem_usuario: 2,
+};
+async function dashboardSetup(page, { urole = "prof", responder, indicadores, extra = {} } = {}) {
+  const state = await setup(page, { user: { ...user, urole, ...extra } });
   const consultas = [];
+  const pedidosIndicadores = [];
+  await page.route("**/api/relatorio/indicadores/**", async (route) => {
+    const url = new URL(route.request().url());
+    const params = url.searchParams;
+    const rota = url.pathname.split("/").pop();
+    pedidosIndicadores.push({ rota, params });
+    let data = indicadores?.(rota, params);
+    if (!data && rota === "serie") data = serieDados;
+    if (!data && rota === "carga") data = cargaOrientador;
+    if (!data) {
+      const itens = distribuicoesDados[params.get("dimensao")] ?? [];
+      data = { itens, total: itens.reduce((t, i) => t + (i.quantidade ?? 0), 0) };
+    }
+    await route.fulfill({ json: { success: true, data } });
+  });
   await page.route("**/api/relatorio/dashboard**", async (route) => {
     const params = new URL(route.request().url()).searchParams;
     consultas.push(params);
@@ -1939,13 +1986,13 @@ async function dashboardSetup(page, { urole = "prof", responder } = {}) {
         : { json: { success: true, data: resposta.data } },
     );
   });
-  return { ...state, consultas };
+  return { ...state, consultas, pedidosIndicadores };
 }
 const cargaDashboard = (page) => page.getByRole("region", { name: "Carga por estagiário" });
 
 test("dashboard: mostra carga, sem estagiário e tabela equivalente", async ({ page }) => {
   const { errors, consultas } = await dashboardSetup(page);
-  await page.goto("/dashboard");
+  await page.goto("/dashboard?aba=carga");
   const carga = cargaDashboard(page);
   await expect(carga.getByText("sem estagiário: 4")).toBeVisible();
   await expect(carga.locator("[role=img]")).toContainText("* Bruno");
@@ -1956,7 +2003,7 @@ test("dashboard: mostra carga, sem estagiário e tabela equivalente", async ({ p
     carga.getByRole("row", { name: /^Bruno \(inativo ou sem vínculo\) 5 1 6$/ }),
   ).toBeVisible();
   await expect(carga.getByRole("row", { name: /^Caio 0 0 0$/ })).toBeVisible();
-  await expect(page.locator("[role=img] svg")).toHaveCount(3);
+  await expect(page.locator("[role=img] svg")).toHaveCount(1);
   await expect(page.getByRole("link", { name: "Dashboard" }).first()).toBeVisible();
   expect(consultas[0].get("data_inicio")).toMatch(/^\d{4}-01-01$/);
   expect(errors).toEqual([]);
@@ -1970,7 +2017,7 @@ test("dashboard: filtro de estagiário atualiza URL, requisição, gráfico e ta
         : dashboardDados,
     }),
   });
-  await page.goto("/dashboard");
+  await page.goto("/dashboard?aba=carga");
   const carga = cargaDashboard(page);
   await carga.getByText("Ver tabela").click();
   await expect(carga.locator("[role=img]")).toContainText("Bruno");
@@ -1995,7 +2042,7 @@ for (const origem of ["gráfico", "tabela"])
       const items = [{ ...caso, estagiario: { id: 3, nome: "Bruno" } }];
       await route.fulfill({ json: { success: true, data: { items, total: 1, total_pages: 1, page: 1 } } });
     });
-    await page.goto("/dashboard");
+    await page.goto("/dashboard?aba=carga");
     const carga = cargaDashboard(page);
     if (origem === "gráfico") {
       // Segunda linha: confere que o índice clicado é o do nome, com o eixo invertido.
@@ -2015,7 +2062,7 @@ for (const origem of ["gráfico", "tabela"])
 
 test("dashboard: filtro de área avisa que a carga é parcial", async ({ page }) => {
   const { consultas } = await dashboardSetup(page);
-  await page.goto("/dashboard");
+  await page.goto("/dashboard?aba=carga");
   await expect(cargaDashboard(page)).toBeVisible();
   await expect(page.getByText(/carga parcial/i)).toHaveCount(0);
   await page.getByLabel("Área do Direito", { exact: true }).click();
@@ -2026,7 +2073,7 @@ test("dashboard: filtro de área avisa que a carga é parcial", async ({ page })
 
 test("dashboard: período invertido avisa e não consulta", async ({ page }) => {
   const { consultas } = await dashboardSetup(page);
-  await page.goto("/dashboard?data_inicio=2026-01-01&data_final=2026-06-30");
+  await page.goto("/dashboard?aba=carga&data_inicio=2026-01-01&data_final=2026-06-30");
   await expect(cargaDashboard(page)).toBeVisible();
   await page.getByLabel("Data Inicial").fill("2026-12-01");
   await page.getByLabel("Data Inicial").blur();
@@ -2036,6 +2083,12 @@ test("dashboard: período invertido avisa e não consulta", async ({ page }) => 
 
 test("dashboard: sem dados mostra vazio", async ({ page }) => {
   const { errors } = await dashboardSetup(page, {
+    indicadores: (rota) =>
+      rota === "serie"
+        ? { itens: [{ periodo: "2026-01", quantidade: 0, suprimido: false }], total: 0 }
+        : rota === "distribuicao"
+          ? { itens: [], total: 0 }
+          : null,
     responder: () => ({
       data: {
         totais: { casos: 0, orientacoes: 0, usuarios_ativos: 0 },
@@ -2048,8 +2101,11 @@ test("dashboard: sem dados mostra vazio", async ({ page }) => {
     }),
   });
   await page.goto("/dashboard");
+  // Duas séries e quatro distribuições.
+  await expect(page.getByText("Nenhum registro no período.")).toHaveCount(6);
+  await expect(page.locator("[role=img] svg")).toHaveCount(0);
+  await page.getByRole("button", { name: "Carga" }).click();
   await expect(page.getByText("Nenhum estagiário encontrado.")).toBeVisible();
-  await expect(page.getByText("Nenhum registro no período.")).toHaveCount(2);
   await expect(page.locator("[role=img] svg")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -2080,7 +2136,7 @@ test("dashboard: troca de unidade não mostra números antigos com o nome novo",
       json: { success: true, data: { ...dashboardDados, sem_estagiario: nl ? 99 : 4 } },
     });
   });
-  await page.goto("/dashboard");
+  await page.goto("/dashboard?aba=carga");
   await expect(page.getByText("Unidade: Belo Horizonte")).toBeVisible();
   await page.getByLabel("Unidade ativa").click();
   await page.getByRole("option", { name: "Nova Lima" }).click();
@@ -2092,7 +2148,7 @@ test("dashboard: troca de unidade não mostra números antigos com o nome novo",
 
 test("dashboard: digitar a data consulta uma vez e não avisa no meio", async ({ page }) => {
   const { consultas } = await dashboardSetup(page);
-  await page.goto("/dashboard?data_inicio=2024-01-01&data_final=2026-06-30");
+  await page.goto("/dashboard?aba=carga&data_inicio=2024-01-01&data_final=2026-06-30");
   await expect(cargaDashboard(page)).toBeVisible();
   await page.getByLabel("Data Final").focus();
   // Dia e mês iguais: a ordem dos campos depende do idioma do navegador.
@@ -2139,6 +2195,131 @@ test("dashboard: sair logo após mudar a data não volta para o dashboard", asyn
   await expect(page).toHaveURL(/\/sobre$/);
   await page.waitForTimeout(900);
   await expect(page).toHaveURL(/\/sobre$/);
+});
+
+const regiao = (page, nome) => page.getByRole("region", { name: nome });
+
+test("dashboard: aba atendimento mostra totais, séries e distribuições", async ({ page }) => {
+  const { errors, pedidosIndicadores } = await dashboardSetup(page);
+  await page.goto("/dashboard");
+  await expect(page.getByRole("button", { name: "Atendimento" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("Pessoas atendidas no período")).toBeVisible();
+  const porMes = regiao(page, "Casos por mês");
+  await expect(porMes.locator("[role=img] svg")).toHaveCount(1);
+  await porMes.getByText("Ver tabela").click();
+  await expect(porMes.getByRole("row", { name: /^01\/2026 7$/ })).toBeVisible();
+  const autor = regiao(page, "Orientações por quem registrou");
+  await expect(autor.getByText("8 orientações; maior: Olívia, 6.")).toBeVisible();
+  await expect(autor.locator("[role=img]")).toContainText("Autor desconhecido");
+  await autor.getByText("Ver tabela").click();
+  await expect(autor.getByRole("row", { name: /^Autor desconhecido 2$/ })).toBeVisible();
+  await expect(regiao(page, "Casos por situação").locator("[role=img]")).toContainText("Outra");
+  const metricas = pedidosIndicadores.filter((p) => p.rota === "serie").map((p) => p.params.get("metrica"));
+  expect(metricas.sort()).toEqual(["atendidos", "casos", "orientacoes"]);
+  expect(errors).toEqual([]);
+});
+
+test("dashboard: filtro de pessoa não vai para as orientações", async ({ page }) => {
+  const { pedidosIndicadores } = await dashboardSetup(page);
+  await page.goto("/dashboard?estagiario=2");
+  await expect(page.getByText(/o filtro de pessoa não se aplica a elas/)).toBeVisible();
+  const series = Object.fromEntries(
+    pedidosIndicadores.filter((p) => p.rota === "serie").map((p) => [p.params.get("metrica"), p.params]),
+  );
+  expect(series.casos.get("estagiario")).toBe("2");
+  expect(series.atendidos.get("estagiario")).toBe("2");
+  expect(series.orientacoes.has("estagiario")).toBe(false);
+});
+
+test("dashboard: troca de aba e de papel atualiza URL, requisição e tabela", async ({ page }) => {
+  const { errors, pedidosIndicadores } = await dashboardSetup(page);
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Carga" }).click();
+  await expect(page).toHaveURL(/aba=carga/);
+  await expect(cargaDashboard(page)).toBeVisible();
+  await page.getByLabel("Papel no caso").click();
+  await page.getByRole("option", { name: "Orientador" }).click();
+  await expect(page).toHaveURL(/papel=orientador/);
+  const carga = regiao(page, "Carga por orientador");
+  await expect(carga.getByText("sem orientador: 2")).toBeVisible();
+  await carga.getByText("Ver tabela").click();
+  await expect(carga.getByRole("row", { name: /^Olívia 4 1 5$/ })).toBeVisible();
+  expect(pedidosIndicadores.at(-1).params.get("papel")).toBe("orientador");
+
+  await page.getByRole("button", { name: "Equipe" }).click();
+  await expect(page).toHaveURL(/aba=equipe/);
+  const equipe = regiao(page, "Equipe ativa por papel");
+  await equipe.getByText("Ver tabela").click();
+  await expect(equipe.getByRole("row", { name: /^Orientador 3$/ })).toBeVisible();
+  expect(pedidosIndicadores.at(-1).params.get("metrica")).toBe("usuarios");
+  expect(pedidosIndicadores.at(-1).params.get("dimensao")).toBe("urole");
+  expect(errors).toEqual([]);
+});
+
+test("dashboard: perfil mostra < 5 no gráfico e na tabela e filtra por sexo", async ({ page }) => {
+  const { errors, pedidosIndicadores } = await dashboardSetup(page);
+  await page.goto("/dashboard?aba=perfil");
+  const sexo = regiao(page, "Pessoas por sexo");
+  await expect(sexo.locator("[role=img]")).toContainText("< 5");
+  await expect(sexo.getByText("120 pessoas; maior: Feminino, 120.")).toBeVisible();
+  await sexo.getByText("Ver tabela").click();
+  await expect(sexo.getByRole("row", { name: /^Feminino 120$/ })).toBeVisible();
+  await expect(sexo.getByRole("row", { name: /^Masculino < 5$/ })).toBeVisible();
+  const dimensoes = pedidosIndicadores.map((p) => p.params.get("dimensao"));
+  expect(dimensoes).toEqual(expect.arrayContaining(["sexo", "raca", "faixa_renda"]));
+
+  await page.getByLabel("Sexo", { exact: true }).click();
+  await page.getByRole("option", { name: "Feminino" }).click();
+  await expect(page).toHaveURL(/sexo=F/);
+  await expect(page.getByText(/Filtro de perfil: conta casos/)).toBeVisible();
+  expect(pedidosIndicadores.at(-1).params.get("sexo")).toBe("F");
+
+  await page.getByLabel("Contar pessoas de").click();
+  await page.getByRole("option", { name: "Orientações" }).click();
+  await expect(page).toHaveURL(/metrica=orientacoes/);
+  await expect(page.getByText(/"Sem ficha" domina/)).toBeVisible();
+  expect(pedidosIndicadores.at(-1).params.get("metrica")).toBe("orientacoes");
+  expect(errors).toEqual([]);
+});
+
+test("dashboard: subárea aparece só para área com subárea", async ({ page }) => {
+  const { pedidosIndicadores } = await dashboardSetup(page);
+  await page.goto("/dashboard");
+  await expect(page.getByLabel("Subárea", { exact: true })).toHaveCount(0);
+  await page.getByLabel("Área do Direito", { exact: true }).click();
+  await page.getByRole("option", { name: "Civel" }).click();
+  await page.getByLabel("Subárea", { exact: true }).click();
+  await page.getByRole("option", { name: "Familia" }).click();
+  await expect(page).toHaveURL(/areas=civel.*sub_areas=familia|sub_areas=familia.*areas=civel/);
+  await expect(regiao(page, "Casos por subárea")).toBeVisible();
+  expect(pedidosIndicadores.at(-1).params.get("sub_areas")).toBe("familia");
+  await page.getByLabel("Área do Direito", { exact: true }).click();
+  await page.getByRole("option", { name: "Penal" }).click();
+  await expect(page).not.toHaveURL(/sub_areas/);
+  await expect(page.getByLabel("Subárea", { exact: true })).toHaveCount(0);
+});
+
+test("dashboard: todas as unidades compara as unidades", async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: "Nova Lima", sigla: "NL", ativa: true }];
+  const { pedidosIndicadores } = await dashboardSetup(page, {
+    extra: { unidades: duas },
+    indicadores: (rota, p) =>
+      p.get("dimensao") === "unidade"
+        ? {
+            itens: [
+              { chave: "1", rotulo: "Belo Horizonte", quantidade: 8, suprimido: false },
+              { chave: "2", rotulo: "Nova Lima", quantidade: 4, suprimido: false },
+            ],
+            total: 12,
+          }
+        : null,
+  });
+  await page.addInitScript(() => localStorage.setItem("unidade_ativa", "todas"));
+  await page.goto("/dashboard");
+  await expect(page.getByText("Todas as unidades", { exact: true }).first()).toBeVisible();
+  const porUnidade = regiao(page, "Casos por unidade");
+  await expect(porUnidade.locator("[role=img]")).toContainText("Nova Lima");
+  expect(pedidosIndicadores.some((p) => p.params.get("dimensao") === "unidade")).toBe(true);
 });
 
 // --- "Todas as unidades": só consulta ---------------------------------------
