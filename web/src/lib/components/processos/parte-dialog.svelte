@@ -64,7 +64,7 @@
 			const corpo = Object.fromEntries(
 				Object.entries(atual).filter(([k, v]) => v !== (parte as Parte)[k as keyof Parte])
 			);
-			const { aviso } = await api.put<ParteGravada>(`partes/${parte.id}`, corpo);
+			const { aviso } = await api.put<Pick<ParteGravada, 'aviso'>>(`partes/${parte.id}`, corpo);
 			if (aviso) toast.warning(aviso.mensagem, { duration: 10000 });
 			else toast.success('Parte atualizada');
 			open = false;

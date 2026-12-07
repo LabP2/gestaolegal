@@ -45,7 +45,10 @@ export interface AvisoParte {
 }
 
 export interface ParteGravada {
-	parte: Parte;
+	/** Nula quando o documento é de atendido que ainda não é parte. */
+	parte: Parte | null;
+	/** O que entra no formulário do processo. */
+	candidata: ParteCandidata;
 	aviso: AvisoParte | null;
 }
 

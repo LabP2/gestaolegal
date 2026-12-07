@@ -30,6 +30,7 @@ from gestaolegal.repositories.repository import (
 )
 from gestaolegal.repositories.user_repository import UserRepository
 from gestaolegal.utils.cnj import normalizar_cnj
+from gestaolegal.utils.cpf import so_digitos
 from gestaolegal.utils.request_context import RequestContext
 from gestaolegal.services.parte_service import (
     PAPEIS_PARTICIPANTE,
@@ -407,10 +408,18 @@ class ProcessoService:
             if id_parte is None:
                 # Atendido que ainda não é parte: só da unidade visível (como a
                 # ficha). Depois de virar parte, entra no catálogo do tenant.
-                if AtendidoRepository().find_by_id(
+                atendidos = AtendidoRepository()
+                visivel = atendidos.find_by_id(
                     parte.id_atendido, unidade_id=RequestContext.get_unidades_visiveis()
-                ) is None:
-                    raise ValidationException("Parte não encontrada", field="partes")
+                )
+                if visivel is None:
+                    # De outra unidade, só pelo documento do cadastro (§3.4).
+                    outro = atendidos.find_by_id(parte.id_atendido)
+                    digitos = so_digitos(parte.documento or "")
+                    if not (outro and digitos and digitos in (
+                        so_digitos(outro.cpf or ""), so_digitos(outro.cnpj or "")
+                    )):
+                        raise ValidationException("Parte não encontrada", field="partes")
                 id_parte = servico.parte_do_atendido(parte.id_atendido, origem)
             if id_parte in vistos:
                 continue

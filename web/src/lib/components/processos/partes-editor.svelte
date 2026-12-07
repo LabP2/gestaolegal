@@ -11,6 +11,8 @@
 		polo: PoloParte | null;
 		lado: LadoParte | null;
 		sem_triagem?: boolean;
+		/** CPF/CNPJ do cadastro: inclui atendido de outra unidade achado pelo documento. */
+		documento?: string;
 	};
 
 	export function chaveParte(p: Pick<ParteEditavel, 'id_parte' | 'id_atendido'>): string {
@@ -24,7 +26,9 @@
 		if (semLado) return { erro: `Escolha o lado de ${semLado.nome}` };
 		return {
 			partes: partes.map((p) => ({
-				...(p.id_parte !== null ? { id_parte: p.id_parte } : { id_atendido: p.id_atendido }),
+				...(p.id_parte !== null
+					? { id_parte: p.id_parte }
+					: { id_atendido: p.id_atendido, documento: p.documento }),
 				polo: p.polo,
 				lado: p.lado as LadoParte
 			}))
@@ -60,8 +64,9 @@
 	const LADOS = Object.entries(LADO_PARTE_LABEL) as [LadoParte, string][];
 	const TIPOS = Object.entries(TIPO_PARTE_LABEL) as [TipoParte, string][];
 
-	function incluir(c: ParteCandidata, lado: LadoParte | null = null) {
+	function incluir(c: ParteCandidata, lado: LadoParte | null = null, documento?: string) {
 		const nova: ParteEditavel = {
+			documento,
 			id_parte: c.id_parte,
 			id_atendido: c.id_atendido,
 			nome: c.nome,
@@ -167,7 +172,8 @@
 		}
 		enviando = true;
 		try {
-			const { parte, aviso } = await api.post<ParteGravada>('partes', {
+			// Atendido que ainda não é parte volta só como candidata: vira parte ao salvar o processo.
+			const { candidata, aviso } = await api.post<ParteGravada>('partes', {
 				tipo: nova.tipo,
 				nome: nova.nome,
 				cpf: nova.cpf || null,
@@ -175,16 +181,7 @@
 				obs: nova.obs || null,
 				lado: nova.lado
 			});
-			incluir(
-				{
-					id_parte: parte.id,
-					id_atendido: parte.id_atendido,
-					nome: parte.nome,
-					tipo: parte.tipo,
-					sem_triagem: parte.sem_triagem
-				},
-				nova.lado
-			);
+			incluir(candidata, nova.lado, documentoDigitado());
 			if (aviso) toast.warning(aviso.mensagem, { duration: 10000 });
 			else toast.success('Parte cadastrada');
 			aberto = false;
@@ -198,6 +195,10 @@
 		}
 	}
 
+	function documentoDigitado(): string | undefined {
+		return (nova.cpf || nova.cnpj).replace(/\D/g, '') || undefined;
+	}
+
 	function usarAtendido(a: { id_atendido: number; nome: string }) {
 		incluir(
 			{
@@ -207,7 +208,8 @@
 				tipo: nova.tipo,
 				sem_triagem: false
 			},
-			nova.lado
+			nova.lado,
+			documentoDigitado()
 		);
 		aberto = false;
 	}

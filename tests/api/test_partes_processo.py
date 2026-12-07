@@ -41,7 +41,7 @@ def _unico(prefixo: str) -> str:
 
 def cpf_novo() -> str:
     """CPF válido e inédito (dígitos verificadores calculados)."""
-    base = f"{next(_seq) + 700000000:09d}"
+    base = f"{next(_seq) + 600000000:09d}"  # faixa própria: a do conftest é 700 milhões
     for tamanho in (9, 10):
         soma = sum(int(base[i]) * (tamanho + 1 - i) for i in range(tamanho))
         base += str(soma * 10 % 11 % 10)
@@ -156,15 +156,46 @@ def test_documento_de_atendido_de_outra_unidade_liga_e_avisa(
     cpf = cpf_novo()
     a = atendido(client, auth_headers_nl, cpf=cpf)  # atendido de Nova Lima
     criada = criar_parte(client, auth_headers, cpf=cpf, lado="adversario")
-    assert criada["parte"]["id_atendido"] == a["id"]
     aviso = criada["aviso"]
     assert aviso["codigo"] == "documento_de_atendido" and aviso["id_atendido"] == a["id"]
     assert "adversário" in aviso["mensagem"]
+    # O atendido só vira parte quando entra num processo: cancelar o
+    # formulário depois do cadastro não deixa parte gravada (F1).
+    assert criada["parte"] is None
+    assert criada["candidata"] == {
+        "id_parte": None, "id_atendido": a["id"], "nome": a["nome"],
+        "tipo": "fisica", "sem_triagem": a["sem_triagem"],
+    }
+    assert _linhas(partes, id_atendido=a["id"]) == []
+    # Sem o documento, BH não inclui atendido de Nova Lima pelo id.
+    vinculo = {"id_atendido": a["id"], "lado": "adversario"}
+    processo_sem_caso(client, auth_headers, [vinculo], status=400)
+    assert _linhas(partes, id_atendido=a["id"]) == []
+    errado = processo_sem_caso(client, auth_headers, [{**vinculo, "documento": cpf_novo()}], status=400)
+    assert errado["success"] is False
+    # Com o documento do cadastro, a parte nasce junto com o vínculo.
+    proc = processo_sem_caso(client, auth_headers, [{**vinculo, "documento": cpf}])
+    [vinculada] = proc["partes"]
+    assert vinculada["id_atendido"] == a["id"] and vinculada["lado"] == "adversario"
     # Fonte única: a parte não copia nome nem documento.
     [linha] = _linhas(partes, id_atendido=a["id"])
     assert linha["nome"] is None and linha["cpf"] is None
+    assert _linhas(processo_partes, id_parte=linha["id"])
     # Unidade BH não vê a ficha de Nova Lima.
-    assert criada["parte"]["ficha_visivel"] is False
+    assert vinculada["ficha_visivel"] is False
+    # Agora que é parte, o mesmo documento devolve a parte existente.
+    de_novo = criar_parte(client, auth_headers, cpf=cpf, lado="adversario")
+    assert de_novo["parte"]["id"] == linha["id"] == de_novo["candidata"]["id_parte"]
+
+
+def test_cadastro_por_documento_cancelado_nao_grava_parte(client, auth_headers):
+    """F1: escolher atendido pelo documento e cancelar o processo não cria parte."""
+    cpf = cpf_novo()
+    a = atendido(client, auth_headers, cpf=cpf)
+    antes = len(_linhas(partes))
+    criada = criar_parte(client, auth_headers, cpf=cpf, lado="representado")
+    assert criada["parte"] is None and criada["candidata"]["id_atendido"] == a["id"]
+    assert len(_linhas(partes)) == antes
 
 
 def test_dois_atendidos_com_o_mesmo_cpf_dao_409_com_candidatos(
@@ -282,7 +313,11 @@ def test_orientador_edita_atendido_de_outra_unidade_com_auditoria(
     cpf = cpf_novo()
     a = atendido(client, auth_headers_nl, cpf=cpf, obs="Obs inicial")
     h = papeis["orient"]["h"]  # orientador de BH
-    parte = criar_parte(client, h, cpf=cpf)["parte"]
+    # O atendido vira parte ao entrar num processo, achado pelo documento.
+    candidata = criar_parte(client, h, cpf=cpf)["candidata"]
+    proc = processo_sem_caso(client, h, [
+        {"id_atendido": candidata["id_atendido"], "lado": "adversario", "documento": cpf}])
+    parte = {"id": proc["partes"][0]["id_parte"]}
     r = client.put(f"/api/partes/{parte['id']}", headers=h,
                    json={"nome": "Nome Corrigido Fictício", "cnpj": None})
     assert r.status_code == 200, r.get_json()

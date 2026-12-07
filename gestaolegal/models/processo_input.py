@@ -84,6 +84,9 @@ class ParteInput(BaseModel):
     id_atendido: int | None = None
     polo: Literal["ativo", "passivo", "outro"] | None = None
     lado: Literal["representado", "adversario", "interessado"]
+    # CPF/CNPJ informado no cadastro da parte: permite incluir atendido de outra
+    # unidade achado pelo documento (§3.4), sem expor os demais por id.
+    documento: str | None = Field(default=None, max_length=20)
 
     @model_validator(mode="after")
     def exigir_id(self) -> "ParteInput":

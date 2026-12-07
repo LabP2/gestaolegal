@@ -121,6 +121,8 @@ export interface ParteProcesso {
 export interface ParteVinculoInput {
 	id_parte?: number | null;
 	id_atendido?: number | null;
+	/** CPF/CNPJ do cadastro, para atendido de outra unidade que ainda não é parte. */
+	documento?: string;
 	polo: PoloParte | null;
 	lado: LadoParte;
 }

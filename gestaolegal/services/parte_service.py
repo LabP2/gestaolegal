@@ -206,7 +206,7 @@ class ParteService:
             a = candidatos[0]
             mensagem = (
                 f"O documento é de {a['nome']}, atendido da unidade {a['unidade']}: "
-                "a parte foi ligada a esse cadastro."
+                "a parte é esse cadastro."
             )
             if lado == "adversario":
                 mensagem += " Atenção: um atendido está sendo posto como adversário."
@@ -240,8 +240,11 @@ class ParteService:
             else None
         )
         if dono and dono[0] == "atendido":
-            id_parte = self.parte_do_atendido(dono[1], "tela_partes")
-            aviso = dono[2]
+            # O atendido só vira parte quando entra num processo (na gravação dele).
+            candidata = self._candidata_atendido(dono[1])
+            if candidata["id_parte"] is None:
+                return {"parte": None, "candidata": candidata, "aviso": dono[2]}
+            id_parte, aviso = candidata["id_parte"], dono[2]
         elif dono:
             id_parte, aviso = dono[1], dono[2]
         else:
@@ -254,7 +257,9 @@ class ParteService:
                 "parte", id_parte, id_parte, "tela_partes", "criar",
                 depois={k: v for k, v in registro.items() if k != "id_criado_por"},
             )
-        return {"parte": self.detalhe(id_parte, user), "aviso": aviso}
+        parte = self.detalhe(id_parte, user)
+        candidata = {k: parte[k] for k in ("id_atendido", "nome", "tipo", "sem_triagem")}
+        return {"parte": parte, "candidata": {"id_parte": id_parte, **candidata}, "aviso": aviso}
 
     # --- edição transparente (§3.2) ------------------------------------------
 
