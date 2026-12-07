@@ -57,3 +57,6 @@ export function getUserRoleLabel(roleValue: string): string {
 	const role = USER_ROLE_OPTIONS.find((r) => r.value === roleValue);
 	return role?.label || roleValue;
 }
+
+// Quem defere e indefere casos; a API aplica a mesma regra (issue #203).
+export const PAPEIS_DEFERIMENTO: string[] = [USER_ROLES.ADMIN, USER_ROLES.PROF];

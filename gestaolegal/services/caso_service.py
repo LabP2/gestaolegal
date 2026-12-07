@@ -38,6 +38,13 @@ from gestaolegal.utils.tempo import agora_utc
 
 logger = logging.getLogger(__name__)
 
+# Quem defere e indefere casos, pela planilha de permissões (issue #203).
+PAPEIS_DEFERIMENTO = ("admin", "prof")
+
+
+def pode_deferir() -> bool:
+    return RequestContext.get_current_user().urole in PAPEIS_DEFERIMENTO
+
 # Colunas em que um usuário participa do caso (filtro "participante").
 PAPEIS_NO_CASO = (
     "id_usuario_responsavel",
@@ -222,6 +229,9 @@ class CasoService:
 
         with transaction():
             caso_data = caso_input.model_dump(exclude={"ids_clientes"})
+            if not pode_deferir():
+                caso_data["situacao_deferimento"] = "aguardando_deferimento"
+                caso_data["justif_indeferimento"] = None
 
             caso_data["data_criacao"] = agora_utc()
             caso_data["data_modificacao"] = agora_utc()
@@ -275,6 +285,10 @@ class CasoService:
             caso_data = caso_input.model_dump(
                 exclude_none=True, exclude={"ids_clientes"}
             )
+            if not pode_deferir():
+                # O formulário reenvia a situação inteira; para os demais papéis ela é ignorada.
+                caso_data.pop("situacao_deferimento", None)
+                caso_data.pop("justif_indeferimento", None)
 
             caso_data["data_modificacao"] = agora_utc()
             caso_data["id_modificado_por"] = modificado_por_id
@@ -314,67 +328,6 @@ class CasoService:
         else:
             logger.warning(f"Soft delete failed for caso with id: {caso_id}")
         return result
-
-    def deferir(self, caso_id: int, modificado_por_id: int) -> Caso | None:
-        logger.info(
-            f"Deferring caso with id: {caso_id}, modified by: {modificado_por_id}"
-        )
-        existing = self.repository.find_by_id(
-            caso_id, unidade_id=RequestContext.get_unidade_ativa()
-        )
-        if not existing:
-            logger.error(f"Defer failed: caso not found with id: {caso_id}")
-            raise NotFoundException(resource="Caso", resource_id=caso_id)
-
-        caso_data = {
-            # A deferred caso becomes an active one ("ativo"): this is the value
-            # the rest of the system (filters, status badges) expects.
-            "situacao_deferimento": "ativo",
-            "justif_indeferimento": None,
-            "data_modificacao": agora_utc(),
-            "id_modificado_por": modificado_por_id,
-        }
-
-        with transaction():
-            self.repository.update(caso_id, caso_data)
-            self.historico_service.registrar(
-                caso_id, modificado_por_id, "deferimento", "Caso deferido"
-            )
-
-        logger.info(f"Caso deferred successfully with id: {caso_id}")
-        return self.find_by_id(caso_id)
-
-    def indeferir(
-        self, caso_id: int, justificativa: str, modificado_por_id: int
-    ) -> Caso | None:
-        logger.info(
-            f"Indeferring caso with id: {caso_id}, modified by: {modificado_por_id}"
-        )
-        existing = self.repository.find_by_id(
-            caso_id, unidade_id=RequestContext.get_unidade_ativa()
-        )
-        if not existing:
-            logger.error(f"Indefer failed: caso not found with id: {caso_id}")
-            raise NotFoundException(resource="Caso", resource_id=caso_id)
-
-        caso_data = {
-            "situacao_deferimento": "indeferido",
-            "justif_indeferimento": justificativa,
-            "data_modificacao": agora_utc(),
-            "id_modificado_por": modificado_por_id,
-        }
-
-        with transaction():
-            self.repository.update(caso_id, caso_data)
-            self.historico_service.registrar(
-                caso_id,
-                modificado_por_id,
-                "indeferimento",
-                f"Caso indeferido: {justificativa}",
-            )
-
-        logger.info(f"Caso indeferred successfully with id: {caso_id}")
-        return self.find_by_id(caso_id)
 
     def indeferir_lote(
         self, caso_ids: list[int], justificativa: str, modificado_por_id: int

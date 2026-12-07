@@ -37,6 +37,7 @@
 		caso,
 		currentUserId,
 		podeAnexar = false,
+		podeDeferir = false,
 		usuarios = [],
 		assistidos = []
 	}: {
@@ -46,6 +47,7 @@
 		caso?: Caso;
 		currentUserId?: number;
 		podeAnexar?: boolean;
+		podeDeferir?: boolean;
 		onUpdate?: (data: any) => void;
 		onError?: (error: any) => void;
 		usuarios?: UserOption[];
@@ -240,7 +242,7 @@
 			/>
 		{/if}
 
-		{#if !isCreateMode}
+		{#if !isCreateMode && podeDeferir}
 			<SimpleSelect
 				label="Situação do Deferimento"
 				name="situacao_deferimento"
@@ -352,7 +354,7 @@
 			rows={5}
 		/>
 
-		{#if $formData.situacao_deferimento === 'indeferido'}
+		{#if podeDeferir && $formData.situacao_deferimento === 'indeferido'}
 			<SimpleTextArea
 				label="Justificativa de Indeferimento"
 				name="justif_indeferimento"

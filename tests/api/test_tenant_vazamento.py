@@ -325,10 +325,6 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("GET", "/api/caso/<int:id>"): Rota("id", {"id": "caso"}),
     ("PUT", "/api/caso/<int:id>"): Rota("id", {"id": "caso"}, json=lambda _: {"descricao": "Alterado"}),
     ("DELETE", "/api/caso/<int:id>"): Rota("id", {"id": "caso"}),
-    ("PATCH", "/api/caso/<int:id>/deferir"): Rota("id", {"id": "caso"}, json=_sem_corpo),
-    ("PATCH", "/api/caso/<int:id>/indeferir"): Rota(
-        "id", {"id": "caso"}, json=lambda _: {"justif_indeferimento": "Alterado"}
-    ),
     # Os ids vão no corpo: o outro NPJ manda um caso da DAJ e recebe 404.
     ("POST", "/api/caso/indeferir-lote"): Rota(
         "escrita",
