@@ -1964,7 +1964,9 @@ test('DJEN fora da demonstração: sem nota de publicações fictícias', async 
 });
 async function setupProcesso(page, falhar = false) {
   const estado = {
-    processo: { id: 51, id_caso: 21, unidade_id: 1, especie: "Ação", numero: null, identificacao: "Processo Teste", link: null, status: true, id_criado_por: 1, partes: [], etiquetas: [], total_publicacoes: 0 },
+    processo: { id: 51, id_caso: 21, unidade_id: 1, especie: "Ação", numero: null, identificacao: "Processo Teste", link: null, status: true, id_criado_por: 1, etiquetas: [], total_publicacoes: 0,
+      partes: [{ id: 1, id_parte: 7, nome: "Pessoa Teste", tipo: "fisica", id_atendido: 11, polo: "ativo", lado: "representado",
+        sem_triagem: false, pode_editar: true, ficha_visivel: true, origem: "processo" }] },
     enviado: null,
     errors: (await setup(page)).errors,
   };
@@ -2003,10 +2005,36 @@ test("processo de caso: salvar volta para a visualização com o valor novo e um
   await page.locator('[name="link"]').fill("https://www.tjmg.jus.br");
   await page.getByRole("button", { name: "Salvar Alterações" }).click();
   await expect(page).toHaveURL(/\/processos\/51$/);
-  // Processo de caso: as partes vêm do caso e não vão no PUT.
-  expect(estado.enviado).not.toHaveProperty("partes");
+  // Processo de caso também edita as partes (F3 do PR #467): seguem no PUT como estavam.
+  expect(estado.enviado.partes).toEqual([{ id_parte: 7, polo: "ativo", lado: "representado" }]);
   await expect(page.locator('a[href="https://www.tjmg.jus.br"]')).toBeVisible();
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+test("processo de caso: diálogo do caso carrega e grava as partes (F3)", async ({ page }) => {
+  const { errors } = await setup(page, {
+    caso: { ...caso, pode_editar_processos: true, processos: [{ id: 51, especie: "Ação", numero: null, status: true, id_caso: 21 }] },
+  });
+  let enviado;
+  const detalhe = {
+    id: 51, id_caso: 21, unidade_id: 1, especie: "Ação", numero: null, status: true, id_criado_por: 1,
+    etiquetas: [], total_publicacoes: 0,
+    partes: [{ id: 1, id_parte: 7, nome: "Pessoa Teste", tipo: "fisica", id_atendido: 11, polo: null, lado: "representado",
+      sem_triagem: false, pode_editar: true, ficha_visivel: true, origem: "processo" }],
+  };
+  await page.route("**/api/processos/51", async (route) => {
+    if (route.request().method() === "PUT") enviado = route.request().postDataJSON();
+    await route.fulfill({ json: { success: true, data: detalhe } });
+  });
+  await page.goto("/casos/21");
+  await page.locator('button[title="Editar"]').click();
+  const dialogo = page.getByRole("dialog");
+  await expect(dialogo.getByLabel("Lado de Pessoa Teste")).toHaveText(/Representado/);
+  await dialogo.getByLabel("Polo de Pessoa Teste").click();
+  await page.getByRole("option", { name: /ativo/i }).click();
+  await dialogo.getByRole("button", { name: "Salvar Alterações" }).click();
+  await expect.poll(() => enviado).toBeTruthy();
+  expect(enviado.partes).toEqual([{ id_parte: 7, polo: "ativo", lado: "representado" }]);
   expect(errors).toEqual([]);
 });
 test("processo de caso: erro ao salvar mantém a edição e mostra um aviso só", async ({ page }) => {
