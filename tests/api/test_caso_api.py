@@ -136,54 +136,6 @@ def test_delete_caso(
     assert_success_response(response)
 
 
-def test_deferir_caso(
-    client: FlaskClient,
-    auth_headers: dict[str, str],
-    sample_caso_data: dict[str, Any],
-) -> None:
-    create_response = client.post(
-        "/api/caso/", json=sample_caso_data, headers=auth_headers
-    )
-    assert create_response.status_code == 201
-    create_data = get_success_data(create_response)
-    assert create_data is not None
-    caso_id = create_data["id"]
-
-    response = client.patch(f"/api/caso/{caso_id}/deferir", headers=auth_headers)
-
-    assert response.status_code == 200
-    data = get_success_data(response)
-    assert data is not None
-    # Um caso deferido passa a ser "ativo" (valor que filtros e badges esperam).
-    assert data["situacao_deferimento"] == "ativo"
-
-
-def test_indeferir_caso(
-    client: FlaskClient,
-    auth_headers: dict[str, str],
-    sample_caso_data: dict[str, Any],
-) -> None:
-    create_response = client.post(
-        "/api/caso/", json=sample_caso_data, headers=auth_headers
-    )
-    assert create_response.status_code == 201
-    create_data = get_success_data(create_response)
-    assert create_data is not None
-    caso_id = create_data["id"]
-
-    response = client.patch(
-        f"/api/caso/{caso_id}/indeferir",
-        json={"justif_indeferimento": "Fora do escopo do projeto"},
-        headers=auth_headers,
-    )
-
-    assert response.status_code == 200
-    data = get_success_data(response)
-    assert data is not None
-    assert data["situacao_deferimento"] == "indeferido"
-    assert data["justif_indeferimento"] == "Fora do escopo do projeto"
-
-
 def test_search_casos(
     client: FlaskClient,
     auth_headers: dict[str, str],
@@ -1179,26 +1131,6 @@ def test_update_caso_not_found(
 ) -> None:
     update_data = {"descricao": "Updated description"}
     response = client.put("/api/caso/99999", json=update_data, headers=auth_headers)
-
-    assert response.status_code == 404
-
-
-def test_deferir_caso_not_found(
-    client: FlaskClient, auth_headers: dict[str, str]
-) -> None:
-    response = client.patch("/api/caso/99999/deferir", headers=auth_headers)
-
-    assert response.status_code == 404
-
-
-def test_indeferir_caso_not_found(
-    client: FlaskClient, auth_headers: dict[str, str]
-) -> None:
-    response = client.patch(
-        "/api/caso/99999/indeferir",
-        json={"justif_indeferimento": "Justificativa"},
-        headers=auth_headers,
-    )
 
     assert response.status_code == 404
 

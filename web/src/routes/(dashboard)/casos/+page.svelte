@@ -23,6 +23,7 @@
 	import { toast } from 'svelte-sonner';
 	import IndeferirCasoDialog from '#lib/components/indeferir-caso-dialog.svelte';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
+	import { PAPEIS_DEFERIMENTO } from '#lib/constants/user-roles.ts';
 	import type { Caso } from '#lib/types/index.ts';
 
 	let { data }: PageProps = $props();
@@ -117,7 +118,8 @@
 		applyFilters();
 	}
 
-	// Indeferimento em massa (só admin): os ids marcados valem para a página atual.
+	// Indeferimento em massa (admin e prof): os ids marcados valem para a página atual.
+	const podeIndeferir = $derived(PAPEIS_DEFERIMENTO.includes(me.urole));
 	let marcadosBrutos = $state<number[]>([]);
 	let indeferirAberto = $state(false);
 	let contextoSelecao = '';
@@ -345,7 +347,7 @@
 				Limpar filtros
 			</Button>
 
-			{#if isAdmin && marcados.length > 0}
+			{#if podeIndeferir && marcados.length > 0}
 				<div
 					class="flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 p-2 text-sm"
 					role="status"
@@ -377,7 +379,7 @@
 				data={casosListados}
 				onPageChange={(page) => applyFilters({ page })}
 				columns={[
-					...(isAdmin
+					...(podeIndeferir
 						? [{ header: '', key: 'selecao', cell: selecaoCell, class: 'w-[40px]' }]
 						: []),
 					{ header: 'ID', key: 'id', class: 'w-[100px]' },

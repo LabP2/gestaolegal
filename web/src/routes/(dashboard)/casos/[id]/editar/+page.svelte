@@ -3,6 +3,7 @@
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
 	import Button from '#lib/components/ui/button/button.svelte';
+	import { PAPEIS_DEFERIMENTO } from '#lib/constants/user-roles.ts';
 
 	let { data }: { data: PageData } = $props();
 
@@ -32,6 +33,7 @@
 				caso={data.caso}
 				{onError}
 				isCreateMode={false}
+				podeDeferir={PAPEIS_DEFERIMENTO.includes(data.me?.urole ?? '')}
 				usuarios={data.usuarios}
 				assistidos={data.assistidos}
 			/>

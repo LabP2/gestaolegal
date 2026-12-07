@@ -151,38 +151,8 @@ def delete(id: int):
     return success_response(message="Caso inativado com sucesso")
 
 
-@caso_controller.route("/<int:id>/deferir", methods=["PATCH"])
-@authenticated
-def deferir(id: int):
-    current_user: UserInfo = RequestContext.get_current_user()
-    caso_service = CasoService()
-    caso = caso_service.deferir(id, modificado_por_id=current_user.id)
-    if not caso:
-        raise NotFoundException(resource="Caso", resource_id=id)
-
-    return success_response(data=asdict(caso), message="Caso deferido com sucesso")
-
-
-@caso_controller.route("/<int:id>/indeferir", methods=["PATCH"])
-@authenticated
-def indeferir(id: int):
-    current_user: UserInfo = RequestContext.get_current_user()
-    caso_service = CasoService()
-
-    json_data = cast(dict[str, Any], request.get_json(force=True))
-    justificativa = json_data.get("justif_indeferimento", "")
-
-    caso = caso_service.indeferir(
-        id, justificativa=justificativa, modificado_por_id=current_user.id
-    )
-    if not caso:
-        raise NotFoundException(resource="Caso", resource_id=id)
-
-    return success_response(data=asdict(caso), message="Caso indeferido com sucesso")
-
-
 @caso_controller.route("/indeferir-lote", methods=["POST"])
-@authorized("admin")
+@authorized("admin", "prof")
 def indeferir_lote():
     current_user: UserInfo = RequestContext.get_current_user()
     json_data = request.get_json(force=True)
