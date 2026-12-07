@@ -38,7 +38,7 @@
 		onUpdate?: (data: any) => void;
 		onError?: (error: any) => void;
 		onCancel?: () => void;
-		/** Envio próprio (processo sem caso, `/api/processos`); sem ele, usa a rota do caso. */
+		/** Envio próprio; sem ele, cria pela rota do caso e edita por `/api/processos/<id>`. */
 		salvar?: (dados: Infer<typeof processoCreateFormSchema>) => Promise<{ id: number }>;
 		/** Seção extra antes dos botões (partes do processo sem caso). */
 		extra?: Snippet;
@@ -61,7 +61,7 @@
 					? await salvar(form.data)
 					: isCreateMode
 						? await api.post<Caso>(`caso/${casoId}/processos`, form.data)
-						: await api.put<Caso>(`caso/${casoId}/processos/${processoId}`, form.data);
+						: await api.put<Caso>(`processos/${processoId}`, form.data);
 
 				toast.success(
 					isCreateMode ? 'Processo criado com sucesso!' : 'Processo atualizado com sucesso!'

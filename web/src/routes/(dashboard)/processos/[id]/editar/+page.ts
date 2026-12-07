@@ -1,7 +1,7 @@
 import { superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { processoCreateFormSchema } from '#lib/forms/schemas/processo-schema.ts';
-import { error, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { api } from '#lib/api-client.ts';
 import { toISODateInput } from '#lib/utils/date.ts';
 import { ApiException, type ProcessoDetalhe } from '#lib/types/index.ts';
@@ -19,10 +19,6 @@ export const load: PageLoad = async ({ params, fetch, url }) => {
 		}
 		throw err;
 	}
-	// Processo de caso se edita pela tela do caso.
-	if (processo.id_caso !== null) {
-		redirect(307, `/casos/${processo.id_caso}/processos/${processo.id}/editar`);
-	}
 	const form = await superValidate(
 		{
 			...processo,
@@ -30,7 +26,7 @@ export const load: PageLoad = async ({ params, fetch, url }) => {
 			data_transito_em_julgado: toISODateInput(processo.data_transito_em_julgado) ?? null
 		},
 		zod4(processoCreateFormSchema),
-		{ id: `processo-sem-caso-editar-${params.id}` }
+		{ id: `processo-editar-${params.id}` }
 	);
 	return { form, processo };
 };

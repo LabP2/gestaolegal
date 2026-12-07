@@ -32,7 +32,7 @@ const paginated = (items) => ({ items, total: items.length, page: 1, per_page: 5
       else if (path === '/api/atendido') data = paginated([person]);
       else if (path === '/api/atendido/1/reativar' && request.method() === 'POST') {
         restored++; person.status = true; data = person;
-      } else if (path === '/api/caso/1/processos/10' && request.method() === 'PUT') {
+      } else if (path === '/api/processos/10' && request.method() === 'PUT') {
         saved = request.postDataJSON(); Object.assign(processos[0], saved); data = processos[0];
       } else if (path === '/api/caso/1/processos/10' && request.method() === 'DELETE') {
         processos[0].status = false; data = {};

@@ -28,11 +28,7 @@
 		processo.status &&
 			(semCaso ? PROCESSO_PAPEIS_SEM_CASO.includes(me.urole) : me.urole === 'admin')
 	);
-	const linkEditar = $derived(
-		semCaso
-			? `/processos/${processo.id}/editar`
-			: `/casos/${processo.id_caso}/processos/${processo.id}/editar`
-	);
+	const linkEditar = $derived(`/processos/${processo.id}/editar`);
 
 	function formatDate(valor?: string | null): string {
 		if (!valor) return 'Não informado';

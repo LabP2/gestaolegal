@@ -193,13 +193,14 @@ class TestProcesso:
         )
         assert criado.status_code == 201, criado.get_json()
         processo = get_success_data(criado)["id"]
+        # A rota geral recusa qualquer troca de caso, existente ou não.
         response = client.put(
-            f"/api/caso/{caso}/processos/{processo}",
+            f"/api/processos/{processo}",
             json={"id_caso": INEXISTENTE},
             headers=auth_headers,
         )
-        _recusado(response, "id_caso", "Caso não encontrado")
+        _recusado(response, "id_caso", "O caso do processo não muda por esta rota")
         depois = get_success_data(
-            client.get(f"/api/caso/{caso}/processos/{processo}", headers=auth_headers)
+            client.get(f"/api/processos/{processo}", headers=auth_headers)
         )
         assert depois["id_caso"] == caso
