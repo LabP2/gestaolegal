@@ -376,6 +376,9 @@ a entrar antes da release.
    Sobre), `web/package-lock.json`, `pyproject.toml`, `uv.lock` e no texto
    esperado em `tests/browser/frontend.spec.cjs`.
 2. Com o CI verde, faça o merge no `master` e espere o CI do `master`.
+   Como commits com `[ci-local]` pulam a suíte no GitHub, rode-a inteira sobre
+   a master antes de cada deploy: `gh workflow run build_image.yml --ref master`
+   e espere o verde (`gh run watch`). Ver CLAUDE.md, "CI e `[ci-local]`".
 3. Crie a release `v3.5.<PR>` no commit desse merge, com as mudanças desde a
    release anterior e, se houver, as migrations e os cuidados para atualizar.
 4. Confira as imagens `3.5.<PR>` da API e do front no GHCR.

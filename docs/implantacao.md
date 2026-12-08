@@ -11,7 +11,9 @@ O Compose da fusão pertence ao repositório `gestaolegal-fusao`.
 2. Defina `COMPOSE_PROJECT_NAME`, `IMAGE_TAG`, `MYSQL_VOLUME_NAME` e
    `UPLOADS_VOLUME_NAME`. Cada instalação deve usar nomes próprios de volumes.
    API, frontend e migração usam a mesma tag; escolha um SHA ou versão que tenha
-   sido publicado com sucesso nas duas imagens do GHCR.
+   sido publicado com sucesso nas duas imagens do GHCR. Antes do deploy, rode
+   a suíte inteira no GitHub sobre a master (`gh workflow run build_image.yml
+   --ref master`), porque commits com `[ci-local]` pulam os testes no CI.
 3. Apenas para uma instalação vazia, crie os dois volumes com `docker volume
    create NOME`. Um volume existente deve ser reutilizado, nunca substituído por
    um vazio. O Compose não cria os volumes de implantação automaticamente.

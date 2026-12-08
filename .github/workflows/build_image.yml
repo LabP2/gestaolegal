@@ -10,7 +10,35 @@ on:
   workflow_dispatch:
 
 jobs:
+  # `[ci-local]` no título (primeira linha) do commit do topo pula o job
+  # `test`: quem empurra declara que rodou `make verify` inteiro e com sucesso
+  # na própria máquina. Os builds rodam sempre. Critérios em CLAUDE.md.
+  # Em pull_request não existe `github.event.head_commit`: a mensagem vem da
+  # API, pelo SHA do topo do PR. Só a primeira linha conta porque o squash
+  # merge junta no corpo as mensagens de todos os commits do PR; na master o
+  # título é o do PR (ou o do commit, se o PR tiver um só). Tag `v*` e
+  # workflow_dispatch ignoram o marcador: testam sempre.
+  ci-local:
+    runs-on: ubuntu-latest
+    outputs:
+      pular: ${{ steps.marcador.outputs.pular }}
+    steps:
+      - id: marcador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          pular=false
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/* || "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            msg=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA" --jq '.commit.message | split("\n")[0]')
+            if grep -qF '[ci-local]' <<<"$msg"; then pular=true; fi
+          fi
+          echo "pular=$pular" >> "$GITHUB_OUTPUT"
+          echo "Commit $SHA, evento $GITHUB_EVENT_NAME: pular testes = $pular"
+
   test:
+    needs: ci-local
+    if: ${{ needs.ci-local.outputs.pular != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -29,7 +57,11 @@ jobs:
         run: uv run --no-sync pytest tests/ -v
 
   build:
-    needs: test
+    needs: [ci-local, test]
+    # `needs` sozinho barraria o build com o `test` pulado (skipped não é
+    # sucesso). Exigir o `ci-local` verde impede que uma falha ao ler a
+    # mensagem pule os testes e ainda assim publique a imagem.
+    if: ${{ !cancelled() && needs.ci-local.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       packages: write
