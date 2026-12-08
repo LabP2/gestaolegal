@@ -3941,7 +3941,7 @@ const NOME_LONGO = "Maria Aparecida dos Santos Albuquerque Vasconcelos de Olivei
 
 function eventoFicticio(n, tipo = "reuniao") {
   return { id: n, num_evento: n, tipo, descricao: `Evento fictício ${n}`, data_evento: "2026-12-01",
-    origem: "manual", id_criado_por: 1, usuario_responsavel: { nome: "Admin Teste" } };
+    origem: "manual", id_criado_por: 1, usuario_responsavel: "Responsável Fictício" };
 }
 
 // Eventos e histórico paginados como na API (10 e 20 por página); registra as consultas.
@@ -4039,6 +4039,8 @@ test("caso abas: contadores, padrão Processos, URL, Voltar/Avançar e recarga",
   await abrirAbaCaso(page, "Eventos");
   await expect(page).toHaveURL(/\/casos\/21\?aba=eventos$/);
   await expect(page.getByText("Evento fictício 1", { exact: true })).toBeVisible();
+  // A lista traz o responsável como texto (ListEvento), não como objeto.
+  await expect(page.getByRole("row").filter({ hasText: "Evento fictício 1" }).first()).toContainText("Responsável Fictício");
   await expect(page.getByRole("button", { name: "Novo Processo" })).toHaveCount(0);
   await abrirAbaCaso(page, "Histórico");
   await expect(page).toHaveURL(/\?aba=historico$/);
@@ -4105,7 +4107,7 @@ test("caso abas: retorno à aba de origem a partir de evento, edição e perfil"
   const { errors, writes } = await setup(page, { caso: { ...caso, orientador: orientadora }, user2: orientadora });
   await rotasCasoAbas(page, { eventos: 1 });
   await page.route("**/api/caso/21/eventos/1", (r) => r.fulfill({ json: { success: true, data: { ...eventoFicticio(1),
-    status: true, data_criacao: "2026-12-01T10:00:00", criado_por: { nome: "Admin Teste" }, arquivos: [] } } }));
+    usuario_responsavel: { id: 1, nome: "Admin Teste" }, status: true, data_criacao: "2026-12-01T10:00:00", criado_por: { nome: "Admin Teste" }, arquivos: [] } } }));
   await page.goto("/casos/21?aba=eventos");
   await page.getByRole("link", { name: "Ver" }).first().click();
   await expect(page).toHaveURL(/\/casos\/21\/eventos\/1$/);

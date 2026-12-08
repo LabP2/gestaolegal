@@ -1,7 +1,7 @@
 import { eventoCreateFormSchema } from '#lib/forms/schemas/evento-schema.ts';
 import { processoCreateFormSchema } from '#lib/forms/schemas/processo-schema.ts';
 import type { Caso } from '#lib/types/caso.ts';
-import type { Evento } from '#lib/types/evento.ts';
+import type { ListEvento } from '#lib/types/evento.ts';
 import type { Paginated } from '#lib/types/paginated.ts';
 import type { Historico, Lembrete } from '#lib/types/index.ts';
 import { error } from '@sveltejs/kit';
@@ -33,7 +33,7 @@ export const load = async ({ params, fetch, url }) => {
 	try {
 		const [caso, eventos, lembretes, historico, todosEventos] = await Promise.all([
 			api.get<Caso>(`caso/${params.id}`, {}, fetch),
-			api.get<Paginated<Evento>>(`caso/${params.id}/eventos${consultaEventos}`, {}, fetch),
+			api.get<Paginated<ListEvento>>(`caso/${params.id}/eventos${consultaEventos}`, {}, fetch),
 			api.get<Lembrete[]>(`caso/${params.id}/lembretes`, {}, fetch),
 			api.get<Paginated<Historico>>(
 				`caso/${params.id}/historico${paginaHistorico ? `?page=${paginaHistorico}` : ''}`,
@@ -42,7 +42,7 @@ export const load = async ({ params, fetch, url }) => {
 			),
 			// Contador da aba: total sem filtro, mesmo com a lista filtrada.
 			filtrado
-				? api.get<Paginated<Evento>>(`caso/${params.id}/eventos?per_page=1`, {}, fetch)
+				? api.get<Paginated<ListEvento>>(`caso/${params.id}/eventos?per_page=1`, {}, fetch)
 				: null
 		]);
 

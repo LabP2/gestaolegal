@@ -19,7 +19,7 @@
 	import DataTable, { type Column } from '#lib/components/data-table.svelte';
 	import EventoDialog from '#lib/components/evento-dialog.svelte';
 	import ProcessoDialog from '#lib/components/processo-dialog.svelte';
-	import type { Evento } from '#lib/types/evento.ts';
+	import type { ListEvento as Evento } from '#lib/types/evento.ts';
 	import type { Processo } from '#lib/types/index.ts';
 	import type { TipoEvento } from '#lib/constants/tipo_evento.ts';
 	import { TIPO_EVENTO, TIPO_EVENTO_OPTIONS } from '#lib/constants/tipo_evento.ts';
@@ -194,7 +194,7 @@
 		},
 		{ header: 'Descrição', key: 'descricao', type: 'preview', previewClass: 'max-w-[520px]' },
 		{ header: 'Data', key: 'data_evento', type: 'date', class: 'w-[120px] whitespace-nowrap' },
-		{ header: 'Responsável', key: 'usuario_responsavel.nome', class: 'w-[200px]' }
+		{ header: 'Responsável', key: 'usuario_responsavel', class: 'w-[200px]' }
 	];
 
 	const isAdmin = $derived(data.me?.urole === 'admin');
