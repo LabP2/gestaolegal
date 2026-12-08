@@ -435,7 +435,9 @@ ROTAS: dict[tuple[str, str], Rota] = {
     # --- catálogo de partes (docs/plano-partes-processo.md) ---
     ("GET", "/api/partes"): Rota("colecao", query=f"q={BUSCA}"),
     ("POST", "/api/partes/conferir"): Rota("escrita", status=(200,), json=lambda _: {"tipo": "fisica", "nome": "Outro", "cpf": CPF_PARTE_DAJ}),
+    ("GET", "/api/partes/lista"): Rota("colecao", query=f"q={BUSCA}"),
     ("GET", "/api/partes/<int:id>"): Rota("id", {"id": "parte_catalogo"}),
+    ("GET", "/api/partes/<int:id>/processos"): Rota("id", {"id": "parte_catalogo"}),
     ("PUT", "/api/partes/<int:id>"): Rota("id", {"id": "parte_catalogo"}, json=lambda _: {"obs": "Outro"}),
     ("POST", "/api/partes/<int:id>/ligar"): Rota(
         "id", {"id": "parte_catalogo"}, json=lambda ids: {"id_atendido": ids["atendido_livre"]}

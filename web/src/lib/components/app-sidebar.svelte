@@ -113,6 +113,10 @@
 					roles: PROCESSO_PAPEIS_SEM_CASO
 				},
 				{
+					title: 'Partes',
+					url: '/processos/partes'
+				},
+				{
 					title: 'Etiquetas',
 					url: '/processos/etiquetas',
 					roles: ETIQUETA_PAPEIS_GEREM

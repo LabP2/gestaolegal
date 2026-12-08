@@ -1024,6 +1024,126 @@ test("partes: quem não é admin não vê histórico nem desvincular", async ({ 
   expect(chamadas.filter((c) => c.caminho === "/auditoria")).toEqual([]);
 });
 
+// --- tela Partes (docs/plano-tela-partes.md) -------------------------------
+const itemLista = (p, extra = {}) => ({
+  id: p.id, nome: p.nome, tipo: p.tipo, id_atendido: p.id_atendido, sem_triagem: false,
+  documento_mascarado: p.cpf ? "***.982.247-**" : "**.222.333/0001-**",
+  total_processos: 1, total_processos_outras: 0, lados: ["adversario"], ...extra,
+});
+async function telaPartes(page, overrides = {}) {
+  const ctx = await setup(page, overrides);
+  const consultas = [];
+  const chamadas = [];
+  let nome = parteSemAtendido.nome;
+  await page.route(/\/api\/partes\/lista(\?.*)?$/, async (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    consultas.push(Object.fromEntries(q));
+    let items = [
+      itemLista(parteSemAtendido, { nome, total_processos_outras: 2 }),
+      itemLista(parteLigada, { lados: ["representado", "adversario"], total_processos: 3 }),
+    ];
+    if (q.get("vinculo") === "avulsa") items = items.filter((i) => !i.id_atendido);
+    if (q.get("q")) items = items.filter((i) => i.nome.toLowerCase().includes(q.get("q").toLowerCase()));
+    await route.fulfill({ json: { success: true, data: {
+      items, total: items.length, page: 1, per_page: 20, total_pages: 1,
+      has_next_page: false, has_previous_page: false,
+    } } });
+  });
+  await page.route(/\/api\/partes\/\d+(\/.*)?$/, async (route) => {
+    const req = route.request();
+    const [, id, resto] = new URL(req.url()).pathname.match(/\/api\/partes\/(\d+)(\/.*)?$/);
+    chamadas.push({ metodo: req.method(), caminho: resto ?? "", corpo: req.postDataJSON?.() ?? null });
+    const estag = ctx.db.user.urole === "estag_direito";
+    const base = { 5: parteSemAtendido, 6: parteLigada }[id];
+    let data = { ...base, nome, nomes: [{ id: 1, nome: "BF Sigla" }],
+      ...(estag ? { pode_editar: false, cpf: null, cnpj: null } : {}) };
+    if (req.method() === "PUT") {
+      nome = req.postDataJSON().nome ?? nome;
+      data = { parte: { ...data, nome }, aviso: null };
+    }
+    if (resto === "/processos")
+      data = { processos: [{ id_processo: 91, numero: "00000010020268130000", numero_cnj: null,
+        identificacao: null, status: true, id_caso: null, unidade: "Belo Horizonte",
+        polo: "passivo", lado: "adversario" }], outras: 2 };
+    if (resto === "/nomes") data = [];
+    if (resto === "/auditoria")
+      data = [{ id: 1, criado_em: "2026-12-07T12:00:00Z", id_usuario: 1, autor: "Admin Teste",
+        unidade_id: 1, entidade: "parte", id_entidade: Number(id), origem: "tela_partes",
+        acao: "criar", antes: null, depois: { nome } }];
+    await route.fulfill({ json: { success: true, data } });
+  });
+  return { ...ctx, consultas, chamadas };
+}
+
+test("tela Partes: menu, lista mascarada, busca e filtros vão para a API", async ({ page }) => {
+  const { consultas, errors } = await telaPartes(page);
+  await page.goto("/processos/partes");
+  // Item no menu de Processos, para todos os papéis.
+  await expect(page.locator('[data-sidebar] a[href="/processos/partes"]')).not.toHaveCount(0);
+  const tabela = page.getByRole("table");
+  await expect(tabela.getByRole("link", { name: "Banco Fictício" })).toBeVisible();
+  await expect(tabela.getByText("**.222.333/0001-**")).toBeVisible();
+  await expect(tabela.getByText("11222333000181")).toHaveCount(0);
+  await expect(tabela.getByText("(+2 em outras unidades)")).toBeVisible();
+  await expect(tabela.getByText("Conflito?")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Nova parte/ })).toHaveCount(0);
+
+  await page.getByLabel("Buscar").fill("banco");
+  await expect.poll(() => consultas.at(-1)?.q).toBe("banco");
+  await expect(tabela.getByText("Pessoa Teste")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Vínculo" }).click();
+  await page.getByRole("option", { name: "Avulsas", exact: true }).click();
+  await expect.poll(() => consultas.at(-1)?.vinculo).toBe("avulsa");
+  await page.getByRole("combobox", { name: "Tipo" }).click();
+  await page.getByRole("option", { name: "Pessoa jurídica" }).click();
+  await expect.poll(() => consultas.at(-1)?.tipo).toBe("juridica");
+  await page.getByRole("combobox", { name: "Ordenar por" }).click();
+  await page.getByRole("option", { name: "Nº de processos" }).click();
+  await expect.poll(() => consultas.at(-1)?.ordem).toBe("processos");
+  await page.getByLabel("Sem processo").check();
+  await expect.poll(() => consultas.at(-1)?.sem_processo).toBe("1");
+  await expect(page).toHaveURL(/q=banco/);
+  expect(errors).toEqual([]);
+});
+
+test("tela Partes: ficha mostra dados, processos, variações e edita pelo diálogo", async ({ page }) => {
+  const { chamadas, errors } = await telaPartes(page);
+  await page.goto("/processos/partes");
+  await page.getByRole("table").getByRole("link", { name: "Banco Fictício" }).click();
+  await expect(page).toHaveURL(/\/processos\/partes\/5$/);
+  await expect(page.getByRole("heading", { name: "Banco Fictício" })).toBeVisible();
+  await expect(page.getByText("11.222.333/0001-81")).toBeVisible();
+  const processos = page.getByRole("list", { name: "Processos da parte" });
+  await expect(processos.getByRole("link")).toHaveAttribute("href", "/processos/91");
+  await expect(processos.getByText("Adversário")).toBeVisible();
+  await expect(processos.getByText("Polo passivo")).toBeVisible();
+  await expect(page.getByText("processos em outras unidades ou casos que você não vê")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Variações do nome" })).toContainText("BF Sigla");
+  await expect(page.getByText("Criou")).toBeVisible(); // histórico do admin
+
+  await page.getByRole("button", { name: "Editar parte" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByLabel("Nome", { exact: true }).fill("Banco Fictício S.A.");
+  await dialogo.getByRole("button", { name: "Salvar" }).click();
+  await expect.poll(() => chamadas.filter((c) => c.metodo === "PUT").length).toBe(1);
+  expect(chamadas.find((c) => c.metodo === "PUT").corpo).toEqual({ nome: "Banco Fictício S.A." });
+  await expect(page.getByRole("heading", { name: "Banco Fictício S.A." })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("tela Partes: estagiário vê a ficha sem documento, edição nem histórico", async ({ page }) => {
+  const { chamadas, errors } = await telaPartes(page, { user: { ...user, urole: "estag_direito" } });
+  await page.goto("/processos/partes/5");
+  await expect(page.getByRole("heading", { name: "Banco Fictício" })).toBeVisible();
+  await expect(page.getByText("visível só para quem pode editar a parte")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar parte" })).toHaveCount(0);
+  await expect(page.getByText("Histórico")).toHaveCount(0);
+  expect(chamadas.filter((c) => c.caminho === "/auditoria")).toEqual([]);
+  await page.goto("/processos/partes");
+  await expect(page.getByLabel("Sem processo")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 for (const tipo of ['oab', 'parte', 'processo']) {
   test(`DJEN: buscar todos os ${tipo} ativos continua após falha`, async ({ page }) => {
     await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });

@@ -57,7 +57,10 @@ export type {
 	ParteNovaInput,
 	AuditoriaParte,
 	ParteCreateInput,
-	ParteUpdateInput
+	ParteUpdateInput,
+	ParteListaItem,
+	PaginaPartes,
+	ProcessosDaParte
 } from './parte';
 export { TIPO_PARTE_LABEL } from './parte';
 export type { SearchResultGroup, SearchResults, SearchResponse, SearchResultItem } from './search';

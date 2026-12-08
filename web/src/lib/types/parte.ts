@@ -1,5 +1,7 @@
 /** Catálogo de partes do NPJ (docs/plano-partes-processo.md, §7). */
 
+import type { LadoParte, PoloParte } from './processo';
+
 export type TipoParte = 'fisica' | 'juridica' | 'orgao_publico';
 
 export const TIPO_PARTE_LABEL: Record<TipoParte, string> = {
@@ -87,4 +89,48 @@ export interface AuditoriaParte {
 	acao: string;
 	antes: Record<string, unknown> | null;
 	depois: Record<string, unknown> | null;
+}
+
+/** Item de `GET /api/partes/lista` (tela Partes, docs/plano-tela-partes.md). */
+export interface ParteListaItem {
+	id: number;
+	nome: string;
+	tipo: TipoParte;
+	id_atendido: number | null;
+	sem_triagem: boolean;
+	/** Sempre mascarado na lista; inteiro só no detalhe, para quem edita. */
+	documento_mascarado: string | null;
+	/** Processos que o usuário vê (unidade e, para participante, seus casos). */
+	total_processos: number;
+	/** Processos que o usuário não vê: só a contagem. */
+	total_processos_outras: number;
+	/** Lados nos processos visíveis. */
+	lados: LadoParte[];
+}
+
+export interface PaginaPartes {
+	items: ParteListaItem[];
+	total: number;
+	page: number;
+	per_page: number;
+	total_pages: number;
+	has_next_page: boolean;
+	has_previous_page: boolean;
+}
+
+/** `GET /api/partes/<id>/processos`. */
+export interface ProcessosDaParte {
+	processos: {
+		id_processo: number;
+		numero: string | null;
+		numero_cnj: string | null;
+		identificacao: string | null;
+		status: boolean;
+		id_caso: number | null;
+		unidade: string;
+		polo: PoloParte | null;
+		lado: LadoParte | null;
+	}[];
+	/** Processos em que a parte aparece e que o usuário não vê. */
+	outras: number;
 }
