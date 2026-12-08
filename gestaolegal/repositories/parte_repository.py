@@ -7,10 +7,11 @@ processos usam `nome_projetado` daqui.
 
 from typing import Any
 
-from sqlalchemy import case, delete as sql_delete
-from sqlalchemy import exists, func, insert, null, or_, select, union_all
+from sqlalchemy import case, exists, func, insert, null, or_, select, union_all
+from sqlalchemy import delete as sql_delete
 from sqlalchemy import update as sql_update
 
+from gestaolegal.common import PageParams, PaginatedResult
 from gestaolegal.database.tables import (
     atendidos,
     auditoria_cadastro,
@@ -23,7 +24,8 @@ from gestaolegal.database.tables import (
     unidades,
     usuarios,
 )
-from gestaolegal.repositories.repository import BaseRepository
+from gestaolegal.repositories.processo_repository import ProcessoRepository
+from gestaolegal.repositories.repository import BaseRepository, filtro_unidade
 from gestaolegal.utils.request_context import RequestContext
 from gestaolegal.utils.tempo import agora_utc
 from gestaolegal.utils.texto import normalizar_chave
@@ -324,6 +326,149 @@ class PartesRepository(BaseRepository):
                 )
             )
         self.session.flush()
+
+    # --- tela de partes (docs/plano-tela-partes.md) --------------------------
+
+    def processos_visiveis(self, unidade_id: int | list[int], participante_id: int | None):
+        """Subconsulta: ids dos processos que `GET /api/processos` mostraria
+        (qualquer status), pela unidade e, para participante, pelos seus casos."""
+        stmt = self.escopo(
+            select(processos.c.id).where(filtro_unidade(processos.c.unidade_id, unidade_id)),
+            processos,
+        )
+        if participante_id is not None:
+            stmt = stmt.where(
+                processos.c.id_caso.in_(ProcessoRepository()._casos_do_participante(participante_id))
+            )
+        return stmt
+
+    def listar_catalogo(
+        self,
+        page_params: PageParams,
+        visiveis,
+        incluir_orfas: bool,
+        termo: str | None = None,
+        tipo: str | None = None,
+        lado: str | None = None,
+        vinculo: str | None = None,
+        sem_processo: bool = False,
+        ordem: str = "nome",
+    ) -> PaginatedResult[dict[str, Any]]:
+        """Catálogo paginado. Contagem e lados só dos processos visíveis; dos
+        demais, só o total (`total_geral`), para o "N em outras unidades"."""
+        pp = processo_partes
+        visivel = pp.c.id_processo.in_(visiveis)
+
+        def tem_lado(valor: str):
+            return func.max(case((visivel & (pp.c.lado == valor), 1), else_=0))
+
+        agg = self.escopo(
+            select(
+                pp.c.id_parte,
+                func.count(func.distinct(case((visivel, pp.c.id_processo)))).label("total"),
+                func.count(func.distinct(pp.c.id_processo)).label("geral"),
+                tem_lado("representado").label("representado"),
+                tem_lado("adversario").label("adversario"),
+                tem_lado("interessado").label("interessado"),
+            )
+            .where(pp.c.id_parte.is_not(None))
+            .group_by(pp.c.id_parte),
+            pp,
+        ).subquery()
+        total = func.coalesce(agg.c.total, 0)
+        geral = func.coalesce(agg.c.geral, 0)
+        stmt = self.escopo(
+            select(
+                partes.c.id,
+                partes.c.tipo,
+                partes.c.id_atendido,
+                nome_projetado.label("nome"),
+                cpf_projetado.label("cpf"),
+                cnpj_projetado.label("cnpj"),
+                func.coalesce(atendidos.c.sem_triagem, False).label("sem_triagem"),
+                total.label("total_processos"),
+                (geral - total).label("total_processos_outras"),
+                func.coalesce(agg.c.representado, 0).label("representado"),
+                func.coalesce(agg.c.adversario, 0).label("adversario"),
+                func.coalesce(agg.c.interessado, 0).label("interessado"),
+                func.count().over().label("total_count"),
+            ).select_from(
+                self._junta_atendido().outerjoin(agg, agg.c.id_parte == partes.c.id)
+            ),
+            partes,
+        )
+        # Só partes com processo visível; órfãs (sem processo nenhum) para quem vê a unidade toda.
+        stmt = stmt.where(or_(total > 0, geral == 0) if incluir_orfas else total > 0)
+        if sem_processo:
+            stmt = stmt.where(geral == 0)
+        if tipo:
+            stmt = stmt.where(partes.c.tipo == tipo)
+        if vinculo == "atendido":
+            stmt = stmt.where(partes.c.id_atendido.is_not(None))
+        elif vinculo == "avulsa":
+            stmt = stmt.where(partes.c.id_atendido.is_(None))
+        if lado:
+            stmt = stmt.where(agg.c[lado] == 1)
+        if termo:
+            variacao = exists(
+                self.escopo(
+                    select(parte_nomes.c.id).where(
+                        parte_nomes.c.id_parte == partes.c.id,
+                        parte_nomes.c.nome_normalizado.like(f"%{normalizar_chave(termo)}%"),
+                    ),
+                    parte_nomes,
+                )
+            )
+            condicoes = [nome_projetado.ilike(f"%{termo}%"), variacao]
+            digitos = "".join(c for c in termo if c.isdigit())
+            if len(digitos) in (11, 14) and not any(c.isalpha() for c in termo):
+                condicoes.append((cpf_projetado if len(digitos) == 11 else cnpj_projetado) == digitos)
+            stmt = stmt.where(or_(*condicoes))
+        if ordem == "processos":
+            stmt = stmt.order_by(total.desc(), nome_projetado, partes.c.id)
+        else:
+            stmt = stmt.order_by(nome_projetado, partes.c.id)
+        rows = self.session.execute(self._apply_pagination(stmt, page_params)).mappings().all()
+        return PaginatedResult(
+            items=[{k: v for k, v in r.items() if k != "total_count"} for r in rows],
+            total=rows[0]["total_count"] if rows else 0,
+            page=page_params["page"],
+            per_page=page_params["per_page"],
+        )
+
+    def processos_da_parte(self, id_parte: int, visiveis) -> tuple[list[dict[str, Any]], int]:
+        """Vínculos da parte em processos visíveis e quantos processos ficam de fora."""
+        pp = processo_partes
+        stmt = self.escopo(
+            select(
+                processos.c.id.label("id_processo"),
+                processos.c.numero,
+                processos.c.numero_cnj,
+                processos.c.identificacao,
+                processos.c.status,
+                processos.c.id_caso,
+                unidades.c.nome.label("unidade"),
+                pp.c.polo,
+                pp.c.lado,
+            )
+            .select_from(
+                pp.join(processos, (processos.c.id == pp.c.id_processo) & self.no_tenant(processos))
+                .join(unidades, (unidades.c.id == processos.c.unidade_id) & self.no_tenant(unidades))
+            )
+            .where(pp.c.id_parte == id_parte, pp.c.id_processo.in_(visiveis))
+            .order_by(processos.c.data_distribuicao.desc(), processos.c.id.desc()),
+            pp,
+        )
+        vinculos = [dict(r) for r in self.session.execute(stmt).mappings()]
+        outras = self.session.execute(
+            self.escopo(
+                select(func.count(func.distinct(pp.c.id_processo))).where(
+                    pp.c.id_parte == id_parte, pp.c.id_processo.not_in(visiveis)
+                ),
+                pp,
+            )
+        ).scalar_one()
+        return vinculos, outras
 
     # --- escrita da parte ----------------------------------------------------
 

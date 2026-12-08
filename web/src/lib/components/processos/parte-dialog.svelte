@@ -10,8 +10,10 @@
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { toast } from 'svelte-sonner';
 	import {
+		PROCESSO_PAPEIS_SEM_CASO,
 		TIPO_PARTE_LABEL,
 		type Parte,
+		type ParteCandidata,
 		type AvisoParte,
 		type TipoParte
 	} from '#lib/types/index.ts';
@@ -32,6 +34,45 @@
 	} = $props();
 
 	const admin = $derived(urole === 'admin');
+	// Ligar parte avulsa a um atendido (plano-tela-partes, P5): só quem vê a unidade toda.
+	const podeLigar = $derived(PROCESSO_PAPEIS_SEM_CASO.includes(urole));
+	let buscaAtendido = $state('');
+	let atendidos = $state<ParteCandidata[]>([]);
+	let ligarA = $state<ParteCandidata | null>(null);
+	let ligando = $state(false);
+
+	async function procurarAtendidos() {
+		const q = buscaAtendido.trim();
+		if (q.length < 2) {
+			atendidos = [];
+			return;
+		}
+		try {
+			const lista = await api.get<ParteCandidata[]>(`partes?q=${encodeURIComponent(q)}`);
+			// Atendido que já é parte não pode ser ligado (seria juntar duas partes).
+			atendidos = lista.filter((c) => c.id_atendido !== null && c.id_parte === null);
+		} catch (err) {
+			toast.error(mensagemDeErro(err, 'Não foi possível buscar atendidos.'));
+		}
+	}
+
+	async function ligar() {
+		if (!parte || !ligarA) return;
+		ligando = true;
+		try {
+			await api.post(`partes/${parte.id}/ligar`, { id_atendido: ligarA.id_atendido });
+			toast.success('Parte ligada ao atendido');
+			ligarA = null;
+			buscaAtendido = '';
+			atendidos = [];
+			await carregar(parte.id);
+			await onSalvo?.();
+		} catch (err) {
+			toast.error(mensagemDeErro(err, 'Não foi possível ligar a parte.'));
+		} finally {
+			ligando = false;
+		}
+	}
 	let verHistorico = $state(false);
 	let confirmarDesvinculo = $state(false);
 	let desvinculando = $state(false);
@@ -167,6 +208,47 @@
 					<Button type="submit" disabled={salvando}>Salvar</Button>
 				</Dialog.Footer>
 			</form>
+			{#if podeLigar && parte.pode_editar && !parte.id_atendido}
+				<section class="space-y-2 border-t pt-4" aria-label="Ligar a atendido">
+					<label for="ligar-atendido-busca" class="block text-sm font-medium">
+						Ligar a um atendido
+					</label>
+					<p class="text-xs text-muted-foreground">
+						A parte passa a usar nome e documento do cadastro do atendido. O nome atual vira
+						variação e os processos mantêm o mesmo lado.
+					</p>
+					<Input
+						id="ligar-atendido-busca"
+						bind:value={buscaAtendido}
+						ondebounceinput={procurarAtendidos}
+						debounceMs={400}
+						placeholder="Nome do atendido"
+					/>
+					{#if atendidos.length}
+						<ul class="divide-y rounded-md border text-sm">
+							{#each atendidos as a (a.id_atendido)}
+								<li class="flex items-center justify-between gap-2 px-3 py-2">
+									<span>
+										{a.nome}
+										{#if a.unidade}<span class="text-muted-foreground"> · {a.unidade}</span>{/if}
+									</span>
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										aria-label="Ligar a {a.nome}"
+										onclick={() => (ligarA = a)}
+									>
+										Ligar
+									</Button>
+								</li>
+							{/each}
+						</ul>
+					{:else if buscaAtendido.trim().length >= 2}
+						<p class="text-xs text-muted-foreground">Nenhum atendido sem parte com esse nome.</p>
+					{/if}
+				</section>
+			{/if}
 			{#key parte.id}
 				<NomesDjen base="partes/{parte.id}" podeEditar={parte.pode_editar} />
 			{/key}
@@ -217,6 +299,23 @@
 			<Button variant="destructive" disabled={desvinculando} onclick={desvincular}>
 				Desvincular
 			</Button>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root open={ligarA !== null} onOpenChange={(v) => !v && (ligarA = null)}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>Ligar {parte?.nome} a {ligarA?.nome}?</AlertDialog.Title>
+			<AlertDialog.Description>
+				Nome e documento passam a vir do cadastro do atendido{ligarA?.unidade
+					? ` (${ligarA.unidade})`
+					: ''}. A ação fica no histórico; desfazer exige um administrador.
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel disabled={ligando}>Cancelar</AlertDialog.Cancel>
+			<Button disabled={ligando} onclick={ligar}>Ligar</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

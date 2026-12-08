@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 
+from gestaolegal.common import PageParams
 from gestaolegal.exceptions import (
     ConflictException,
     ForbiddenException,
@@ -42,6 +43,8 @@ PAPEIS_PARTICIPANTE = ("estag_direito", "colab_ext")
 PAPEIS_DESVINCULAR = ("admin",)
 PAPEIS_AUDITORIA = ("admin",)
 CAMPOS_IDENTIDADE = ("tipo", "id_atendido", "nome", "cpf", "cnpj", "obs")
+TIPOS = ("fisica", "juridica", "orgao_publico")
+LADOS = ("representado", "adversario", "interessado")
 
 
 def _formatar(digitos: str) -> str:
@@ -63,6 +66,18 @@ def documento(valor: str | None, campo: str) -> str | None:
     elif len(digitos) != 14 or not digitos.isascii():
         raise ValidationException("CNPJ inválido", field="cnpj")
     return digitos
+
+
+def mascarar(digitos: str | None) -> str | None:
+    """Mostra só o miolo: ***.456.789-** e **.345.678/0001-**."""
+    if not digitos:
+        return None
+    d = digitos
+    if len(d) == 11:
+        return f"***.{d[3:6]}.{d[6:9]}-**"
+    if len(d) == 14:
+        return f"**.{d[2:5]}.{d[5:8]}/{d[8:12]}-**"
+    return None  # legado fora do formato: não arrisca mostrar
 
 
 def _so_digitos_ou_none(valor: str | None, tamanho: int) -> str | None:
@@ -149,10 +164,20 @@ class ParteService:
             saida["cpf"] = saida["cnpj"] = None
         return saida
 
-    def detalhe(self, id_parte: int, user: UserInfo) -> dict[str, Any]:
-        parte = self.repo.por_id(id_parte)
-        if parte is None:
+    def _exigir_leitura(self, id_parte: int, user: UserInfo) -> None:
+        """Participante só abre parte de processo dos seus casos (decisão do
+        dono sobre a F1 do PR #472); os demais papéis, qualquer parte do tenant."""
+        if not self.repo.ids_existentes({id_parte}):
             raise NotFoundException(resource="Parte", resource_id=id_parte)
+        if user.urole in PAPEIS_PARTICIPANTE and not self.repo.em_caso_do_participante(
+            id_parte, user.id
+        ):
+            raise ForbiddenException()
+
+    def detalhe(self, id_parte: int, user: UserInfo) -> dict[str, Any]:
+        self._exigir_leitura(id_parte, user)
+        parte = self.repo.por_id(id_parte)
+        assert parte is not None
         saida = self._saida(parte, user)
         saida["nomes"] = self.repo.nomes(id_parte)
         return saida
@@ -447,9 +472,8 @@ class ParteService:
 
     # --- variações do nome (§2.3) --------------------------------------------
 
-    def nomes(self, id_parte: int) -> list[dict[str, Any]]:
-        if not self.repo.ids_existentes({id_parte}):
-            raise NotFoundException(resource="Parte", resource_id=id_parte)
+    def nomes(self, id_parte: int, user: UserInfo) -> list[dict[str, Any]]:
+        self._exigir_leitura(id_parte, user)
         return self.repo.nomes(id_parte)
 
     def adicionar_nome(self, id_parte: int, nome: Any, origem: str, user: UserInfo | None = None) -> list[dict[str, Any]]:
@@ -478,6 +502,72 @@ class ParteService:
         self.repo.auditar(
             "parte_nome", nome_id, id_parte, origem, "remover", antes={"nome": removido["nome"]}
         )
+
+    # --- tela de partes (docs/plano-tela-partes.md) --------------------------
+
+    def _visiveis(self, user: UserInfo, unidades: list[int]):
+        if user.urole not in PAPEIS_SEM_CASO + PAPEIS_PARTICIPANTE:
+            raise ForbiddenException()
+        participante = None if user.urole in PAPEIS_SEM_CASO else user.id
+        return self.repo.processos_visiveis(unidades, participante)
+
+    def listar(
+        self,
+        user: UserInfo,
+        unidades: list[int],
+        page_params: PageParams,
+        q: str | None = None,
+        tipo: str | None = None,
+        lado: str | None = None,
+        vinculo: str | None = None,
+        sem_processo: bool = False,
+        ordem: str | None = None,
+    ) -> dict[str, Any]:
+        for campo, valor, validos in (
+            ("tipo", tipo, TIPOS),
+            ("lado", lado, LADOS),
+            ("vinculo", vinculo, ("atendido", "avulsa")),
+            ("ordem", ordem, ("nome", "processos")),
+        ):
+            if valor and valor not in validos:
+                raise ValidationException("Valor inválido", field=campo)
+        termo = " ".join((q or "").split())[:100] or None
+        resultado = self.repo.listar_catalogo(
+            page_params,
+            self._visiveis(user, unidades),
+            incluir_orfas=user.urole in PAPEIS_SEM_CASO,
+            termo=termo,
+            tipo=tipo,
+            lado=lado,
+            vinculo=vinculo,
+            sem_processo=sem_processo,
+            ordem=ordem or "nome",
+        )
+        itens = []
+        for r in resultado.items:
+            itens.append({
+                "id": r["id"],
+                "nome": r["nome"],
+                "tipo": r["tipo"],
+                "id_atendido": r["id_atendido"],
+                "sem_triagem": bool(r["sem_triagem"]),
+                # Lista sempre mascarada (plano, P2); inteiro só no detalhe, para quem edita.
+                "documento_mascarado": mascarar(r["cpf"] or r["cnpj"]),
+                "total_processos": r["total_processos"],
+                "total_processos_outras": r["total_processos_outras"],
+                "lados": [lado_ for lado_ in LADOS if r[lado_]],
+            })
+        resultado.items = itens
+        return resultado.to_dict()
+
+    def processos(self, id_parte: int, user: UserInfo, unidades: list[int]) -> dict[str, Any]:
+        """Processos visíveis da parte; dos outros, só a contagem (plano, P3)."""
+        visiveis = self._visiveis(user, unidades)
+        self._exigir_leitura(id_parte, user)
+        vinculos, outras = self.repo.processos_da_parte(id_parte, visiveis)
+        for v in vinculos:
+            v["status"] = bool(v["status"])
+        return {"processos": vinculos, "outras": outras}
 
     # --- auditoria (§2.4) -----------------------------------------------------
 

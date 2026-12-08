@@ -8,6 +8,7 @@ from typing import Any
 
 from flask import Blueprint, request
 
+from gestaolegal.common import PageParams
 from gestaolegal.exceptions import ValidationException
 from gestaolegal.models.parte_input import ParteCreateInput, ParteUpdateInput
 from gestaolegal.services.parte_service import (
@@ -36,6 +37,38 @@ def _corpo() -> dict[str, Any]:
 def buscar():
     return success_response(
         data=ParteService().buscar(request.args.get("q"), request.args.get("documento"))
+    )
+
+
+@parte_controller.route("/lista", methods=["GET"])
+@authorized(*PAPEIS_LEITURA)
+def lista():
+    """Catálogo paginado da tela Partes (docs/plano-tela-partes.md, §3)."""
+    a = request.args
+    page = max(a.get("page", default=1, type=int), 1)
+    per_page = min(max(a.get("per_page", default=20, type=int), 1), 100)
+    return success_response(
+        data=ParteService().listar(
+            RequestContext.get_current_user(),
+            RequestContext.get_unidades_visiveis(),
+            PageParams(page=page, per_page=per_page),
+            q=a.get("q"),
+            tipo=a.get("tipo") or None,
+            lado=a.get("lado") or None,
+            vinculo=a.get("vinculo") or None,
+            sem_processo=a.get("sem_processo") in ("1", "true"),
+            ordem=a.get("ordem") or None,
+        )
+    )
+
+
+@parte_controller.route("/<int:id>/processos", methods=["GET"])
+@authorized(*PAPEIS_LEITURA)
+def processos(id: int):
+    return success_response(
+        data=ParteService().processos(
+            id, RequestContext.get_current_user(), RequestContext.get_unidades_visiveis()
+        )
     )
 
 
@@ -92,7 +125,7 @@ def auditoria(id: int):
 @parte_controller.route("/<int:id>/nomes", methods=["GET"])
 @authorized(*PAPEIS_LEITURA)
 def listar_nomes(id: int):
-    return success_response(data=ParteService().nomes(id))
+    return success_response(data=ParteService().nomes(id, RequestContext.get_current_user()))
 
 
 @parte_controller.route("/<int:id>/nomes", methods=["POST"])
