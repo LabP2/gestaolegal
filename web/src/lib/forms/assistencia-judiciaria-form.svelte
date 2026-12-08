@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
+	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -47,6 +49,7 @@
 							form.data
 						);
 
+				rascunho.apagar();
 				toast.success(
 					isCreateMode
 						? 'Assistência judiciária criada com sucesso!'
@@ -72,9 +75,16 @@
 	});
 
 	const { form: formData, enhance } = form;
+
+	const rascunho = usarRascunho({
+		nome: `assistencia:${assistenciaId ?? 'nova'}`,
+		ler: () => $formData,
+		restaurar: (dados) => ($formData = { ...$formData, ...dados })
+	});
 </script>
 
 <form method="POST" use:enhance class="space-y-6">
+	<AvisoRascunho {rascunho} />
 	<Card.Root>
 		<Card.Header>
 			<Card.Title>Informações da Assistência Judiciária</Card.Title>
@@ -165,7 +175,12 @@
 	</Card.Root>
 
 	<div class="flex justify-end gap-4">
-		<Button type="button" variant="outline" href="/plantao/assistencias-judiciarias">
+		<Button
+			type="button"
+			variant="outline"
+			href="/plantao/assistencias-judiciarias"
+			onclick={() => rascunho.apagar()}
+		>
 			Cancelar
 		</Button>
 		<Button type="submit">

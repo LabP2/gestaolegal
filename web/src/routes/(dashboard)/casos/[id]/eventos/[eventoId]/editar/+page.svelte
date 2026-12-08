@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
+	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import AnexosEvento from '#lib/components/anexos-evento.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -74,6 +76,7 @@
 					headers: {}
 				});
 
+				rascunho.apagar();
 				toast.success('Evento atualizado com sucesso!');
 				await goto(`/casos/${caso.id}/eventos/${evento.id}`, { refreshAll: true });
 			} catch (err) {
@@ -101,6 +104,24 @@
 			$formData.id_usuario_responsavel = null;
 		}
 	}
+
+	const rascunho = usarRascunho({
+		nome: 'evento',
+		ler: () => ({
+			...$formData,
+			responsavel: selectedUsuario
+				? ({
+						id: selectedUsuario.id,
+						nome: selectedUsuario.nome,
+						email: selectedUsuario.email
+					} as User)
+				: null
+		}),
+		restaurar: ({ responsavel, ...dados }) => {
+			$formData = { ...$formData, ...dados };
+			if (responsavel !== undefined) selectedUsuario = responsavel;
+		}
+	});
 
 	function removeUsuario() {
 		selectedUsuario = null;
@@ -139,6 +160,7 @@
 		</Card.Header>
 		<Card.Content>
 			<form method="POST" enctype="multipart/form-data" use:enhance class="space-y-6">
+				<AvisoRascunho {rascunho} />
 				{#if doDjen}
 					<div class="space-y-2 rounded-md border bg-muted/50 p-4 text-sm">
 						<p class="font-medium">Evento criado de uma publicação do DJEN</p>
@@ -236,7 +258,12 @@
 				</div>
 
 				<div class="flex justify-end gap-2">
-					<Button type="button" variant="outline" href="/casos/{caso.id}/eventos/{evento.id}">
+					<Button
+						type="button"
+						variant="outline"
+						href="/casos/{caso.id}/eventos/{evento.id}"
+						onclick={() => rascunho.apagar()}
+					>
 						Cancelar
 					</Button>
 					<Button type="submit">Salvar Alterações</Button>

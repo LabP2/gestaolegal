@@ -36,6 +36,7 @@
 	<ProcessoForm
 		data={data.form}
 		{salvar}
+		bind:partes
 		onUpdate={(processo) => goto(`/processos/${processo.id}`)}
 		onCancel={() => goto('/processos')}
 	>

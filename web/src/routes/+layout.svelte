@@ -5,7 +5,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { Toaster } from 'svelte-sonner';
-	import { ehRotaPublica } from '#lib/utils/rotas.ts';
+	import { ehRotaPublica, loginVoltandoPara } from '#lib/utils/rotas.ts';
 
 	let { children } = $props();
 
@@ -13,17 +13,11 @@
 		if (browser) {
 			const hasAuthToken = document.cookie.split('; ').find((row) => row.startsWith('auth_token='));
 			if (!hasAuthToken && !ehRotaPublica(page.url.pathname)) {
-				goto('/login');
+				goto(loginVoltandoPara(page.url));
 			}
 		}
 	});
 </script>
-
-<svelte:head>
-	<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-	<link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png" />
-	<link rel="apple-touch-icon" href="/favicon-512.png" />
-</svelte:head>
 
 <!-- No layout raiz para que as telas públicas (login, recuperação de senha) também
 	 exibam toasts: antes ele ficava só no layout do dashboard e os erros

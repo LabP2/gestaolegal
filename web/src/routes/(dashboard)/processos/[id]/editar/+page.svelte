@@ -74,6 +74,7 @@
 		data={data.form}
 		isCreateMode={false}
 		{salvar}
+		bind:partes
 		onCancel={() => goto(`/processos/${processo.id}`)}
 	>
 		{#snippet extra()}

@@ -19,6 +19,7 @@
 	import { zod4Client } from 'sveltekit-superforms/adapters';
 	import type { PageData } from './$types';
 	import { page } from '$app/state';
+	import { destinoInterno } from '#lib/utils/rotas.ts';
 
 	let { data }: { data: PageData } = $props();
 
@@ -53,7 +54,7 @@
 
 				toast.success('Login realizado com sucesso!');
 
-				const redirectTo = page.url.searchParams.get('redirectTo') || '/';
+				const redirectTo = destinoInterno(page.url.searchParams.get('redirectTo'));
 				goto(redirectTo);
 			} catch (err) {
 				if (err instanceof ApiException) {

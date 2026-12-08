@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
+	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import * as Form from '#lib/components/ui/form/index.js';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { FormSection, SimpleSelect, SimpleTextArea } from '#lib/components/forms/index.ts';
@@ -128,6 +130,7 @@
 				return;
 			}
 
+			rascunho.apagar();
 			// Daqui em diante o caso já está gravado: nenhuma falha pode pedir
 			// "tente novamente", senão cada tentativa cria um caso duplicado.
 			if (isCreateMode && selectedFiles.length > 0) {
@@ -201,6 +204,19 @@
 
 	let selectedAssistidos = $state<Atendido[]>(assistidos || []);
 
+	// Anexos (arquivos) não entram no rascunho.
+	const rascunho = usarRascunho({
+		nome: `caso:${casoId ?? 'novo'}`,
+		ler: () => ({
+			...$formData,
+			assistidos: selectedAssistidos.map(({ id, nome }) => ({ id, nome })) as Atendido[]
+		}),
+		restaurar: ({ assistidos: restaurados, ...dados }) => {
+			$formData = { ...$formData, ...dados };
+			if (restaurados) selectedAssistidos = restaurados;
+		}
+	});
+
 	function handleAssistidosSelected(newAssistidos: Atendido[]) {
 		selectedAssistidos = newAssistidos;
 		$formData.ids_clientes = newAssistidos.map((a) => a.id);
@@ -213,6 +229,7 @@
 </script>
 
 <form method="POST" use:enhance class="space-y-8">
+	<AvisoRascunho {rascunho} />
 	<FormSection title="Dados do Caso" description="Informações principais sobre o caso" columns="2">
 		<SimpleSelect
 			label="Área do Direito"
@@ -417,7 +434,9 @@
 	{/if}
 
 	<div class="flex items-center justify-between border-t border-border pt-6">
-		<Button type="button" variant="outline" href="/casos">Cancelar</Button>
+		<Button type="button" variant="outline" href="/casos" onclick={() => rascunho.apagar()}>
+			Cancelar
+		</Button>
 		<div class="flex gap-3">
 			<Form.Button class="min-w-[140px]">
 				{isCreateMode ? 'Criar Caso' : 'Salvar Alterações'}

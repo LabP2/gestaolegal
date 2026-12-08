@@ -2,6 +2,7 @@ import { dev } from '$app/env';
 import { PUBLIC_API_URL } from '$app/env/public';
 import { ApiException, type ApiResponse } from './types/api-response';
 import { unidadeAtivaId } from './stores/unidade';
+import { loginVoltandoPara } from './utils/rotas';
 
 function getAuthToken(): string | null {
 	if (typeof document === 'undefined') return null;
@@ -72,8 +73,9 @@ export async function apiFetch(
 			document.cookie = 'auth_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;';
 		}
 
+		// Volta para esta tela depois do login; o rascunho local (#326) fica guardado.
 		if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-			window.location.href = '/login';
+			window.location.href = loginVoltandoPara(window.location);
 		}
 	}
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
+	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import DadosJuridicosForm from './dados-juridicos-form.svelte';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { superForm } from 'sveltekit-superforms';
@@ -46,6 +48,7 @@
 					? await api.put<Atendido>(`atendido/${atendidoId}/assistido`, form.data)
 					: await api.post<Atendido>(`atendido/${atendidoId}/tornar-assistido`, form.data);
 
+				rascunho.apagar();
 				toast.success(
 					isAssistido
 						? 'Assistido atualizado com sucesso!'
@@ -67,6 +70,12 @@
 
 	const { form: formData, enhance } = form;
 
+	const rascunho = usarRascunho({
+		nome: `assistido:${atendidoId}`,
+		ler: () => $formData,
+		restaurar: (dados) => ($formData = { ...$formData, ...dados })
+	});
+
 	let showBeneficioDetails = $derived(
 		$formData.beneficio && $formData.beneficio !== 'nao' && $formData.beneficio !== 'nao_info'
 	);
@@ -76,6 +85,7 @@
 </script>
 
 <form method="POST" use:enhance class="space-y-6">
+	<AvisoRascunho {rascunho} />
 	{#if pessoaJuridica && $formData.assistido_pessoa_juridica}
 		<DadosJuridicosForm {form} bind:dados={$formData.assistido_pessoa_juridica} />
 	{/if}
@@ -421,7 +431,14 @@
 	{/if}
 
 	<div class="flex justify-end gap-4">
-		<Button type="button" variant="outline" href="/plantao/atendidos-assistidos">Cancelar</Button>
+		<Button
+			type="button"
+			variant="outline"
+			href="/plantao/atendidos-assistidos"
+			onclick={() => rascunho.apagar()}
+		>
+			Cancelar
+		</Button>
 		<Button type="submit">Salvar {isAssistido ? 'Alterações' : 'Assistido'}</Button>
 	</div>
 </form>

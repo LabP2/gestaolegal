@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
+	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import * as Form from '#lib/components/ui/form/index.js';
@@ -19,6 +21,7 @@
 	import { get } from 'svelte/store';
 	import type { Caso } from '#lib/types/index.ts';
 	import type { Snippet } from 'svelte';
+	import type { ParteEditavel } from '#lib/components/processos/partes-editor.svelte';
 
 	let {
 		data,
@@ -29,7 +32,8 @@
 		casoId,
 		processoId,
 		salvar,
-		extra
+		extra,
+		partes = $bindable()
 	}: {
 		data: SuperValidated<Infer<typeof processoCreateFormSchema>>;
 		isCreateMode?: boolean;
@@ -42,6 +46,8 @@
 		salvar?: (dados: Infer<typeof processoCreateFormSchema>) => Promise<{ id: number }>;
 		/** Seção extra antes dos botões (partes do processo sem caso). */
 		extra?: Snippet;
+		/** Partes editadas em `extra`: entram no rascunho (inclusive a parte nova pendente). */
+		partes?: ParteEditavel[];
 	} = $props();
 
 	const processoForm = superForm(data, {
@@ -63,6 +69,7 @@
 						? await api.post<Caso>(`caso/${casoId}/processos`, form.data)
 						: await api.put<Caso>(`processos/${processoId}`, form.data);
 
+				rascunho.apagar();
 				toast.success(
 					isCreateMode ? 'Processo criado com sucesso!' : 'Processo atualizado com sucesso!'
 				);
@@ -81,6 +88,15 @@
 	});
 
 	const { form: formData, enhance, submitting } = processoForm;
+
+	const rascunho = usarRascunho({
+		nome: `processo:${processoId ?? `novo:${casoId ?? ''}`}`,
+		ler: () => ({ ...$formData, ...(partes ? { partes } : {}) }),
+		restaurar: ({ partes: restauradas, ...dados }) => {
+			$formData = { ...$formData, ...dados };
+			if (restauradas && partes) partes = restauradas as ParteEditavel[];
+		}
+	});
 
 	const especieOptions = [
 		{ value: 'Ação', label: 'Ação' },
@@ -109,6 +125,7 @@
 </script>
 
 <form method="POST" use:enhance class="space-y-8">
+	<AvisoRascunho {rascunho} />
 	<FormSection
 		title="Dados do Processo"
 		description="Informações principais sobre o processo"
@@ -226,7 +243,9 @@
 	{@render extra?.()}
 
 	<div class="flex items-center justify-between border-t border-border pt-6">
-		<Button type="button" variant="outline" onclick={() => onCancel?.()}>Cancelar</Button>
+		<Button type="button" variant="outline" onclick={() => (rascunho.apagar(), onCancel?.())}>
+			Cancelar
+		</Button>
 		<div class="flex gap-3">
 			<Form.Button class="min-w-[140px]" disabled={$submitting}>
 				{$submitting ? 'Salvando...' : isCreateMode ? 'Criar Processo' : 'Salvar Alterações'}

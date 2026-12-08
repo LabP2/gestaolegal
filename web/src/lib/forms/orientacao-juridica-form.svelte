@@ -6,7 +6,8 @@
 		orientacaoJuridicaCreateFormSchema,
 		type OrientacaoJuridicaCreateFormSchema
 	} from './schemas/orientacao-juridica-schema';
-	import { SimpleSelect, SimpleTextArea } from '#lib/components/forms/index.ts';
+	import { AvisoRascunho, SimpleSelect, SimpleTextArea } from '#lib/components/forms/index.ts';
+	import { usarRascunho } from './rascunho.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import AtendidoSelectorDialog from '#lib/components/atendido-selector-dialog.svelte';
@@ -63,6 +64,7 @@
 							form.data
 						);
 
+				rascunho.apagar();
 				toast.success(
 					isCreateMode
 						? 'Orientação jurídica criada com sucesso!'
@@ -88,6 +90,18 @@
 
 	let selectedAtendidos = $state<Atendido[]>(orientacao?.atendidos || []);
 
+	const rascunho = usarRascunho({
+		nome: `orientacao:${orientacaoId ?? orientacao?.id ?? 'nova'}`,
+		ler: () => ({
+			...$formData,
+			atendidos: selectedAtendidos.map(({ id, nome }) => ({ id, nome })) as Atendido[]
+		}),
+		restaurar: ({ atendidos, ...dados }) => {
+			$formData = { ...$formData, ...dados };
+			if (atendidos) selectedAtendidos = atendidos;
+		}
+	});
+
 	let showSubArea = $derived(
 		$formData.area_direito === 'civel' || $formData.area_direito === 'administrativo'
 	);
@@ -111,6 +125,7 @@
 </script>
 
 <form method="POST" use:enhance class="space-y-6">
+	<AvisoRascunho {rascunho} />
 	<Card.Root>
 		<Card.Header>
 			<Card.Title>Informações da Orientação Jurídica</Card.Title>
@@ -198,7 +213,12 @@
 
 	{#if !hideSubmitButton}
 		<div class="flex justify-end gap-4">
-			<Button type="button" variant="outline" href="/plantao/orientacoes-juridicas">
+			<Button
+				type="button"
+				variant="outline"
+				href="/plantao/orientacoes-juridicas"
+				onclick={() => rascunho.apagar()}
+			>
 				Cancelar
 			</Button>
 			<Button type="submit">

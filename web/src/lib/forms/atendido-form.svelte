@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
+	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { untrack } from 'svelte';
 	import { avisarErro } from '#lib/utils/erros.ts';
 	import { superForm } from 'sveltekit-superforms';
@@ -73,6 +75,7 @@
 					? await api.post<Atendido>('atendido', form.data)
 					: await api.put<Atendido>(`atendido/${atendidoId}`, payload);
 
+				rascunho.apagar();
 				toast.success(
 					isCreateMode ? 'Atendido criado com sucesso!' : 'Atendido atualizado com sucesso!'
 				);
@@ -98,6 +101,12 @@
 	});
 
 	const { form: formData, enhance } = form;
+
+	const rascunho = usarRascunho({
+		nome: `atendido:${atendidoId ?? 'novo'}`,
+		ler: () => $formData,
+		restaurar: (dados) => ($formData = { ...$formData, ...dados })
+	});
 
 	let showRepresentanteLegal = $derived(
 		$formData.pj_constituida === 'sim' && $formData.repres_legal === false
@@ -152,6 +161,7 @@
 	</p>
 {/if}
 <form method="POST" use:enhance class="space-y-6">
+	<AvisoRascunho {rascunho} />
 	<Card.Root>
 		<Card.Header>
 			<Card.Title>Dados Pessoais</Card.Title>
@@ -475,7 +485,14 @@
 
 	{#if !hideSubmitButton}
 		<div class="flex justify-end gap-4">
-			<Button type="button" variant="outline" href="/plantao/atendidos-assistidos">Cancelar</Button>
+			<Button
+				type="button"
+				variant="outline"
+				href="/plantao/atendidos-assistidos"
+				onclick={() => rascunho.apagar()}
+			>
+				Cancelar
+			</Button>
 			<Button type="submit">
 				{isCreateMode ? 'Criar Atendido' : 'Salvar Alterações'}
 			</Button>
