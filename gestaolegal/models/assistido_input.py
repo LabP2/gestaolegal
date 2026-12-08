@@ -39,6 +39,8 @@ class AssistidoPessoaJuridicaInput(BaseModel):
         return self
 
 
+# Os max_length seguem as colunas de `assistidos`: acima disso o MySQL recusa
+# o INSERT e a API respondia 500 em vez de 400.
 class AssistidoCreateInput(BaseModel):
     assistido_pessoa_juridica: AssistidoPessoaJuridicaInput | None = None
     sexo: str
@@ -57,12 +59,12 @@ class AssistidoCreateInput(BaseModel):
     possui_outros_imoveis: bool
     quantos_imoveis: int | None = None
     possui_veiculos: bool
-    possui_veiculos_obs: str | None = None
+    possui_veiculos_obs: str | None = Field(default=None, max_length=100)
     quantos_veiculos: int | None = None
-    ano_veiculo: str | None = None
+    ano_veiculo: str | None = Field(default=None, max_length=5)
     doenca_grave_familia: str
     pessoa_doente: str | None = None
-    pessoa_doente_obs: str | None = None
+    pessoa_doente_obs: str | None = Field(default=None, max_length=100)
     gastos_medicacao: float | None = None
     obs: str | None = None
 
@@ -85,11 +87,11 @@ class AssistidoUpdateInput(BaseModel):
     possui_outros_imoveis: bool | None = None
     quantos_imoveis: int | None = None
     possui_veiculos: bool | None = None
-    possui_veiculos_obs: str | None = None
+    possui_veiculos_obs: str | None = Field(default=None, max_length=100)
     quantos_veiculos: int | None = None
-    ano_veiculo: str | None = None
+    ano_veiculo: str | None = Field(default=None, max_length=5)
     doenca_grave_familia: str | None = None
     pessoa_doente: str | None = None
-    pessoa_doente_obs: str | None = None
+    pessoa_doente_obs: str | None = Field(default=None, max_length=100)
     gastos_medicacao: float | None = None
     obs: str | None = None

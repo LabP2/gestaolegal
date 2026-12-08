@@ -207,6 +207,64 @@ for (const s of scenarios)
     );
     expect(errors).toEqual([]);
   });
+test("assistido: valores com centavos e ano do veículo no limite da coluna", async ({
+  page,
+}) => {
+  // A API serializa Numeric como string; antes a edição abria com R$ 0,00.
+  const assistido = {
+    sexo: "F",
+    profissao: "Costureira",
+    raca: "parda",
+    rg: "MG123",
+    grau_instrucao: "medio_comp",
+    salario: "1500.50",
+    beneficio: "nao",
+    contribui_inss: "sim",
+    qtd_pessoas_moradia: 3,
+    renda_familiar: "3200.00",
+    participacao_renda: "principal",
+    tipo_moradia: "alugada",
+    possui_outros_imoveis: false,
+    possui_veiculos: true,
+    quantos_veiculos: 1,
+    ano_veiculo: "2010",
+    possui_veiculos_obs: "Fiat Uno",
+    doenca_grave_familia: "sim",
+    pessoa_doente: "pais",
+    pessoa_doente_obs: "Diabetes",
+    gastos_medicacao: "45.90",
+  };
+  const { writes, errors } = await setup(page, {
+    atendido: { ...structuredClone(atendido), assistido },
+  });
+  const gravacoes = () => writes.filter((w) => w.path.endsWith("/assistido"));
+  await page.goto("/plantao/atendidos-assistidos/11/editar");
+  const salario = page.getByLabel("Salário (R$)");
+  await expect(salario).toHaveValue(/1\.500,50/);
+  await expect(page.getByLabel("Renda Familiar (R$)")).toHaveValue(/3\.200,00/);
+  await expect(page.getByLabel("Gastos com Medicação (R$)")).toHaveValue(/45,90/);
+
+  await salario.fill("");
+  await salario.pressSequentially("250075");
+  await expect(salario).toHaveValue(/2\.500,75/);
+
+  const salvar = page.getByRole("button", { name: "Salvar Alterações" }).last();
+  await page.locator("[name=ano_veiculo]").fill("2020, 2018");
+  await salvar.click();
+  await expect(page.getByText("Ano deve ter no máximo 5 caracteres")).toBeVisible();
+  expect(gravacoes()).toHaveLength(0);
+
+  await page.locator("[name=ano_veiculo]").fill("2019");
+  await salvar.click();
+  await expect.poll(() => gravacoes().length).toBe(1);
+  expect(gravacoes()[0].body).toMatchObject({
+    salario: 2500.75,
+    renda_familiar: 3200,
+    gastos_medicacao: 45.9,
+    ano_veiculo: "2019",
+  });
+  expect(errors).toEqual([]);
+});
 test("parte sem triagem abre sem inventar CPF e exige preenchimento", async ({
   page,
 }) => {

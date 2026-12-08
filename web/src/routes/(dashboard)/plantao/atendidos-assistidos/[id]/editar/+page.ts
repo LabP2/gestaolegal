@@ -10,6 +10,12 @@ import type { Atendido } from '#lib/types/index.ts';
 import { toISODateInput } from '#lib/utils/date.ts';
 import { exigirUnidade } from '#lib/stores/unidade.ts';
 
+function moeda(dados: Record<string, unknown>, campos: string[]) {
+	return Object.fromEntries(
+		campos.map((campo) => [campo, dados[campo] == null ? null : Number(dados[campo])])
+	);
+}
+
 export const load: PageLoad = async ({ params, fetch, url }) => {
 	exigirUnidade(url);
 	try {
@@ -49,6 +55,9 @@ export const load: PageLoad = async ({ params, fetch, url }) => {
 			assistidoForm = await superValidate(
 				{
 					...atendido.assistido,
+					// A API serializa Numeric como string ("1500.50"); sem converter, o
+					// schema descarta o valor e o formulário abre com R$ 0,00.
+					...moeda(atendido.assistido, ['salario', 'renda_familiar', 'gastos_medicacao']),
 					assistido_pessoa_juridica:
 						atendido.pj_constituida === 'sim'
 							? (atendido.assistido.assistido_pessoa_juridica ?? {

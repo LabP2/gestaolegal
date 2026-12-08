@@ -196,6 +196,36 @@ def test_tornar_assistido(
     assert assistido["raca"] == "parda"
 
 
+@pytest.mark.parametrize(
+    ("campo", "valor"),
+    [
+        ("ano_veiculo", "2020, 2018"),
+        ("possui_veiculos_obs", "x" * 101),
+        ("pessoa_doente_obs", "x" * 101),
+    ],
+)
+def test_tornar_assistido_recusa_texto_maior_que_a_coluna(
+    client: FlaskClient,
+    auth_headers: dict[str, str],
+    sample_atendido_data: dict[str, Any],
+    sample_assistido_data: dict[str, Any],
+    campo: str,
+    valor: str,
+) -> None:
+    create_response = client.post(
+        "/api/atendido/", json=sample_atendido_data, headers=auth_headers
+    )
+    atendido_id = get_success_data(create_response)["id"]
+
+    response = client.post(
+        f"/api/atendido/{atendido_id}/tornar-assistido",
+        json={**sample_assistido_data, campo: valor},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 400
+
+
 def test_update_assistido(
     client: FlaskClient,
     auth_headers: dict[str, str],
