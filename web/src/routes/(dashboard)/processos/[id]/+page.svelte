@@ -36,7 +36,9 @@
 
 	// Voltar: quem chegou por outra tela do sistema volta a ela (preserva filtros da lista).
 	// Aberto direto, em nova aba ou vindo das próprias subpáginas, vai para o caso (ou a lista).
-	const voltarPadrao = $derived(semCaso ? '/processos' : `/casos/${processo.id_caso}`);
+	const voltarPadrao = $derived(
+		semCaso ? '/processos' : `/casos/${processo.id_caso}?aba=processos`
+	);
 	let veioDeOutraTela = $state(false);
 	afterNavigate(({ from }) => {
 		veioDeOutraTela =

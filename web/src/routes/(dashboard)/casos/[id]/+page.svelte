@@ -65,7 +65,7 @@
 	}
 
 	function abrirAba(alvo: AbaCaso) {
-		return goto(urlCom({ aba: alvo === 'processos' ? null : alvo }), {
+		return goto(urlCom({ aba: alvo === 'caso' ? null : alvo }), {
 			replace: true,
 			reset: false
 		});
@@ -150,7 +150,8 @@
 	]);
 
 	function hrefContato(id: number) {
-		return `/usuarios/${id}?caso=${caso.id}${aba === 'processos' ? '' : `&aba=${aba}`}`;
+		// Responsáveis só aparecem na aba Caso, a padrão: o retorno é o próprio caso.
+		return `/usuarios/${id}?caso=${caso.id}`;
 	}
 
 	const auditInfoData = $derived([
@@ -305,6 +306,7 @@
 	});
 
 	const contadores = $derived<Record<AbaCaso, number | null>>({
+		caso: null,
 		processos: processos.length,
 		arquivos: arquivos.length,
 		eventos: data.totalEventos,
@@ -345,6 +347,11 @@
 					Deferimento: {deferimento.text}
 				</Badge>
 			</div>
+			{#if caso.clientes?.length}
+				<p class="text-lg font-medium break-words" data-testid="atendidos-caso">
+					{caso.clientes.map((cliente) => cliente.nome).join(', ')}
+				</p>
+			{/if}
 			<p class="text-muted-foreground">
 				{area}{#if caso.sub_area}&nbsp;· {caso.sub_area}{/if}
 			</p>
@@ -358,84 +365,6 @@
 			</Button>
 		</div>
 	</div>
-
-	<div class="grid gap-6 md:grid-cols-3">
-		<Card.Root class="min-w-0 md:col-span-2">
-			<Card.Header>
-				<Card.Title>Descrição</Card.Title>
-			</Card.Header>
-			<Card.Content class="space-y-4">
-				{#if caso.descricao}
-					<p class="text-sm break-words whitespace-pre-line">{caso.descricao}</p>
-				{:else}
-					<p class="text-sm text-muted-foreground">Sem descrição informada.</p>
-				{/if}
-				{#if caso.justif_indeferimento}
-					<div class="rounded-md border-l-4 border-pink-700 bg-muted/50 p-3">
-						<p class="text-sm font-medium">Justificativa de Indeferimento</p>
-						<p class="text-sm break-words whitespace-pre-line">{caso.justif_indeferimento}</p>
-					</div>
-				{/if}
-			</Card.Content>
-		</Card.Root>
-
-		<Card.Root class="min-w-0">
-			<Card.Header>
-				<Card.Title>Responsáveis</Card.Title>
-			</Card.Header>
-			<Card.Content>
-				<dl class="space-y-3">
-					{#each responsaveis as responsavel (responsavel.label)}
-						<div>
-							<dt class="text-sm text-muted-foreground">{responsavel.label}</dt>
-							<dd class="font-medium break-words">
-								{#if responsavel.pessoa?.id}
-									<a
-										href={hrefContato(responsavel.pessoa.id)}
-										class="text-primary underline-offset-4 hover:underline"
-									>
-										{responsavel.pessoa.nome}
-									</a>
-								{:else}
-									--
-								{/if}
-							</dd>
-						</div>
-					{/each}
-				</dl>
-			</Card.Content>
-		</Card.Root>
-	</div>
-
-	<Card.Root>
-		<Card.Header>
-			<Card.Title>Clientes</Card.Title>
-		</Card.Header>
-		<Card.Content>
-			{#if caso.clientes && caso.clientes.length > 0}
-				<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-					{#each caso.clientes as cliente (cliente.id)}
-						<div class="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-muted/50 p-2">
-							<div class="flex min-w-0 items-center gap-2">
-								<User class="h-4 w-4 shrink-0" />
-								<span class="break-words">{cliente.nome}</span>
-							</div>
-							<Button
-								variant="ghost"
-								size="sm"
-								href="/plantao/atendidos-assistidos/{cliente.id}"
-								title="Ver cliente"
-							>
-								<Eye class="h-4 w-5" />
-							</Button>
-						</div>
-					{/each}
-				</div>
-			{:else}
-				<p class="text-sm text-muted-foreground">Nenhum cliente vinculado a este caso.</p>
-			{/if}
-		</Card.Content>
-	</Card.Root>
 
 	<nav
 		aria-label="Seções do caso"
@@ -466,7 +395,89 @@
 		</div>
 	</nav>
 
-	{#if aba === 'processos'}
+	{#if aba === 'caso'}
+		<div class="space-y-6">
+			<div class="grid gap-6 md:grid-cols-3">
+				<Card.Root class="min-w-0 md:col-span-2">
+					<Card.Header>
+						<Card.Title>Descrição</Card.Title>
+					</Card.Header>
+					<Card.Content class="space-y-4">
+						{#if caso.descricao}
+							<p class="text-sm break-words whitespace-pre-line">{caso.descricao}</p>
+						{:else}
+							<p class="text-sm text-muted-foreground">Sem descrição informada.</p>
+						{/if}
+						{#if caso.justif_indeferimento}
+							<div class="rounded-md border-l-4 border-pink-700 bg-muted/50 p-3">
+								<p class="text-sm font-medium">Justificativa de Indeferimento</p>
+								<p class="text-sm break-words whitespace-pre-line">{caso.justif_indeferimento}</p>
+							</div>
+						{/if}
+					</Card.Content>
+				</Card.Root>
+
+				<Card.Root class="min-w-0">
+					<Card.Header>
+						<Card.Title>Responsáveis</Card.Title>
+					</Card.Header>
+					<Card.Content>
+						<dl class="space-y-3">
+							{#each responsaveis as responsavel (responsavel.label)}
+								<div>
+									<dt class="text-sm text-muted-foreground">{responsavel.label}</dt>
+									<dd class="font-medium break-words">
+										{#if responsavel.pessoa?.id}
+											<a
+												href={hrefContato(responsavel.pessoa.id)}
+												class="text-primary underline-offset-4 hover:underline"
+											>
+												{responsavel.pessoa.nome}
+											</a>
+										{:else}
+											--
+										{/if}
+									</dd>
+								</div>
+							{/each}
+						</dl>
+					</Card.Content>
+				</Card.Root>
+			</div>
+
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>Clientes</Card.Title>
+				</Card.Header>
+				<Card.Content>
+					{#if caso.clientes && caso.clientes.length > 0}
+						<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+							{#each caso.clientes as cliente (cliente.id)}
+								<div
+									class="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-muted/50 p-2"
+								>
+									<div class="flex min-w-0 items-center gap-2">
+										<User class="h-4 w-4 shrink-0" />
+										<span class="break-words">{cliente.nome}</span>
+									</div>
+									<Button
+										variant="ghost"
+										size="sm"
+										href="/plantao/atendidos-assistidos/{cliente.id}"
+										title="Ver cliente"
+									>
+										<Eye class="h-4 w-5" />
+									</Button>
+								</div>
+							{/each}
+						</div>
+					{:else}
+						<p class="text-sm text-muted-foreground">Nenhum cliente vinculado a este caso.</p>
+					{/if}
+				</Card.Content>
+			</Card.Root>
+		</div>
+	{:else if aba === 'processos'}
 		<Card.Root>
 			<Card.Header>
 				<Card.Title class="flex flex-wrap items-center justify-between gap-2">
