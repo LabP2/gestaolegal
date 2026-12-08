@@ -6,7 +6,7 @@ from sqlalchemy import func, insert, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
-from gestaolegal.common import PaginatedResult
+from gestaolegal.common import PageParams, PaginatedResult
 from gestaolegal.database.tables import usuarios
 from gestaolegal.models.user import User
 from gestaolegal.repositories.repository import (
@@ -73,6 +73,31 @@ class UserRepository(BaseRepository):
             .order_by(usuarios.c.nome.asc())
         )
         return [dict(row) for row in self.session.execute(stmt).mappings().all()]
+
+    def opcoes_ativos_paginado(
+        self, search: str, page_params: PageParams
+    ) -> PaginatedResult[dict[str, Any]]:
+        """Como `opcoes_ativos`, paginado e com busca só por nome (sem e-mail,
+        para quem não é admin não sondar e-mails alheios)."""
+        stmt = self.escopo(
+            select(
+                usuarios.c.id,
+                usuarios.c.nome,
+                usuarios.c.urole,
+                func.count().over().label("total_count"),
+            ),
+            usuarios,
+        ).where(usuarios.c.status.is_(True))
+        if search:
+            stmt = stmt.where(usuarios.c.nome.ilike(f"%{search}%"))
+        stmt = self._apply_pagination(stmt.order_by(usuarios.c.nome.asc()), page_params)
+        rows = self.session.execute(stmt).mappings().all()
+        return PaginatedResult(
+            items=[{k: row[k] for k in ("id", "nome", "urole")} for row in rows],
+            total=rows[0]["total_count"] if rows else 0,
+            page=page_params["page"],
+            per_page=page_params["per_page"],
+        )
 
     def get(self, params: GetParams) -> list[User]:
         stmt = self.escopo(select(usuarios), usuarios)

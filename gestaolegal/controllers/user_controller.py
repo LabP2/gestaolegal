@@ -40,6 +40,19 @@ def opcoes():
     return success_response(data={"items": UsuarioService().opcoes()})
 
 
+@user_controller.route("/responsaveis", methods=["GET"])
+@authenticated(unidade=False)
+def responsaveis():
+    """Versão paginada de /opcoes para o seletor de responsável do evento."""
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=50, type=int), 1), 100)
+    search = request.args.get("search", default="", type=str).strip()
+    result = UsuarioService().responsaveis(
+        search, PageParams(page=page, per_page=per_page)
+    )
+    return success_response(data=result.to_dict())
+
+
 @user_controller.route("/", methods=["GET"])
 @authorized("admin")
 def get():

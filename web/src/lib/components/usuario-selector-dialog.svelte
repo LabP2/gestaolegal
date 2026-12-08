@@ -38,7 +38,7 @@
 	{trigger}
 	{form}
 	name={name as any as U}
-	apiEndpoint="user"
+	apiEndpoint="user/responsaveis"
 	dialogTitle="Selecionar Usuário Responsável"
 	dialogDescription="Busque e selecione o usuário responsável pelo evento"
 	buttonText="Selecionar Usuário"

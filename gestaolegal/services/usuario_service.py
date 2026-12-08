@@ -69,6 +69,12 @@ class UsuarioService:
         """Lista enxuta de usuários ativos para seletores (caso, lembrete, relatório)."""
         return self.repository.opcoes_ativos()
 
+    def responsaveis(
+        self, search: str, page_params: PageParams
+    ) -> PaginatedResult[dict[str, Any]]:
+        """Quem pode ser responsável por evento: usuário ativo do tenant."""
+        return self.repository.opcoes_ativos_paginado(search, page_params)
+
     def search(
         self,
         page_params: PageParams,
