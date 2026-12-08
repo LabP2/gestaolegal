@@ -2,46 +2,88 @@
 	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
-	import { nomeOriginalArquivo } from '#lib/utils/arquivos.ts';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import ConfirmAction from '#lib/components/confirm-action.svelte';
 	import { cn } from '#lib/utils.ts';
 	import InfoCard from '#lib/components/ui/info-card.svelte';
 	import type { PageProps } from './$types';
-	import { SITUACAO_DEFERIMENTO_OPTIONS } from '#lib/constants/situacao-deferimento.ts';
+	import { SITUACAO_DEFERIMENTO_BADGE_MAP } from '#lib/constants/situacao-deferimento.ts';
+	import { ABAS_CASO, abaCaso, sufixoAba, type AbaCaso } from '#lib/constants/caso-abas.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import Paginacao from '#lib/components/paginacao.svelte';
+	import { page } from '$app/state';
 	import Edit from '@lucide/svelte/icons/edit';
 	import User from '@lucide/svelte/icons/user';
-	import { Eye, File, Plus, FileText, Download, Upload, Trash2 } from '@lucide/svelte';
+	import { Eye, File, Plus, Trash2 } from '@lucide/svelte';
 	import DataTable, { type Column } from '#lib/components/data-table.svelte';
 	import EventoDialog from '#lib/components/evento-dialog.svelte';
 	import ProcessoDialog from '#lib/components/processo-dialog.svelte';
 	import type { Evento } from '#lib/types/evento.ts';
 	import type { Processo } from '#lib/types/index.ts';
-	import type { Paginated } from '#lib/types/paginated.ts';
 	import type { TipoEvento } from '#lib/constants/tipo_evento.ts';
 	import { TIPO_EVENTO, TIPO_EVENTO_OPTIONS } from '#lib/constants/tipo_evento.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
-	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import type { BadgeVariant } from '#lib/components/ui/badge/index.ts';
 	import { toast } from 'svelte-sonner';
-	import { api, apiFetch } from '#lib/api-client.ts';
+	import { api } from '#lib/api-client.ts';
 	import { ApiException, CASO_PAPEIS_ANEXAM, CASO_PAPEIS_GEREM_ANEXOS } from '#lib/types/index.ts';
 	import LembreteDialog from '#lib/components/lembrete-dialog.svelte';
+	import ArquivosCaso from '#lib/components/casos/arquivos-caso.svelte';
 	import type { Lembrete } from '#lib/types/index.ts';
-	import { refreshAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { existeRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { Bell, History, Newspaper } from '@lucide/svelte';
 	import { formatDateOnly } from '#lib/utils/date.ts';
 
 	let { data }: PageProps = $props();
-	const { caso, eventoFormData, eventos: initialEventos } = $derived(data);
+	const { caso, eventoFormData, eventos } = $derived(data);
 	const unidadeCaso = $derived(
 		data.me?.unidades?.find((unidade) => unidade.id === caso.unidade_id)
 	);
 	const lembretes = $derived(data.lembretes ?? []);
 	const historico = $derived(data.historico?.items ?? []);
+
+	// Aba e filtros moram na URL: link direto, recarga e Voltar/Avançar restauram a seção.
+	const aba = $derived(abaCaso(page.url.searchParams.get('aba')));
+
+	/** Query atual com as mudanças pedidas (null remove o parâmetro). */
+	function urlCom(mudancas: Record<string, string | null>): string {
+		const q = new URLSearchParams(page.url.search);
+		for (const [chave, valor] of Object.entries(mudancas)) {
+			if (valor) q.set(chave, valor);
+			else q.delete(chave);
+		}
+		const query = q.toString();
+		return query ? `?${query}` : page.url.pathname;
+	}
+
+	// Filtro e página trocam a lista sem criar passo no histórico; trocar de aba cria.
+	function filtrar(mudancas: Record<string, string | null>) {
+		return goto(urlCom(mudancas), { replace: true, reset: false });
+	}
+
+	function abrirAba(alvo: AbaCaso) {
+		return goto(urlCom({ aba: alvo === 'processos' ? null : alvo }), {
+			replace: true,
+			reset: false
+		});
+	}
+
+	let navAbas = $state<HTMLElement>();
+	// No celular a faixa de abas rola sozinha; o item ativo precisa ficar à vista.
+	// Mede depois das fontes: antes delas, a largura das abas ainda muda.
+	$effect(() => {
+		const nav = navAbas;
+		const ativo = nav?.querySelector<HTMLElement>(`[data-aba="${aba}"]`);
+		if (!nav || !ativo) return;
+		document.fonts.ready.then(() => {
+			const fim = ativo.offsetLeft + ativo.offsetWidth;
+			if (ativo.offsetLeft < nav.scrollLeft || fim > nav.scrollLeft + nav.clientWidth)
+				nav.scrollLeft = ativo.offsetLeft - 16;
+		});
+	});
 
 	let lembreteDialogOpen = $state(false);
 	let editingLembrete = $state<Lembrete | null>(null);
@@ -77,42 +119,39 @@
 		indeferimento: 'Indeferimento'
 	};
 
+	// Lista local: o painel atualiza o contador da aba depois de subir, trocar ou excluir.
 	let arquivos = $derived(caso.arquivos || []);
-	let fileInput: HTMLInputElement;
-	let replaceInput: HTMLInputElement;
-	let isUploading = $state(false);
-	// Anexo cuja substituição está em andamento (equivale ao "editar arquivo" da v2).
-	let replacingId = $state<number | null>(null);
-
-	function getSituacaoLabel(situacao: string) {
-		const option = SITUACAO_DEFERIMENTO_OPTIONS.find((opt) => opt.value === situacao);
-		return option?.label || situacao;
-	}
 
 	function formatDateTime(dateString: string) {
 		const date = new Date(dateString);
 		return date.toLocaleString('pt-BR');
 	}
 
-	const caseInfoData = $derived([
-		{
-			label: 'Área do Direito',
-			value: caso.area_direito,
-			formatter: (v: string) => v.charAt(0).toUpperCase() + v.slice(1)
-		},
-		...(caso.sub_area ? [{ label: 'Sub-área', value: caso.sub_area }] : []),
-		{ label: 'Situação do Deferimento', value: getSituacaoLabel(caso.situacao_deferimento) },
-		{ label: 'Status', value: caso.status ? 'Ativo' : 'Inativo' },
-		...(caso.justif_indeferimento
-			? [{ label: 'Justificativa de Indeferimento', value: caso.justif_indeferimento }]
-			: [])
+	const area = $derived(
+		caso.area_direito ? caso.area_direito.charAt(0).toUpperCase() + caso.area_direito.slice(1) : ''
+	);
+	// Mesmo mapa da listagem; valor desconhecido aparece como veio, em selo neutro.
+	const deferimento = $derived(
+		SITUACAO_DEFERIMENTO_BADGE_MAP[
+			caso.situacao_deferimento as keyof typeof SITUACAO_DEFERIMENTO_BADGE_MAP
+		] ?? {
+			text: caso.situacao_deferimento || 'Não informado',
+			variant: 'outline' as const,
+			class: ''
+		}
+	);
+
+	// #324: cada nome abre o contato da pessoa, autorizado pelo vínculo com este caso.
+	const responsaveis = $derived([
+		{ label: 'Usuário responsável', pessoa: caso.usuario_responsavel },
+		{ label: 'Orientador', pessoa: caso.orientador },
+		{ label: 'Estagiário', pessoa: caso.estagiario },
+		{ label: 'Colaborador', pessoa: caso.colaborador }
 	]);
 
-	const responsiblesData = $derived([
-		{ label: 'Orientador', value: caso.orientador?.nome || '--' },
-		{ label: 'Estagiário', value: caso.estagiario?.nome || '--' },
-		{ label: 'Colaborador', value: caso.colaborador?.nome || '--' }
-	]);
+	function hrefContato(id: number) {
+		return `/usuarios/${id}?caso=${caso.id}${aba === 'processos' ? '' : `&aba=${aba}`}`;
+	}
 
 	const auditInfoData = $derived([
 		{ label: 'Criado Por', value: caso.criado_por?.nome },
@@ -171,7 +210,7 @@
 		try {
 			await api.delete(`caso/${caso.id}/eventos/${evento.id}`);
 			toast.success('Evento excluído com sucesso');
-			await refreshEventos();
+			await refreshAll();
 		} catch (err) {
 			if (err instanceof ApiException) toast.error(err.message);
 			else toast.error('Erro ao excluir evento');
@@ -205,9 +244,8 @@
 
 	let eventoDialogOpen = $state(false);
 
-	let eventos = $derived(initialEventos);
-	let eventoTipoFiltro = $state('todos');
-	let eventoOrigemFiltro = $state('todos');
+	const eventoTipoFiltro = $derived(page.url.searchParams.get('evento_tipo') || 'todos');
+	const eventoOrigemFiltro = $derived(page.url.searchParams.get('evento_origem') || 'todos');
 
 	const eventoTipoOptions = [{ value: 'todos', label: 'Todos os tipos' }, ...TIPO_EVENTO_OPTIONS];
 	const eventoOrigemOptions = [
@@ -224,16 +262,12 @@
 		}))
 	});
 
-	async function refreshEventos() {
-		// api.get already unwraps the response body — it returns the paginated
-		// data directly, so there is no Response.json() to call here.
-		const params = new URLSearchParams();
-		if (eventoTipoFiltro !== 'todos') params.set('tipo', eventoTipoFiltro);
-		if (eventoOrigemFiltro !== 'todos') params.set('origem', eventoOrigemFiltro);
-		const query = params.toString();
-		eventos = await api.get<Paginated<Evento>>(
-			`caso/${caso.id}/eventos${query ? `?${query}` : ''}`
-		);
+	function filtrarEventos(chave: 'evento_tipo' | 'evento_origem', valor: string) {
+		return filtrar({ [chave]: valor === 'todos' ? null : valor, eventos_page: null });
+	}
+
+	function paginar(chave: 'eventos_page' | 'historico_page', n: number) {
+		return filtrar({ [chave]: n > 1 ? String(n) : null });
 	}
 
 	// --- Processos (CRUD via modal) ---
@@ -251,12 +285,32 @@
 		processoDialogOpen = true;
 	}
 
-	// #326: depois do novo login a tela volta, mas o diálogo não; reabre o que tem rascunho.
-	onMount(() => {
+	// #326: depois do novo login a tela volta, mas o diálogo não; reabre o que tem rascunho,
+	// na aba dele. A chave do rascunho usa só o caminho, então `?aba=` não a altera.
+	onMount(async () => {
 		const editado = processos.find((p) => existeRascunho(`processo:${p.id}`));
-		if (existeRascunho(`processo:novo:${caso.id}`)) openNewProcesso();
-		else if (editado) openEditProcesso(editado);
-		else if (existeRascunho('evento:novo')) eventoDialogOpen = true;
+		let alvo: AbaCaso = 'processos';
+		let abrir: (() => void) | null = null;
+		if (existeRascunho(`processo:novo:${caso.id}`)) abrir = openNewProcesso;
+		else if (editado) abrir = () => openEditProcesso(editado);
+		else if (existeRascunho('evento:novo')) {
+			alvo = 'eventos';
+			abrir = () => (eventoDialogOpen = true);
+		}
+		if (!abrir) return;
+		// Troca a aba antes de abrir: com o rascunho restaurado, o formulário de processo
+		// bloqueia a navegação ("alterações não salvas").
+		if (alvo !== aba) await abrirAba(alvo);
+		abrir();
+	});
+
+	const contadores = $derived<Record<AbaCaso, number | null>>({
+		processos: processos.length,
+		arquivos: arquivos.length,
+		eventos: data.totalEventos,
+		lembretes: lembretes.length,
+		historico: data.historico?.total ?? 0,
+		auditoria: null
 	});
 
 	async function deleteProcesso(processoId: number) {
@@ -273,165 +327,149 @@
 			}
 		}
 	}
-
-	async function handleFileUpload() {
-		const file = fileInput.files?.[0];
-		if (!file) return;
-
-		isUploading = true;
-		const formData = new FormData();
-		formData.append('arquivo', file);
-
-		try {
-			const newArquivo = await api.post<any>(`caso/${caso.id}/arquivos`, formData, {
-				headers: {}
-			});
-
-			arquivos = [...arquivos, newArquivo];
-			toast.success('Arquivo enviado com sucesso');
-			fileInput.value = '';
-		} catch (err) {
-			if (err instanceof ApiException) {
-				toast.error(err.message);
-			} else {
-				toast.error('Erro ao enviar arquivo');
-				console.error(err);
-			}
-		} finally {
-			isUploading = false;
-		}
-	}
-
-	function startReplace(arquivoId: number) {
-		replacingId = arquivoId;
-		replaceInput?.click();
-	}
-
-	async function handleFileReplace() {
-		const file = replaceInput.files?.[0];
-		const arquivoId = replacingId;
-		if (!file || arquivoId === null) return;
-
-		isUploading = true;
-		const formData = new FormData();
-		formData.append('arquivo', file);
-
-		try {
-			const atualizado = await api.put<any>(`caso/${caso.id}/arquivos/${arquivoId}`, formData, {
-				headers: {}
-			});
-			arquivos = arquivos.map((a) => (a.id === arquivoId ? atualizado : a));
-			toast.success('Arquivo substituído com sucesso');
-		} catch (err) {
-			if (err instanceof ApiException) toast.error(err.message);
-			else toast.error('Erro ao substituir arquivo');
-		} finally {
-			isUploading = false;
-			replacingId = null;
-			replaceInput.value = '';
-		}
-	}
-
-	async function handleDownload(arquivo: any) {
-		try {
-			const response = await apiFetch(`caso/${caso.id}/arquivos/${arquivo.id}/download`);
-
-			if (!response.ok) {
-				throw new Error('Erro ao baixar arquivo');
-			}
-
-			const blob = await response.blob();
-			const url = window.URL.createObjectURL(blob);
-			const a = document.createElement('a');
-			a.href = url;
-			a.download = nomeOriginalArquivo(arquivo.link_arquivo);
-			document.body.appendChild(a);
-			a.click();
-			window.URL.revokeObjectURL(url);
-			document.body.removeChild(a);
-		} catch (error) {
-			toast.error(mensagemDeErro(error, 'Erro ao baixar arquivo'));
-			console.error(error);
-		}
-	}
-
-	async function handleDelete(arquivoId: number) {
-		if (!confirm('Tem certeza que deseja deletar este arquivo?')) return;
-
-		try {
-			await api.delete(`caso/${caso.id}/arquivos/${arquivoId}`);
-			arquivos = arquivos.filter((a) => a.id !== arquivoId);
-			toast.success('Arquivo deletado com sucesso');
-		} catch (err) {
-			if (err instanceof ApiException) {
-				toast.error(err.message);
-			} else {
-				toast.error('Erro ao deletar arquivo');
-				console.error(err);
-			}
-		}
-	}
 </script>
 
-<div class="space-y-6">
-	<div class="flex items-center justify-between">
-		<div>
-			<h1 class="text-3xl font-bold tracking-tight">Caso #{caso.id}</h1>
+<div class="min-w-0 space-y-6">
+	<div class="flex flex-wrap items-start justify-between gap-4">
+		<div class="min-w-0 space-y-1">
+			<div class="flex flex-wrap items-center gap-2">
+				<h1 class="text-3xl font-bold tracking-tight">Caso #{caso.id}</h1>
+				<Badge variant={caso.status ? 'default' : 'secondary'} data-testid="selo-status">
+					Status: {caso.status ? 'Ativo' : 'Inativo'}
+				</Badge>
+				<Badge
+					variant={deferimento.variant}
+					class={deferimento.class}
+					data-testid="selo-deferimento"
+				>
+					Deferimento: {deferimento.text}
+				</Badge>
+			</div>
+			<p class="text-muted-foreground">
+				{area}{#if caso.sub_area}&nbsp;· {caso.sub_area}{/if}
+			</p>
 			<p class="font-medium">Unidade: {unidadeCaso?.nome ?? 'Não informada'}</p>
-			<p class="text-muted-foreground capitalize">{caso.area_direito}</p>
 		</div>
 		<div class="flex gap-2">
 			<Button variant="outline" href="/casos">Voltar</Button>
-			<Button href="/casos/{caso.id}/editar" {...$soConsulta}>
+			<Button href="/casos/{caso.id}/editar{sufixoAba(aba)}" {...$soConsulta}>
 				<Edit class="mr-2 h-4 w-4" />
 				Editar
 			</Button>
 		</div>
 	</div>
 
-	<div class="grid gap-6 md:grid-cols-2">
-		<InfoCard title="Informações do Caso" items={caseInfoData} />
-		<InfoCard title="Responsáveis" items={responsiblesData} />
-
-		{#if caso.descricao}
-			<Card.Root class="md:col-span-2">
-				<Card.Header>
-					<Card.Title>Descrição</Card.Title>
-				</Card.Header>
-				<Card.Content>
-					<p class="text-sm">{caso.descricao}</p>
-				</Card.Content>
-			</Card.Root>
-		{/if}
-
-		{#if caso.clientes && caso.clientes.length > 0}
-			<Card.Root>
-				<Card.Header>
-					<Card.Title>Clientes</Card.Title>
-				</Card.Header>
-				<Card.Content>
-					<div class="space-y-2">
-						{#each caso.clientes as cliente}
-							<div class="flex items-center justify-between rounded-lg bg-muted/50 p-2">
-								<div class="flex items-center gap-2">
-									<User class="h-4 w-4" />
-									<span>{cliente.nome}</span>
-								</div>
-								<Button variant="ghost" size="sm" href="/plantao/atendidos-assistidos/{cliente.id}">
-									<Eye class="h-4 w-5" />
-								</Button>
-							</div>
-						{/each}
+	<div class="grid gap-6 md:grid-cols-3">
+		<Card.Root class="min-w-0 md:col-span-2">
+			<Card.Header>
+				<Card.Title>Descrição</Card.Title>
+			</Card.Header>
+			<Card.Content class="space-y-4">
+				{#if caso.descricao}
+					<p class="text-sm break-words whitespace-pre-line">{caso.descricao}</p>
+				{:else}
+					<p class="text-sm text-muted-foreground">Sem descrição informada.</p>
+				{/if}
+				{#if caso.justif_indeferimento}
+					<div class="rounded-md border-l-4 border-pink-700 bg-muted/50 p-3">
+						<p class="text-sm font-medium">Justificativa de Indeferimento</p>
+						<p class="text-sm break-words whitespace-pre-line">{caso.justif_indeferimento}</p>
 					</div>
-				</Card.Content>
-			</Card.Root>
-		{/if}
-		<InfoCard title="Informações de Auditoria" items={auditInfoData} />
+				{/if}
+			</Card.Content>
+		</Card.Root>
+
+		<Card.Root class="min-w-0">
+			<Card.Header>
+				<Card.Title>Responsáveis</Card.Title>
+			</Card.Header>
+			<Card.Content>
+				<dl class="space-y-3">
+					{#each responsaveis as responsavel (responsavel.label)}
+						<div>
+							<dt class="text-sm text-muted-foreground">{responsavel.label}</dt>
+							<dd class="font-medium break-words">
+								{#if responsavel.pessoa?.id}
+									<a
+										href={hrefContato(responsavel.pessoa.id)}
+										class="text-primary underline-offset-4 hover:underline"
+									>
+										{responsavel.pessoa.nome}
+									</a>
+								{:else}
+									--
+								{/if}
+							</dd>
+						</div>
+					{/each}
+				</dl>
+			</Card.Content>
+		</Card.Root>
 	</div>
-	<div class="grid gap-6 md:grid-cols-2">
+
+	<Card.Root>
+		<Card.Header>
+			<Card.Title>Clientes</Card.Title>
+		</Card.Header>
+		<Card.Content>
+			{#if caso.clientes && caso.clientes.length > 0}
+				<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+					{#each caso.clientes as cliente (cliente.id)}
+						<div class="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-muted/50 p-2">
+							<div class="flex min-w-0 items-center gap-2">
+								<User class="h-4 w-4 shrink-0" />
+								<span class="break-words">{cliente.nome}</span>
+							</div>
+							<Button
+								variant="ghost"
+								size="sm"
+								href="/plantao/atendidos-assistidos/{cliente.id}"
+								title="Ver cliente"
+							>
+								<Eye class="h-4 w-5" />
+							</Button>
+						</div>
+					{/each}
+				</div>
+			{:else}
+				<p class="text-sm text-muted-foreground">Nenhum cliente vinculado a este caso.</p>
+			{/if}
+		</Card.Content>
+	</Card.Root>
+
+	<nav
+		aria-label="Seções do caso"
+		bind:this={navAbas}
+		class="relative overflow-x-auto border-b"
+		data-testid="abas-caso"
+	>
+		<div class="flex w-max gap-1">
+			{#each ABAS_CASO as item (item.id)}
+				{@const atual = aba === item.id}
+				<a
+					href={urlCom({ aba: item.id })}
+					data-aba={item.id}
+					data-sveltekit-reset="false"
+					aria-current={atual ? 'page' : undefined}
+					class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap {atual
+						? 'border-primary text-foreground'
+						: 'border-transparent text-muted-foreground hover:text-foreground'}"
+				>
+					{item.nome}
+					{#if contadores[item.id] !== null}
+						<span class="rounded-full bg-muted px-1.5 text-xs tabular-nums">
+							{contadores[item.id]}
+						</span>
+					{/if}
+				</a>
+			{/each}
+		</div>
+	</nav>
+
+	{#if aba === 'processos'}
 		<Card.Root>
 			<Card.Header>
-				<Card.Title class="flex items-center justify-between">
+				<Card.Title class="flex flex-wrap items-center justify-between gap-2">
 					<span>Processos</span>
 					<Button variant="default" size="sm" onclick={openNewProcesso} {...$soConsulta}>
 						<Plus class="h-4 w-4" /> Novo Processo
@@ -509,227 +547,184 @@
 				</div>
 			</Card.Content>
 		</Card.Root>
-
-		<Card.Root>
+	{:else if aba === 'arquivos'}
+		<!-- O painel é o ArquivosCaso, logo abaixo, montado fora das abas. -->
+	{:else if aba === 'eventos'}
+		<Card.Root class="min-w-0">
 			<Card.Header>
-				<Card.Title class="flex items-center justify-between">
-					<span>Arquivos</span>
-					{#if podeAnexar}
+				<Card.Title class="flex flex-wrap items-center justify-between gap-2">
+					<span>
+						Eventos
+						{#if eventos.total !== data.totalEventos}
+							<span
+								class="text-sm font-normal text-muted-foreground"
+								data-testid="eventos-filtrados"
+							>
+								({eventos.total} de {data.totalEventos} com os filtros)
+							</span>
+						{/if}
+					</span>
+					<div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+						<Select.Root
+							type="single"
+							value={eventoTipoFiltro}
+							onValueChange={(v) => filtrarEventos('evento_tipo', v)}
+						>
+							<Select.Trigger class="w-full sm:w-[200px]" aria-label="Filtrar eventos por tipo">
+								{eventoTipoOptions.find((o) => o.value === eventoTipoFiltro)?.label ??
+									eventoTipoFiltro}
+							</Select.Trigger>
+							<Select.Content>
+								{#each eventoTipoOptions as option (option.value)}
+									<Select.Item value={option.value}>{option.label}</Select.Item>
+								{/each}
+							</Select.Content>
+						</Select.Root>
+						<Select.Root
+							type="single"
+							value={eventoOrigemFiltro}
+							onValueChange={(v) => filtrarEventos('evento_origem', v)}
+						>
+							<Select.Trigger class="w-full sm:w-[180px]" aria-label="Filtrar eventos por origem">
+								{eventoOrigemOptions.find((o) => o.value === eventoOrigemFiltro)?.label ??
+									eventoOrigemFiltro}
+							</Select.Trigger>
+							<Select.Content>
+								{#each eventoOrigemOptions as option (option.value)}
+									<Select.Item value={option.value}>{option.label}</Select.Item>
+								{/each}
+							</Select.Content>
+						</Select.Root>
 						<Button
 							variant="default"
 							size="sm"
-							onclick={() => fileInput?.click()}
-							disabled={isUploading}
+							onclick={() => (eventoDialogOpen = true)}
 							{...$soConsulta}
 						>
-							<Upload class="mr-2 h-4 w-4" />
-							{isUploading ? 'Enviando...' : 'Upload'}
+							<Plus class="h-4 w-4" /> Novo Evento
 						</Button>
-					{/if}
+					</div>
+				</Card.Title>
+			</Card.Header>
+			<Card.Content class="min-w-0">
+				<DataTable
+					data={eventosListados}
+					columns={eventoColumns}
+					actions={{ buttons: eventoButtons }}
+					emptyText="Nenhum evento associado a este caso."
+					onPageChange={(n) => paginar('eventos_page', n)}
+				/>
+			</Card.Content>
+		</Card.Root>
+	{:else if aba === 'lembretes'}
+		<Card.Root>
+			<Card.Header>
+				<Card.Title class="flex flex-wrap items-center justify-between gap-2">
+					<span class="flex items-center gap-2"><Bell class="h-5 w-5" /> Lembretes</span>
+					<Button variant="default" size="sm" onclick={openNewLembrete} {...$soConsulta}>
+						<Plus class="h-4 w-4" /> Novo Lembrete
+					</Button>
 				</Card.Title>
 			</Card.Header>
 			<Card.Content>
-				<input type="file" bind:this={fileInput} onchange={handleFileUpload} class="hidden" />
-				<input
-					type="file"
-					accept="application/pdf"
-					bind:this={replaceInput}
-					onchange={handleFileReplace}
-					class="hidden"
-				/>
-				<div class="space-y-2">
-					{#if !arquivos || arquivos.length === 0}
-						<div class="py-8 text-center text-muted-foreground">
-							<p>Nenhum arquivo anexado a este caso.</p>
-						</div>
-					{:else}
-						{#each arquivos as arquivo}
-							<div class="flex items-center justify-between rounded-lg bg-muted/50 p-3">
-								<div class="flex items-center gap-2">
-									<FileText class="h-5 w-5" />
-									<div class="text-sm">
-										<span>{nomeOriginalArquivo(arquivo.link_arquivo)}</span>
-										{#if arquivo.indisponivel_origem}
-											<p class="text-muted-foreground">Arquivo indisponível no acervo original</p>
-										{/if}
-									</div>
+				{#if lembretes.length === 0}
+					<p class="text-sm text-muted-foreground">Nenhum lembrete para este caso.</p>
+				{:else}
+					<div class="space-y-2">
+						{#each lembretes as lembrete (lembrete.id)}
+							<div class="flex items-start justify-between gap-2 rounded-md border p-3">
+								<div class="min-w-0 space-y-1">
+									<p class="font-medium break-words">
+										#{lembrete.num_lembrete} — {lembrete.descricao}
+									</p>
+									<p class="text-sm text-muted-foreground">
+										Notificar em {formatDateOnly(lembrete.data_lembrete)}
+										{#if lembrete.usuario}· Responsável: {lembrete.usuario.nome}{/if}
+									</p>
 								</div>
-								<div class="flex gap-1">
+								<div class="flex shrink-0 gap-1">
 									<Button
 										variant="ghost"
 										size="sm"
-										disabled={arquivo.indisponivel_origem}
-										onclick={() => handleDownload(arquivo)}
-										title="Baixar"
+										onclick={() => openEditLembrete(lembrete)}
+										title="Editar lembrete"
+										{...$soConsulta}
 									>
-										<Download class="h-4 w-4" />
+										<Edit class="h-4 w-4" />
 									</Button>
-									{#if podeGerirAnexos}
-										<Button
-											variant="ghost"
-											size="sm"
-											onclick={() => startReplace(arquivo.id)}
-											disabled={isUploading}
-											title="Substituir arquivo"
-											{...$soConsulta}
-										>
-											<RefreshCw class="h-4 w-4" />
-										</Button>
-										<Button
-											variant="ghost"
-											size="sm"
-											onclick={() => handleDelete(arquivo.id)}
-											title="Excluir arquivo"
-											{...$soConsulta}
-										>
-											<Trash2 class="h-4 w-4 text-destructive" />
-										</Button>
-									{/if}
+									<Button
+										variant="ghost"
+										size="sm"
+										onclick={() => deleteLembrete(lembrete.id)}
+										title="Excluir lembrete"
+										{...$soConsulta}
+									>
+										<Trash2 class="h-4 w-4 text-destructive" />
+									</Button>
 								</div>
 							</div>
 						{/each}
-					{/if}
-				</div>
+					</div>
+				{/if}
 			</Card.Content>
 		</Card.Root>
-	</div>
-
-	<Card.Root>
-		<Card.Header>
-			<Card.Title class="flex flex-wrap items-center justify-between gap-2">
-				<span>Eventos</span>
-				<div class="flex items-center gap-2">
-					<Select.Root
-						type="single"
-						bind:value={eventoTipoFiltro}
-						onValueChange={() => refreshEventos()}
-					>
-						<Select.Trigger class="w-[200px]" aria-label="Filtrar eventos por tipo">
-							{eventoTipoOptions.find((o) => o.value === eventoTipoFiltro)?.label}
-						</Select.Trigger>
-						<Select.Content>
-							{#each eventoTipoOptions as option (option.value)}
-								<Select.Item value={option.value}>{option.label}</Select.Item>
-							{/each}
-						</Select.Content>
-					</Select.Root>
-					<Select.Root
-						type="single"
-						bind:value={eventoOrigemFiltro}
-						onValueChange={() => refreshEventos()}
-					>
-						<Select.Trigger class="w-[180px]" aria-label="Filtrar eventos por origem">
-							{eventoOrigemOptions.find((o) => o.value === eventoOrigemFiltro)?.label}
-						</Select.Trigger>
-						<Select.Content>
-							{#each eventoOrigemOptions as option (option.value)}
-								<Select.Item value={option.value}>{option.label}</Select.Item>
-							{/each}
-						</Select.Content>
-					</Select.Root>
-					<Button
-						variant="default"
-						size="sm"
-						onclick={() => (eventoDialogOpen = true)}
-						{...$soConsulta}
-					>
-						<Plus class="h-4 w-4" /> Novo Evento
-					</Button>
-				</div>
-			</Card.Title>
-		</Card.Header>
-		<Card.Content>
-			<DataTable
-				data={eventosListados}
-				columns={eventoColumns}
-				actions={{ buttons: eventoButtons }}
-				emptyText="Nenhum evento associado a este caso."
-			/>
-		</Card.Content>
-	</Card.Root>
-
-	<Card.Root>
-		<Card.Header>
-			<Card.Title class="flex items-center justify-between">
-				<span class="flex items-center gap-2"><Bell class="h-5 w-5" /> Lembretes</span>
-				<Button variant="default" size="sm" onclick={openNewLembrete} {...$soConsulta}>
-					<Plus class="h-4 w-4" /> Novo Lembrete
-				</Button>
-			</Card.Title>
-		</Card.Header>
-		<Card.Content>
-			{#if lembretes.length === 0}
-				<p class="text-sm text-muted-foreground">Nenhum lembrete para este caso.</p>
-			{:else}
-				<div class="space-y-2">
-					{#each lembretes as lembrete (lembrete.id)}
-						<div class="flex items-start justify-between rounded-md border p-3">
-							<div class="space-y-1">
-								<p class="font-medium">#{lembrete.num_lembrete} — {lembrete.descricao}</p>
-								<p class="text-sm text-muted-foreground">
-									Notificar em {formatDateOnly(lembrete.data_lembrete)}
-									{#if lembrete.usuario}· Responsável: {lembrete.usuario.nome}{/if}
-								</p>
+	{:else if aba === 'historico'}
+		<Card.Root>
+			<Card.Header>
+				<Card.Title class="flex items-center gap-2">
+					<History class="h-5 w-5" /> Histórico
+				</Card.Title>
+			</Card.Header>
+			<Card.Content>
+				{#if historico.length === 0}
+					<p class="text-sm text-muted-foreground">Nenhum registro no histórico.</p>
+				{:else}
+					<div class="space-y-3">
+						{#each historico as item (item.id)}
+							<div class="flex items-start gap-3 border-l-2 border-muted pl-3">
+								<div class="min-w-0 space-y-0.5">
+									<p class="text-sm font-medium">
+										{acaoLabels[item.acao ?? ''] ?? item.acao ?? 'Alteração'}
+										{#if item.usuario}<span class="font-normal text-muted-foreground">
+												· {item.usuario.nome}
+											</span>{/if}
+									</p>
+									{#if item.descricao}
+										<p class="text-sm break-words text-muted-foreground">{item.descricao}</p>
+									{/if}
+									<p class="text-xs text-muted-foreground">{formatDateTime(item.data)}</p>
+								</div>
 							</div>
-							<div class="flex gap-1">
-								<Button
-									variant="ghost"
-									size="sm"
-									onclick={() => openEditLembrete(lembrete)}
-									title="Editar lembrete"
-									{...$soConsulta}
-								>
-									<Edit class="h-4 w-4" />
-								</Button>
-								<Button
-									variant="ghost"
-									size="sm"
-									onclick={() => deleteLembrete(lembrete.id)}
-									title="Excluir lembrete"
-									{...$soConsulta}
-								>
-									<Trash2 class="h-4 w-4 text-destructive" />
-								</Button>
-							</div>
-						</div>
-					{/each}
-				</div>
-			{/if}
-		</Card.Content>
-	</Card.Root>
+						{/each}
+					</div>
+					{#if data.historico.total > data.historico.per_page}
+						<Paginacao
+							total={data.historico.total}
+							page={data.historico.page}
+							per_page={data.historico.per_page}
+							onPageChange={(n) => paginar('historico_page', n)}
+						/>
+					{/if}
+				{/if}
+			</Card.Content>
+		</Card.Root>
+	{:else}
+		<InfoCard title="Informações de Auditoria" items={auditInfoData} />
+	{/if}
 
-	<Card.Root>
-		<Card.Header>
-			<Card.Title class="flex items-center gap-2"><History class="h-5 w-5" /> Histórico</Card.Title>
-		</Card.Header>
-		<Card.Content>
-			{#if historico.length === 0}
-				<p class="text-sm text-muted-foreground">Nenhum registro no histórico.</p>
-			{:else}
-				<div class="space-y-3">
-					{#each historico as item (item.id)}
-						<div class="flex items-start gap-3 border-l-2 border-muted pl-3">
-							<div class="space-y-0.5">
-								<p class="text-sm font-medium">
-									{acaoLabels[item.acao ?? ''] ?? item.acao ?? 'Alteração'}
-									{#if item.usuario}<span class="font-normal text-muted-foreground">
-											· {item.usuario.nome}
-										</span>{/if}
-								</p>
-								{#if item.descricao}
-									<p class="text-sm text-muted-foreground">{item.descricao}</p>
-								{/if}
-								<p class="text-xs text-muted-foreground">{formatDateTime(item.data)}</p>
-							</div>
-						</div>
-					{/each}
-				</div>
-			{/if}
-		</Card.Content>
-	</Card.Root>
+	<!-- Fora do {#if}: trocar de aba não desmonta um upload em curso. -->
+	<ArquivosCaso
+		{arquivos}
+		casoId={caso.id}
+		{podeAnexar}
+		{podeGerirAnexos}
+		visivel={aba === 'arquivos'}
+		onArquivosChange={(lista) => (arquivos = lista)}
+	/>
 </div>
 
-<EventoDialog {eventoFormData} bind:open={eventoDialogOpen} onSuccess={refreshEventos} />
+<!-- Diálogos fora das abas: trocar de seção não desmonta rascunho aberto (#471). -->
+<EventoDialog {eventoFormData} bind:open={eventoDialogOpen} onSuccess={refreshAll} />
 <ProcessoDialog
 	casoId={caso.id}
 	clientes={caso.clientes ?? []}

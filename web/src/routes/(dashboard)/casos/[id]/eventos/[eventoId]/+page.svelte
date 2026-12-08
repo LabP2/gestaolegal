@@ -28,7 +28,7 @@
 		try {
 			await api.delete(`caso/${caso.id}/eventos/${evento.id}`);
 			toast.success('Evento excluído com sucesso');
-			await goto(`/casos/${caso.id}`);
+			await goto(`/casos/${caso.id}?aba=eventos`);
 		} catch (err) {
 			if (err instanceof ApiException) toast.error(err.message);
 			else toast.error('Erro ao excluir evento');
@@ -98,12 +98,12 @@
 				{/if}
 			</div>
 			<p class="text-muted-foreground">
-				<a href="/casos/{caso.id}" class="hover:underline">Caso #{caso.id}</a>
+				<a href="/casos/{caso.id}?aba=eventos" class="hover:underline">Caso #{caso.id}</a>
 				/ {getTipoLabel(evento.tipo)}
 			</p>
 		</div>
 		<div class="flex gap-2">
-			<Button variant="outline" href="/casos/{caso.id}">Voltar</Button>
+			<Button variant="outline" href="/casos/{caso.id}?aba=eventos">Voltar</Button>
 			{#if doDjen && evento.id_djen_comunicacao && data.me?.tenant?.djen_ativo}
 				<Button variant="outline" href="/djen/publicacoes/{evento.id_djen_comunicacao}">
 					<Newspaper class="mr-2 h-4 w-4" />

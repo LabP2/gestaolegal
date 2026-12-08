@@ -3,11 +3,29 @@
 	import InfoCard from '#lib/components/ui/info-card.svelte';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import KeyIcon from '@lucide/svelte/icons/key';
+	import { USER_ROLE_OPTIONS } from '#lib/constants/user-roles.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const { user, me, canView = true } = $derived(data);
+	const { user, me, canView = true, contato, voltarCaso } = $derived(data);
+
+	// #324: só o que serve para contatar a pessoa; nada de CPF, RG, endereço ou nascimento.
+	const dadosContato = $derived(
+		contato
+			? [
+					{
+						label: 'Papel',
+						value: USER_ROLE_OPTIONS.find((o) => o.value === contato.urole)?.label ?? contato.urole
+					},
+					{ label: 'No caso', value: contato.posicoes.join(', ') },
+					{ label: 'Telefone', value: contato.telefone },
+					{ label: 'Celular', value: contato.celular },
+					{ label: 'Email', value: contato.email },
+					...(contato.oab ? [{ label: 'OAB', value: contato.oab }] : [])
+				]
+			: []
+	);
 	const isAdmin = $derived(me.urole === 'admin');
 
 	const personalData = $derived([
@@ -61,9 +79,12 @@
 <div class="space-y-6">
 	{#if canView}
 		{@const route = user.id === me.id ? 'eu' : user.id}
-		<div class="flex items-center justify-between">
-			<h1 class="text-3xl font-bold tracking-tight">{user.nome}</h1>
-			<div class="flex gap-2">
+		<div class="flex flex-wrap items-center justify-between gap-4">
+			<h1 class="text-3xl font-bold tracking-tight break-words">{user.nome}</h1>
+			<div class="flex flex-wrap gap-2">
+				{#if voltarCaso}
+					<Button href={voltarCaso} variant="outline">Voltar ao caso</Button>
+				{/if}
 				{#if user.id === me.id || isAdmin}
 					<Button href={`/usuarios/${route}/alterar-senha`} variant="outline">
 						<KeyIcon />
@@ -85,6 +106,16 @@
 			<InfoCard title="Dados Cadastrais" items={registrationData} />
 			<InfoCard title="Dados Acadêmicos" items={academicData} />
 			<InfoCard title="Agenda de Atendimento" items={agendaAtendimento} />
+		</div>
+	{:else if contato}
+		<div class="flex flex-wrap items-center justify-between gap-4">
+			<h1 class="text-3xl font-bold tracking-tight break-words">{contato.nome}</h1>
+			{#if voltarCaso}
+				<Button href={voltarCaso} variant="outline">Voltar ao caso</Button>
+			{/if}
+		</div>
+		<div class="max-w-xl">
+			<InfoCard title="Contato" items={dadosContato} />
 		</div>
 	{:else}
 		<p class="text-muted-foreground">
