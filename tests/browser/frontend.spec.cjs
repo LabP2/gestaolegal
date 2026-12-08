@@ -1360,6 +1360,18 @@ test('DJEN: processo busca sem tribunal, com modo histórico ou período', async
   expect(calls[1].historico_completo).toBeUndefined();
 });
 
+test('DJEN: ajuda geral separa busca manual de cadastro e rotina', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  await rotaMonitoramento(page);
+  await page.goto('/djen/monitoramento');
+  await page.getByRole('button', { name: 'Ajuda sobre o monitoramento' }).click();
+  const dialogo = page.getByRole('dialog');
+  await expect(dialogo).toContainText('Sem tribunal marcado, a busca abrange todos.');
+  await expect(dialogo).toContainText('para monitorar, selecionar ao menos um tribunal é obrigatório');
+  await expect(dialogo).toContainText('o monitoramento não guarda tribunal; a rotina consulta todos os tribunais');
+  await expect(dialogo).not.toContainText('não usam filtro de tribunal');
+});
+
 test('DJEN: teto de 10 mil resultados aparece na tela', async ({ page }) => {
   await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   await rotaMonitoramento(page, { buscar: [{ status: 'parcial', encontradas: 10000, vinculadas: 0, teto_atingido: true }] });

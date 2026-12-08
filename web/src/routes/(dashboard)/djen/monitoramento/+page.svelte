@@ -556,29 +556,36 @@
 		<Dialog.Header>
 			<Dialog.Title>Como funciona o monitoramento</Dialog.Title>
 			<Dialog.Description>
-				O que cada tipo consulta no DJEN e em quais tribunais.
+				O que vale na busca manual e o que vale no cadastro e na rotina automática.
 			</Dialog.Description>
 		</Dialog.Header>
 		<div class="space-y-3 text-sm">
+			<p class="font-semibold">Busca manual (“Buscar agora” e “Buscar itens ativos desta aba”)</p>
 			<p>
-				<strong>Nome da parte:</strong> a consulta é feita apenas nos tribunais selecionados, e selecionar
-				ao menos um é obrigatório. Cada tribunal gera uma consulta separada: marcar TJMG e TRT3 faz duas
-				consultas. Isso evita trazer publicações de homônimos do país inteiro e estourar o limite de páginas
-				da API.
+				<strong>OAB e nome da parte:</strong> usam o período (até {BUSCA_PARTE_MAX_DIAS} dias) e os tribunais
+				do formulário. Sem tribunal marcado, a busca abrange todos. Cada tribunal marcado gera uma consulta
+				separada: marcar TJMG e TRT3 faz duas consultas.
 			</p>
 			<p>
-				Se o mesmo nome for monitorado mais de uma vez com tribunais diferentes (por exemplo, em
-				unidades diferentes), a rotina consulta a união desses tribunais.
+				<strong>Número do processo:</strong> sempre em todos os tribunais. “Histórico disponível” traz
+				todo o histórico do processo no DJEN; “Só um período” traz apenas o período escolhido.
+			</p>
+			<p class="font-semibold">Cadastro e rotina automática</p>
+			<p>
+				<strong>Nome da parte:</strong> para monitorar, selecionar ao menos um tribunal é obrigatório,
+				e a rotina consulta só os tribunais cadastrados. Isso evita trazer publicações de homônimos do
+				país inteiro e estourar o limite de páginas da API. Se o mesmo nome for monitorado mais de uma
+				vez com tribunais diferentes (por exemplo, em unidades diferentes), a rotina consulta a união
+				desses tribunais.
 			</p>
 			<p>
-				<strong>OAB e número do processo:</strong> não usam filtro de tribunal; a consulta abrange todos
-				os tribunais.
+				<strong>OAB e número do processo:</strong> o monitoramento não guarda tribunal; a rotina consulta
+				todos os tribunais. Processos são consultados sem filtro de data.
 			</p>
 			<p>
-				<strong>Rotina automática:</strong> às 04h (últimos {data.logs.agendamento?.janela_dias ??
-					7}
-				dias), 10h e 16h (últimos {data.logs.agendamento?.janela_diurna_dias ?? 3} dias), horário de Brasília.
-				Processos ativos dos casos entram no monitoramento automaticamente.
+				<strong>Horários:</strong> às 04h (últimos {data.logs.agendamento?.janela_dias ?? 7} dias), 10h
+				e 16h (últimos {data.logs.agendamento?.janela_diurna_dias ?? 3} dias), horário de Brasília. Processos
+				ativos dos casos entram no monitoramento automaticamente.
 			</p>
 		</div>
 		<Dialog.Footer>
