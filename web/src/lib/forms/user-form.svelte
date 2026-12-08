@@ -35,11 +35,13 @@
 	let {
 		data,
 		isCreateMode = false,
-		userId
+		userId,
+		endpoint
 	}: {
 		data: SuperValidated<Infer<UserCreateFormSchema>>;
 		isCreateMode?: boolean;
 		userId?: number;
+		endpoint?: string;
 	} = $props();
 
 	const userForm = superForm(data, {
@@ -63,7 +65,7 @@
 
 				const response = isCreateMode
 					? await api.post<User>('user', payload)
-					: await api.put<User>(`user/${userId}`, payload);
+					: await api.put<User>(endpoint ?? `user/${userId}`, payload);
 
 				rascunho.apagar();
 				toast.success(

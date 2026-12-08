@@ -35,6 +35,12 @@
 		</div>
 	</div>
 	{#key data.user.id}
-		<UserForm data={data.form} userId={data.user.id} isCreateMode={false} />
+		<!-- Quem não é admin só edita o próprio perfil, e PUT /user/<id> é só de admin. -->
+		<UserForm
+			data={data.form}
+			userId={data.user.id}
+			isCreateMode={false}
+			endpoint={data.me.urole === 'admin' ? undefined : 'user/me'}
+		/>
 	{/key}
 </div>

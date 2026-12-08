@@ -40,7 +40,8 @@ export const load: PageLoad = async ({ params, fetch, parent }) => {
 		return {
 			form: await superValidate(
 				{
-					...normalizeUserDates(me as unknown as Record<string, unknown>),
+					// O endereço vem aninhado; flattenObject não serve: achataria `tenant.nome` sobre `nome`.
+					...normalizeUserDates({ ...me.endereco, ...me } as unknown as Record<string, unknown>),
 					unidade_ids: unidadeIdsDoUsuario(me)
 				},
 				zod4(userUpdateFormSchema)

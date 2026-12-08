@@ -102,6 +102,77 @@ def test_update_user(
     assert data["email"] == sample_user_data["email"]
 
 
+def test_texto_acima_da_coluna_responde_400(
+    client: FlaskClient, auth_headers: dict[str, str], sample_user_data: dict[str, Any]
+) -> None:
+    sample_user_data["email"] = f"longo{random.randint(1, 1000000)}@gl.com"
+    user_id = _create_user(client, auth_headers, sample_user_data)["id"]
+
+    response = client.put(
+        f"/api/user/{user_id}", json={"nome": "N" * 61}, headers=auth_headers
+    )
+
+    assert response.status_code == 400
+    erro = response.get_json()["error"]
+    assert erro["message"] == "O campo nome deve ter no máximo 60 caracteres"
+    assert erro["details"]["errors"][0]["field"] == "nome"
+    nome = get_success_data(client.get(f"/api/user/{user_id}", headers=auth_headers))
+    assert nome["nome"] == sample_user_data["nome"]
+
+    # Limite exato da coluna passa; endereço também é conferido.
+    ok = client.put(
+        f"/api/user/{user_id}", json={"nome": "N" * 60}, headers=auth_headers
+    )
+    assert ok.status_code == 200
+    numero = client.put(
+        f"/api/user/{user_id}", json={"numero": "123456789"}, headers=auth_headers
+    )
+    assert numero.status_code == 400
+    assert "numero" in numero.get_json()["error"]["message"]
+
+    criar = client.post(
+        "/api/user/",
+        json={**sample_user_data, "cpf": cpf_novo(), "profissao": "P" * 46},
+        headers=auth_headers,
+    )
+    assert criar.status_code == 400
+    assert criar.get_json()["error"]["message"] == (
+        "O campo profissao deve ter no máximo 45 caracteres"
+    )
+
+
+def test_obs_acima_de_mil_caracteres_responde_400(
+    client: FlaskClient,
+    auth_headers: dict[str, str],
+    non_admin_auth_headers: dict[str, str],
+    sample_user_data: dict[str, Any],
+) -> None:
+    # `obs` é TEXT: 65.536 caracteres davam 500 (MySQL 1406). O limite segue a tela.
+    sample_user_data["email"] = f"obs{random.randint(1, 1000000)}@gl.com"
+    criar = client.post(
+        "/api/user/",
+        json={**sample_user_data, "cpf": cpf_novo(), "obs": "o" * 65536},
+        headers=auth_headers,
+    )
+    assert criar.status_code == 400
+    assert criar.get_json()["error"]["message"] == (
+        "O campo obs deve ter no máximo 1000 caracteres"
+    )
+
+    user_id = _create_user(
+        client, auth_headers, {**sample_user_data, "obs": "o" * 1000}
+    )["id"]
+    put = client.put(
+        f"/api/user/{user_id}", json={"obs": "o" * 1001}, headers=auth_headers
+    )
+    assert put.status_code == 400
+    me = client.put(
+        "/api/user/me", json={"obs": "o" * 1001}, headers=non_admin_auth_headers
+    )
+    assert me.status_code == 400
+    assert "obs" in me.get_json()["error"]["message"]
+
+
 def test_delete_user(
     client: FlaskClient, auth_headers: dict[str, str], sample_user_data: dict[str, Any]
 ) -> None:

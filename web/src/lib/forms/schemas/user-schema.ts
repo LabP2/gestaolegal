@@ -12,9 +12,9 @@ const baseUserFormSchema = z
 		nome: z
 			.string()
 			.min(2, 'Nome deve ter pelo menos 2 caracteres')
-			.max(100, 'Nome deve ter no máximo 100 caracteres'),
+			.max(60, 'Nome deve ter no máximo 60 caracteres'),
 
-		email: z.email('Email inválido'),
+		email: z.email('Email inválido').max(80, 'Email deve ter no máximo 80 caracteres'),
 
 		urole: z.enum(USER_ROLE_VALUES, {
 			error: 'Selecione uma função'
@@ -56,7 +56,7 @@ const baseUserFormSchema = z
 		profissao: z
 			.string()
 			.min(1, 'Profissão é obrigatória')
-			.max(100, 'Profissão deve ter no máximo 100 caracteres'),
+			.max(45, 'Profissão deve ter no máximo 45 caracteres'),
 
 		telefone: z.string().nullish(),
 
@@ -64,13 +64,13 @@ const baseUserFormSchema = z
 
 		logradouro: z
 			.string()
-			.max(200, 'Logradouro deve ter no máximo 200 caracteres')
+			.max(100, 'Logradouro deve ter no máximo 100 caracteres')
 			.nonempty('Logradouro é obrigatório'),
 
 		numero: z
 			.string()
 			.min(1, 'Número é obrigatório')
-			.max(20, 'Número deve ter no máximo 20 caracteres'),
+			.max(8, 'Número deve ter no máximo 8 caracteres'),
 
 		complemento: z.string().max(100, 'Complemento deve ter no máximo 100 caracteres').nullish(),
 
@@ -88,7 +88,7 @@ const baseUserFormSchema = z
 
 		estado: z
 			.string()
-			.max(50, 'Estado deve ter no máximo 50 caracteres')
+			.max(100, 'Estado deve ter no máximo 100 caracteres')
 			.nonempty('Estado é obrigatório'),
 
 		data_entrada: z.string().nonempty('Data de entrada é obrigatória'),
@@ -100,16 +100,16 @@ const baseUserFormSchema = z
 			})
 			.default(false),
 
-		matricula: z.string().max(50, 'Matrícula deve ter no máximo 50 caracteres').nullish(),
+		matricula: z.string().max(45, 'Matrícula deve ter no máximo 45 caracteres').nullish(),
 
 		horario_atendimento: z
 			.string()
-			.max(200, 'Dia e horário deve ter no máximo 200 caracteres')
+			.max(30, 'Horário de atendimento deve ter no máximo 30 caracteres')
 			.nullish(),
 
-		suplente: z.string().max(100, 'Suplente deve ter no máximo 100 caracteres').nullish(),
+		suplente: z.string().max(30, 'Suplente deve ter no máximo 30 caracteres').nullish(),
 
-		ferias: z.string().max(100, 'Férias deve ter no máximo 100 caracteres').nullish(),
+		ferias: z.string().max(150, 'Férias deve ter no máximo 150 caracteres').nullish(),
 
 		cert_atuacao_DAJ: z.enum(YES_NO_VALUES, {
 			error: 'Selecione se possui certificado de atuação'
