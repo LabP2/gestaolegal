@@ -3811,3 +3811,30 @@ for (const largura of [390, 1280, 1366, 1440, 1920])
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(largura);
     expect(errors).toEqual([]);
   });
+
+// Tabela larga dentro de `grid gap-6` esticava o cartão e a página (casos,
+// atendidos); no DJEN, o cabeçalho passava da borda no celular.
+const nomeLongo = "Maria Aparecida dos Santos Oliveira de Souza Pereira da Silva Albuquerque";
+const telasLargura = {
+  casos: ["/casos", "**/api/caso?*", { items: [{ ...caso, area_direito: "civel", data_criacao: "2026-01-01T10:00:00",
+    estagiario: { id: 1, nome: nomeLongo }, clientes: [{ id: 11, nome: nomeLongo }, { id: 12, nome: nomeLongo }] }],
+    total: 1, page: 1, per_page: 20, total_pages: 1 }],
+  atendidos: ["/plantao/atendidos-assistidos", "**/api/atendido?*", { items: [{ ...atendido, nome: nomeLongo,
+    is_assistido: true }], total: 1, page: 1, per_page: 20, total_pages: 1 }],
+  "djen-monitoramento": ["/djen/monitoramento", "**/api/djen/monitoramentos?*", paginaMonitor([],
+    "http://x/?page=1")],
+};
+for (const [tela, [url, rota, data]] of Object.entries(telasLargura))
+  for (const largura of [390, 1280, 1366, 1440, 1920])
+    test(`${tela}: página não rola para o lado em ${largura}px`, async ({ page }) => {
+      await page.setViewportSize({ width: largura, height: 900 });
+      const { errors } = await setup(page, { user: { ...user, tenant: { sigla: "ENS", djen_ativo: true } } });
+      await page.route(rota, (r) => r.fulfill({ json: { success: true, data } }));
+      await page.goto(url);
+      await expect(page.locator("h1")).toBeVisible();
+      if (tela !== "djen-monitoramento") await expect(page.getByText(nomeLongo).first()).toBeVisible();
+      if (process.env.SHOTS_DIR)
+        await page.screenshot({ path: `${process.env.SHOTS_DIR}/${tela}-${largura}.png` });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(largura);
+      expect(errors).toEqual([]);
+    });
