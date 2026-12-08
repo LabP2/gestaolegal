@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { siglaNpj } from '#lib/utils/npj.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -344,7 +345,7 @@
 
 	{#if !djenAtivo}
 		<p class="rounded-lg border bg-card p-6 text-muted-foreground">
-			O DJEN não está ligado para este NPJ.
+			O DJEN não está ligado para {siglaNpj()}.
 		</p>
 	{:else if !pode}
 		<p class="rounded-lg border bg-card p-6 text-muted-foreground">

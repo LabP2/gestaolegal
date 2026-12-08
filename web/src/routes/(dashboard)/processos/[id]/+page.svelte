@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { siglaNpj } from '#lib/utils/npj.ts';
 	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -189,7 +190,8 @@
 			<Card.Header>
 				<Card.Title>Partes</Card.Title>
 				<Card.Description>
-					Lado: quem a DAJ representa, o adversário ou um interessado. Polo: posição no processo.
+					Lado: parte representada por {siglaNpj()}, adversária ou interessada. Polo: posição no
+					processo.
 				</Card.Description>
 			</Card.Header>
 			<Card.Content>

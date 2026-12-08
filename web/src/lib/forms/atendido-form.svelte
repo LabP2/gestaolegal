@@ -20,7 +20,7 @@
 	import { api } from '#lib/api-client.ts';
 	import { goto } from '$app/navigation';
 	import type { Atendido } from '#lib/types/index.ts';
-	import { siglaNpj } from '#lib/utils/npj.ts';
+	import { siglaNpj, vinculoInstituicao } from '#lib/utils/npj.ts';
 
 	let {
 		data,
@@ -322,7 +322,7 @@
 
 	<Card.Root>
 		<Card.Header>
-			<Card.Title>Como conheceu o {siglaNpj()}</Card.Title>
+			<Card.Title>Como conheceu {siglaNpj()}</Card.Title>
 		</Card.Header>
 		<Card.Content class="grid gap-4">
 			<SimpleSelect
@@ -332,7 +332,7 @@
 				bind:value={$formData.como_conheceu}
 				options={[
 					{ value: 'assist', label: 'Assistidos/ex-assistidos' },
-					{ value: 'integ', label: 'Integrantes/ex-integrantes da UFMG' },
+					{ value: 'integ', label: vinculoInstituicao() },
 					{ value: 'orgaos_pub', label: 'Órgãos públicos' },
 					{ value: 'meios_com', label: 'Meios de comunicação' },
 					{ value: 'nucleos', label: 'Núcleos de prática jurídica' },

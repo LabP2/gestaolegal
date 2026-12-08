@@ -42,6 +42,7 @@
 </script>
 
 <script lang="ts">
+	import { siglaNpj } from '#lib/utils/npj.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
@@ -257,8 +258,8 @@
 	<div>
 		<h2 class="text-lg font-semibold">Partes</h2>
 		<p class="text-sm text-muted-foreground">
-			Pelo menos uma parte, cada uma com o lado: quem a DAJ representa, o adversário ou um
-			interessado. O polo processual é opcional.
+			Pelo menos uma parte, cada uma com o lado: representada por {siglaNpj()}, adversária ou
+			interessada. O polo processual é opcional.
 		</p>
 	</div>
 
@@ -382,9 +383,9 @@
 		<Dialog.Header>
 			<Dialog.Title>Cadastrar parte</Dialog.Title>
 			<Dialog.Description>
-				Parte que não é atendida pela DAJ (adversário, órgão público, empresa). Não vira atendido.
-				Se o CPF ou CNPJ for de um atendido ou de outra parte, o cadastro existente é usado. A parte
-				nova só é gravada ao salvar o processo.
+				Parte que não é atendida por {siglaNpj()} (adversário, órgão público, empresa). Não vira atendido.
+				Se o CPF ou CNPJ for de um atendido ou de outra parte, o cadastro existente é usado. A parte nova
+				só é gravada ao salvar o processo.
 			</Dialog.Description>
 		</Dialog.Header>
 		<form class="space-y-4" onsubmit={cadastrar}>

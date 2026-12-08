@@ -596,7 +596,7 @@
 						class="block h-9 min-h-9 w-full rounded-md border bg-background px-3 py-1 text-sm"
 						rows="1"
 						value={page.url.searchParams.getAll('nomes').join('; ')}
-						placeholder="UFMG; Universidade Federal…"></textarea>
+						placeholder="Sigla; Nome por extenso…"></textarea>
 				</div>
 				<div class="w-full sm:w-40">
 					<span class="mb-1 block text-sm font-medium">Polo da parte</span>

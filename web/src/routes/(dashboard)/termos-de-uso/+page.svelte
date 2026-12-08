@@ -1,21 +1,24 @@
 <script lang="ts">
+	import { siglaNpj } from '#lib/utils/npj.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 
 	// Texto herdado da página "Termos de uso" da versão 2.0 do Gestão Legal.
-	const dadosTratados = [
-		'Nome, e-mail, senha, função no sistema, sexo, data de nascimento, telefone, celular, endereço, CEP, RG, CPF, OAB, data de entrada, data de saída, bolsista (s/n), dia da semana e horário de atendimento, suplente, férias, certificado de atuação na DAJ (s/n);',
+	const dadosTratados = $derived([
+		'Nome, e-mail, senha, função no sistema, sexo, data de nascimento, telefone, celular, endereço, CEP, RG, CPF, OAB, data de entrada, data de saída, bolsista (s/n), dia da semana e horário de atendimento, suplente, férias, certificado de atuação em ' +
+			siglaNpj() +
+			' (s/n);',
 		'Cargo e registro de horário do plantão;',
-		'Data, hora de entrada, hora de saída (DAJ).'
-	];
+		`Data, hora de entrada, hora de saída (${siglaNpj()}).`
+	]);
 
-	const finalidades = [
+	const finalidades = $derived([
 		'Permitir o contato com os estagiários, orientadores ou professores para tratar dos casos por eles acompanhados;',
 		'Realizar o controle de ponto e presença dos estagiários e orientadores no plantão;',
-		'Comprovar a quantidade de horas cumpridas pelos extensionistas vinculados à DAJ;',
-		'Extrair informações de gestão dos casos acompanhados pela DAJ;',
+		`Comprovar a quantidade de horas cumpridas pelos extensionistas vinculados a ${siglaNpj()};`,
+		`Extrair informações de gestão dos casos acompanhados por ${siglaNpj()};`,
 		'Realização de pesquisas acadêmicas relacionadas aos atendimentos jurídicos realizados;',
 		'Atendimento a normas acadêmicas de registro de horas e concessão de bolsas.'
-	];
+	]);
 
 	const direitos = [
 		'A confirmação da existência de tratamento de dados pessoais e acesso aos mesmos;',
@@ -59,9 +62,9 @@
 				</a>) (“Gestão Legal”). Estes Termos estabelecem os termos e condições sob os quais você,
 				estagiário, orientador ou professor, deve utilizar a plataforma. Esta plataforma oferece aos
 				usuários informações sobre o plantão de atendimento jurídico, casos jurídicos acompanhados
-				pela DAJ e relatórios associados a dados pessoais de atendidos, assistidos, estagiários,
-				orientadores e professores. Ao acessar a plataforma, você aprova que leu, entendeu e
-				concorda em ficar vinculado a estes Termos.
+				por {siglaNpj()} e relatórios associados a dados pessoais de atendidos, assistidos, estagiários,
+				orientadores e professores. Ao acessar a plataforma, você aprova que leu, entendeu e concorda
+				em ficar vinculado a estes Termos.
 			</p>
 			<p>
 				O serviço e todos os materiais nele contidos ou transferidos, incluindo, sem limitação,
@@ -91,7 +94,7 @@
 			<p>
 				O usuário deverá utilizar a plataforma, que inclui todas as ações possíveis no sistema, em
 				estrita observância às legislações e/ou normativas aplicáveis e/ou instruções da Diretoria
-				Adjunta da DAJ.
+				Adjunta de {siglaNpj()}.
 			</p>
 			<p>
 				Reservamo-nos o direito de modificar estes termos de tempos em tempos, a nosso exclusivo
@@ -157,9 +160,9 @@
 			</ul>
 			<p>
 				Por outro lado, o usuário da plataforma, ao tratar dados pessoais de atendidos, assistidos,
-				estagiários, orientadores e professores, em subordinação à DAJ, deve observar a LGPD, bem
-				como normas aplicáveis ao tema, emanadas pela Autoridade Nacional de Proteção de Dados e
-				demais órgãos reguladores.
+				estagiários, orientadores e professores, em subordinação a {siglaNpj()}, deve observar a
+				LGPD, bem como normas aplicáveis ao tema, emanadas pela Autoridade Nacional de Proteção de
+				Dados e demais órgãos reguladores.
 			</p>
 			<p>
 				Os dados pessoais devem ser tratados, única e exclusivamente, para finalidades relacionadas

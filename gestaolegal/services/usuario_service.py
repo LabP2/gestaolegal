@@ -472,7 +472,7 @@ class UsuarioService:
             "telefone": None,
             "celular": "N/A",
             "oab": None,
-            "obs": "Primeiro admin do NPJ, criado pela plataforma",
+            "obs": "Primeiro admin, criado pela plataforma",
             "data_entrada": hoje_brasilia(),
             "data_saida": None,
             "matricula": "ADMIN",

@@ -578,7 +578,7 @@ for (const legacyCpf of ["", null, "123.456.789-00"]) {
   });
 }
 for (const message of [
-  "O DJEN não está habilitado para este NPJ.",
+  "A busca no DJEN não está habilitada.",
   "Você não tem permissão para executar esta ação.",
 ]) {
   test(`403 preserva mensagem: ${message}`, async ({ page }) => {
@@ -3525,4 +3525,39 @@ test("#326 F4 login não pede /favicon.ico", async ({ page }) => {
   await page.waitForTimeout(500);
   expect(pedidos).toEqual([]);
   await expect(page.locator('head link[rel="icon"]').first()).toHaveAttribute("href", /\/favicon-32x32\.png$/);
+});
+
+// Textos usam o tenant da sessão (sigla sem artigo), nunca DAJ/UFMG fixos.
+test("textos de partes citam o tenant da sessão, não a DAJ", async ({ page }) => {
+  const { errors } = await setupProcesso(page);
+  await page.goto("/processos/51");
+  await expect(page.getByText("Lado: parte representada por ENS, adversária ou interessada.")).toBeVisible();
+  await page.goto("/processos/51/editar");
+  await expect(page.getByText("cada uma com o lado: representada por ENS, adversária ou interessada.")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("DAJ");
+  expect(errors).toEqual([]);
+});
+for (const [instituicao, rotulo] of [
+  ["Universidade Ensaio", "Vínculo com Universidade Ensaio: integrante ou ex-integrante"],
+  [null, "Vínculo com a instituição: integrante ou ex-integrante"],
+]) {
+  test(`como conheceu: vínculo com a instituição do tenant (${instituicao ?? "sem instituição"})`, async ({ page }) => {
+    const { errors } = await setup(page, {
+      user: { ...user, tenant: { sigla: "ENS", instituicao, djen_ativo: false } },
+      atendido: { ...atendido, como_conheceu: "integ" },
+    });
+    await page.goto("/plantao/atendidos-assistidos/11");
+    await expect(page.getByText("Como conheceu ENS")).toBeVisible();
+    await expect(page.getByText(rotulo)).toBeVisible();
+    // O rodapé credita a UFMG (autoria do software); o conteúdo não cita.
+    await expect(page.locator("main").last()).not.toContainText("UFMG");
+    expect(errors).toEqual([]);
+  });
+}
+test("termos de uso trocam a DAJ pelo tenant da sessão", async ({ page }) => {
+  const { errors } = await setup(page);
+  await page.goto("/termos-de-uso");
+  await expect(page.getByText("em subordinação a ENS")).toBeVisible();
+  await expect(page.locator("main").last()).not.toContainText("DAJ");
+  expect(errors).toEqual([]);
 });

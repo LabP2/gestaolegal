@@ -12,7 +12,7 @@
 	import Briefcase from '@lucide/svelte/icons/briefcase';
 	import SenhaModal from '#lib/components/senha-modal.svelte';
 	import { formatDateOnly } from '#lib/utils/date.ts';
-	import { siglaNpj } from '#lib/utils/npj.ts';
+	import { siglaNpj, vinculoInstituicao } from '#lib/utils/npj.ts';
 	import NomesDjen from '#lib/components/atendidos/nomes-djen.svelte';
 	import { PROCESSO_PAPEIS_SEM_CASO } from '#lib/types/index.ts';
 
@@ -49,15 +49,15 @@
 		}).format(value);
 	}
 
-	const comoConheceuLabels: Record<string, string> = {
+	const comoConheceuLabels: Record<string, string> = $derived({
 		assist: 'Assistidos/ex-assistidos',
-		integ: 'Integrantes/ex-integrantes da UFMG',
+		integ: vinculoInstituicao(),
 		orgaos_pub: 'Órgãos públicos',
 		meios_com: 'Meios de comunicação',
 		nucleos: 'Núcleos de prática jurídica',
 		conhec: 'Amigos, familiares ou conhecidos',
 		outros: 'Outros'
-	};
+	});
 
 	const estadoCivilLabels: Record<string, string> = {
 		solteiro: 'Solteiro',
@@ -278,7 +278,7 @@
 
 			<Card.Root>
 				<Card.Header>
-					<Card.Title>Como conheceu o {siglaNpj()}</Card.Title>
+					<Card.Title>Como conheceu {siglaNpj()}</Card.Title>
 				</Card.Header>
 				<Card.Content class="grid gap-4 md:grid-cols-2">
 					<div>

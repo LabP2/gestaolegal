@@ -81,3 +81,21 @@ def test_recuperacao_tem_botao_e_link_em_texto(app):
     assert f'href="{url}"' in mensagem.html
     assert "Escolher nova senha" in mensagem.html
     assert "Olá, Maria." in mensagem.body
+
+
+def test_cabecalho_e_rodape_trazem_o_npj_do_destinatario(app):
+    conteudo = ConteudoEmail(titulo="T", paragrafos=["P."], tenant=("ENS", "Escritório Ensaio"))
+    mensagem = _enviar(app, "Assunto", conteudo)
+
+    assert "ENS · Escritório Ensaio" in mensagem.html
+    assert "Gestão Legal · ENS – Escritório Ensaio" in mensagem.body
+    for texto in (mensagem.html, mensagem.body):
+        assert "Assistência Judiciária" not in texto
+
+
+def test_sem_npj_o_cabecalho_nao_cita_instituicao(app):
+    mensagem = _enviar(app, "Assunto", "Corpo.")
+
+    assert "Assistência Judiciária" not in mensagem.html
+    assert "Assistência Judiciária" not in mensagem.body
+    assert "\n--\nGestão Legal\n" in mensagem.body

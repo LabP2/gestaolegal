@@ -82,11 +82,14 @@ class PasswordResetService:
                 + timedelta(minutes=Config.PASSWORD_RESET_TOKEN_TTL_MINUTES),
             )
 
+        npj = TenantRepository().identificacao(tenant_id)
         # Dentro de uma requisição o commit só viria no teardown: confirma
         # antes, para o link valer e o SMTP lento não segurar a conexão.
         get_session().commit()
         url = f"{Config.FRONTEND_URL}/redefinir-senha/{token}"
-        enviar_link_recuperacao(usuario.email, usuario.nome, url)
+        enviar_link_recuperacao(
+            usuario.email, usuario.nome, url, (npj["sigla"], npj["nome"]) if npj else None
+        )
 
     def emitir_primeiro_acesso(self, usuario_id: int) -> str:
         """Link de definição de senha para uma conta recém-criada.
