@@ -11,11 +11,14 @@
 		rotulo,
 		categorias,
 		series,
+		ocultos = [],
 		aoClicarCategoria
 	}: {
 		rotulo: string;
 		categorias: string[];
 		series: { nome: string; valores: number[] }[];
+		/** Rótulo no lugar do número das categorias ocultas ("< 5", "oculto"). */
+		ocultos?: (string | null)[];
 		aoClicarCategoria?: (indice: number) => void;
 	} = $props();
 
@@ -103,7 +106,8 @@
 						show: s === series.length - 1,
 						position: 'right',
 						color: cor.texto,
-						formatter: (p: { dataIndex: number }) => String(totais[p.dataIndex])
+						formatter: (p: { dataIndex: number }) =>
+							ocultos[p.dataIndex] ?? String(totais[p.dataIndex])
 					}
 				}))
 			},

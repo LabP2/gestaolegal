@@ -4,11 +4,17 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from gestaolegal.database.tables import (
+    assistidos,
+    assistidos_pessoa_juridica,
+    atendido_xOrientacaoJuridica,
+    atendidos,
     casos,
+    casos_atendidos,
     dias_marcados_plantao,
     plantao,
     orientacao_juridica,
     registro_entrada,
+    unidades,
     usuarios,
     usuarios_unidades,
 )
@@ -122,6 +128,7 @@ class RelatorioRepository(BaseRepository):
         colunas = (
             casos.c.id_estagiario,
             casos.c.id_orientador,
+            casos.c.id_colaborador,
             casos.c.area_direito,
             casos.c.situacao_deferimento,
         )
@@ -163,6 +170,135 @@ class RelatorioRepository(BaseRepository):
         )
         stmt = self.escopo(stmt, usuarios)
         return [dict(row) for row in self.session.execute(stmt).mappings().all()]
+
+    # --- indicadores ------------------------------------------------------------
+    # Devolvem linhas cruas do período; a agregação é feita no service.
+    # shortcut: agrega em Python (milhares de linhas por ano na DAJ); se o volume
+    # crescer, trocar por GROUP BY no banco.
+
+    def _registros_stmt(self, metrica: str, recorte):
+        """`recorte`: `Recorte` do service (período, unidades, área, pessoa)."""
+        if metrica == "casos":
+            tabela = casos
+            stmt = select(
+                casos.c.id,
+                casos.c.data_criacao,
+                casos.c.area_direito,
+                casos.c.sub_area,
+                casos.c.situacao_deferimento,
+                casos.c.unidade_id,
+            ).where(casos.c.status.is_(True))
+            for coluna, valor in recorte.pessoas.items():
+                stmt = stmt.where(casos.c[coluna] == valor)
+        else:
+            tabela = orientacao_juridica
+            stmt = select(
+                orientacao_juridica.c.id,
+                orientacao_juridica.c.data_criacao,
+                orientacao_juridica.c.area_direito,
+                orientacao_juridica.c.sub_area,
+                orientacao_juridica.c.unidade_id,
+                orientacao_juridica.c.id_usuario,
+            ).where(orientacao_juridica.c.status == 1)
+        stmt = stmt.where(
+            tabela.c.data_criacao >= recorte.inicio,
+            tabela.c.data_criacao < recorte.fim,
+            filtro_unidade(tabela.c.unidade_id, recorte.unidade_id),
+        )
+        if recorte.areas:
+            stmt = stmt.where(tabela.c.area_direito.in_(recorte.areas))
+        if recorte.sub_areas:
+            stmt = stmt.where(tabela.c.sub_area.in_(recorte.sub_areas))
+        return self.escopo(stmt, tabela)
+
+    def registros(self, metrica: str, recorte) -> list[dict]:
+        """Casos ou orientações do período, já filtrados (sem o perfil)."""
+        stmt = self._registros_stmt(metrica, recorte)
+        return [dict(row) for row in self.session.execute(stmt).mappings().all()]
+
+    def vinculos(self, metrica: str, recorte) -> list[tuple[int, int]]:
+        """Pares (id do caso/orientação, id do atendido) dos registros filtrados."""
+        ids = self._registros_stmt(metrica, recorte).with_only_columns(
+            casos.c.id if metrica == "casos" else orientacao_juridica.c.id
+        )
+        if metrica == "casos":
+            tabela, registro = casos_atendidos, casos_atendidos.c.id_caso
+        else:
+            tabela = atendido_xOrientacaoJuridica
+            registro = atendido_xOrientacaoJuridica.c.id_orientacaoJuridica
+        stmt = self.escopo(
+            select(registro, tabela.c.id_atendido)
+            .where(registro.in_(ids))
+            .where(tabela.c.id_atendido.is_not(None))
+            .distinct(),
+            tabela,
+        )
+        return [(r[0], r[1]) for r in self.session.execute(stmt).all()]
+
+    def perfis(self, ids_atendidos: set[int]) -> dict[int, dict]:
+        """Ficha socioeconômica de cada atendido (a de maior id), mais `pj`.
+
+        Atendido sem ficha volta com `ficha=None`.
+        """
+        if not ids_atendidos:
+            return {}
+        ids = list(ids_atendidos)
+        pessoas = self.session.execute(
+            self.escopo(
+                select(atendidos.c.id, atendidos.c.cnpj).where(atendidos.c.id.in_(ids)),
+                atendidos,
+            )
+        ).all()
+        resultado = {
+            p.id: {"ficha": None, "pj": bool((p.cnpj or "").strip())} for p in pessoas
+        }
+        fichas = self.session.execute(
+            self.escopo(
+                select(
+                    assistidos.c.id,
+                    assistidos.c.id_atendido,
+                    assistidos.c.sexo,
+                    assistidos.c.raca,
+                    assistidos.c.renda_familiar,
+                    assistidos.c.qtd_pessoas_moradia,
+                )
+                .where(assistidos.c.id_atendido.in_(ids))
+                .order_by(assistidos.c.id.asc()),
+                assistidos,
+            )
+        ).mappings().all()
+        ficha_pj = set(
+            self.session.execute(
+                self.escopo(
+                    select(assistidos_pessoa_juridica.c.id_assistido).where(
+                        assistidos_pessoa_juridica.c.id_assistido.in_(
+                            [f["id"] for f in fichas]
+                        )
+                    ),
+                    assistidos_pessoa_juridica,
+                )
+            ).scalars()
+        )
+        for ficha in fichas:  # Ordenadas por id: a última (maior id) prevalece.
+            pessoa = resultado.get(ficha["id_atendido"])
+            if pessoa is None:
+                continue
+            pessoa["ficha"] = dict(ficha)
+            pessoa["pj"] = pessoa["pj"] or ficha["id"] in ficha_pj
+        return resultado
+
+    def nomes_unidades(self) -> dict[int, str]:
+        stmt = self.escopo(select(unidades.c.id, unidades.c.nome), unidades)
+        return {r.id: r.nome for r in self.session.execute(stmt).all()}
+
+    def nomes_usuarios(self, ids: set[int]) -> dict[int, str]:
+        if not ids:
+            return {}
+        stmt = self.escopo(
+            select(usuarios.c.id, usuarios.c.nome).where(usuarios.c.id.in_(ids)),
+            usuarios,
+        )
+        return {r.id: r.nome for r in self.session.execute(stmt).all()}
 
     # --- horários de chegada e saída -----------------------------------------
 

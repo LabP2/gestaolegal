@@ -1,5 +1,8 @@
 import logging
-from datetime import datetime, timedelta
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 from gestaolegal.exceptions import ValidationException
 from gestaolegal.repositories.relatorio_repository import RelatorioRepository
@@ -7,6 +10,121 @@ from gestaolegal.utils.request_context import RequestContext
 from gestaolegal.utils.tempo import brasilia_para_utc, utc_para_brasilia
 
 logger = logging.getLogger(__name__)
+
+# --- indicadores (docs/plano-dashboard-inteligencia.md) ---------------------------
+
+# Decreto nº 12.797/2025: R$ 1.621,00 desde 01/01/2026. Atualizar todo ano; a
+# ficha não tem data, então as faixas usam sempre o SM vigente.
+SALARIO_MINIMO = (2026, Decimal(1621))
+# Contagens demográficas de 1 a 4 voltam suprimidas: identificariam a pessoa.
+LIMIAR_SUPRESSAO = 5
+
+OUTRA = "outra"
+SEM_FICHA = "sem_ficha"
+NAO_INFORMADA = "nao_informada"
+AUTOR_DESCONHECIDO = "desconhecido"
+AREAS = {"ambiental", "administrativo", "civel", "empresarial", "penal", "trabalhista"}
+SITUACOES = {"ativo", "aguardando_deferimento", "indeferido", "arquivado", "solucionado"}
+SEXOS = {"M", "F", "O"}
+RACAS = {"indigena", "preta", "parda", "amarela", "branca", "nao_declarado"}
+FAIXAS_RENDA = (
+    "ate_meio_sm",
+    "meio_a_1_sm",
+    "1_a_2_sm",
+    "2_a_3_sm",
+    "acima_3_sm",
+    "sem_renda",
+    "nao_informado",
+    SEM_FICHA,
+)
+_LIMITES_RENDA = tuple(zip((Decimal("0.5"), 1, 2, 3), FAIXAS_RENDA))
+VALORES_PERFIL = {
+    "sexo": SEXOS | {OUTRA, SEM_FICHA},
+    "raca": RACAS | {OUTRA, SEM_FICHA},
+    "faixa_renda": set(FAIXAS_RENDA),
+}
+DIMENSOES_PERFIL = set(VALORES_PERFIL)
+DIMENSOES = {
+    "casos": {"area", "sub_area", "situacao", "unidade"} | DIMENSOES_PERFIL,
+    "orientacoes": {"area", "sub_area", "unidade", "autor"} | DIMENSOES_PERFIL,
+    "atendidos": {"unidade"} | DIMENSOES_PERFIL,
+    "usuarios": {"urole"},
+}
+METRICAS_SERIE = ("casos", "orientacoes", "atendidos")
+# Filtro de pessoa -> coluna do caso. Orientação não tem esses papéis.
+FILTROS_PESSOA = {
+    "orientador": "id_orientador",
+    "estagiario": "id_estagiario",
+    "colaborador": "id_colaborador",
+}
+# Papel da carga -> (coluna do caso, uroles que aparecem com zero caso).
+PAPEIS_CARGA = {
+    "estagiario": ("id_estagiario", ("estag_direito",)),
+    "orientador": ("id_orientador", ("orient", "prof")),
+    "colaborador": ("id_colaborador", ("colab_proj", "colab_ext")),
+}
+_SEM_PERFIL = {"ficha": None, "pj": False}
+
+
+@dataclass
+class Recorte:
+    inicio: datetime
+    fim: datetime
+    data_inicio: date
+    data_final: date
+    unidade_id: list[int]
+    areas: list[str] | None = None
+    sub_areas: list[str] | None = None
+    pessoas: dict[str, int] = field(default_factory=dict)
+    perfil: dict[str, set[str]] = field(default_factory=dict)
+
+
+def faixa_renda(perfil: dict) -> str | None:
+    """Faixa de renda familiar per capita em SM; None para pessoa jurídica."""
+    if perfil["pj"]:
+        return None
+    ficha = perfil["ficha"]
+    if ficha is None:
+        return SEM_FICHA
+    moradores = ficha["qtd_pessoas_moradia"] or 0
+    if moradores <= 0:
+        return "nao_informado"
+    renda = Decimal(ficha["renda_familiar"] or 0)
+    if renda <= 0:
+        return "sem_renda"
+    em_sm = renda / moradores / SALARIO_MINIMO[1]
+    for limite, faixa in _LIMITES_RENDA:
+        if em_sm <= limite:
+            return faixa
+    return "acima_3_sm"
+
+
+def categoria_perfil(dimensao: str, perfil: dict) -> str | None:
+    if dimensao == "faixa_renda":
+        return faixa_renda(perfil)
+    ficha = perfil["ficha"]
+    if ficha is None:
+        return SEM_FICHA
+    valor = ficha[dimensao]
+    return valor if valor in (SEXOS if dimensao == "sexo" else RACAS) else OUTRA
+
+
+def suprimir(quantidades: dict) -> tuple[dict, bool]:
+    """Células ocultas (`suprimido` ou `complementar`) e se o total também vai oculto.
+
+    Primária: contagem de 1 a 4. Complementar: com uma só primária (ou primárias
+    que só podem ser todas 1 ou todas 4), o total menos as visíveis revelaria o
+    valor; esconde-se então a menor célula visível não nula. Sem candidata, o
+    total vai oculto.
+    """
+    ocultas = {k: "suprimido" for k, q in quantidades.items() if 0 < q < LIMIAR_SUPRESSAO}
+    soma, n = sum(quantidades[k] for k in ocultas), len(ocultas)
+    if n and (n == 1 or soma in (n, n * (LIMIAR_SUPRESSAO - 1))):
+        visiveis = [k for k, q in quantidades.items() if k not in ocultas and q > 0]
+        if not visiveis:
+            return ocultas, True
+        ocultas[min(visiveis, key=lambda k: quantidades[k])] = "complementar"
+    return ocultas, False
 
 
 class RelatorioService:
@@ -102,54 +220,21 @@ class RelatorioService:
         id_estagiario = self._parse_id(estagiario, "estagiario")
         casos_area = self.casos_cadastrados(data_inicio, data_final, areas)
         orientacoes_area = self.casos_por_orientacao(data_inicio, data_final, areas)
-        areas_filtro = self._parse_areas(areas)
         unidade_id = self._unidade()
 
         em_andamento = self.repository.casos_em_andamento(unidade_id)
-        com_caso = {c["id_estagiario"] for c in em_andamento} - {None}
         orientadores = {c["id_orientador"] for c in em_andamento} - {None}
-        usuarios = self.repository.usuarios_do_dashboard(
-            unidade_id, com_caso | orientadores
+        usuarios = self._usuarios_da_carga(unidade_id, em_andamento)
+        pessoas = {"id_orientador": id_orientador, "id_estagiario": id_estagiario}
+        opcoes: set[int] = set()
+        carga, sem_estagiario = self._carga(
+            "estagiario",
+            self._parse_areas(areas),
+            {k: v for k, v in pessoas.items() if v is not None},
+            em_andamento,
+            usuarios,
+            opcoes,
         )
-
-        linhas = {
-            u["id"]: {
-                "id_usuario": u["id"],
-                "nome": u["nome"],
-                "ativos": 0,
-                "aguardando": 0,
-                "total": 0,
-                "disponivel": bool(u["status"] and u["vinculado"]),
-            }
-            for u in usuarios
-            if u["id"] in com_caso
-            or (u["urole"] == "estag_direito" and u["status"] and u["vinculado"])
-        }
-        sem_estagiario = 0
-        do_orientador = set()
-        for caso in em_andamento:
-            if caso["id_orientador"] == id_orientador:
-                do_orientador.add(caso["id_estagiario"])
-            if areas_filtro and caso["area_direito"] not in areas_filtro:
-                continue
-            if caso["id_estagiario"] is None:
-                sem_estagiario += caso["quantidade"]
-                continue
-            linha = linhas[caso["id_estagiario"]]
-            aguardando = caso["situacao_deferimento"] == "aguardando_deferimento"
-            linha["aguardando" if aguardando else "ativos"] += caso["quantidade"]
-            linha["total"] += caso["quantidade"]
-
-        carga = [
-            linha
-            for linha in linhas.values()
-            if (id_orientador is None or linha["id_usuario"] in do_orientador)
-            and (id_estagiario is None or linha["id_usuario"] == id_estagiario)
-        ]
-        # A consulta já vem por nome e id; a ordenação estável mantém o desempate.
-        carga.sort(key=lambda linha: -linha["total"])
-
-        filtro_pessoa = id_orientador is not None or id_estagiario is not None
         return {
             "totais": {
                 "casos": casos_area["total"],
@@ -159,7 +244,7 @@ class RelatorioService:
                 ),
             },
             "carga": carga,
-            "sem_estagiario": None if filtro_pessoa else sem_estagiario,
+            "sem_estagiario": sem_estagiario,
             "casos_por_area": casos_area["items"],
             "orientacoes_por_area": orientacoes_area["items"],
             "opcoes": {
@@ -171,10 +256,312 @@ class RelatorioService:
                 "estagiarios": [
                     {"id": u["id"], "nome": u["nome"]}
                     for u in usuarios
-                    if u["id"] in linhas
+                    if u["id"] in opcoes
                 ],
             },
         }
+
+    def _usuarios_da_carga(self, unidade_id: list[int], em_andamento: list[dict]):
+        com_caso = {
+            c[coluna] for c in em_andamento for coluna, _ in PAPEIS_CARGA.values()
+        } - {None}
+        return self.repository.usuarios_do_dashboard(unidade_id, com_caso)
+
+    @staticmethod
+    def _carga(
+        papel: str,
+        areas_filtro: list[str] | None,
+        pessoas: dict[str, int],
+        em_andamento: list[dict],
+        usuarios: list[dict],
+        linhas_possiveis: set[int],
+    ) -> tuple[list[dict], int | None]:
+        """Carga atual (casos em andamento) por usuário num papel do caso.
+
+        A área corta as contagens. Os filtros de pessoa só escolhem quais
+        linhas aparecem: a carga de cada uma continua inteira, para que ninguém
+        sobrecarregado pareça livre. `linhas_possiveis` recebe os ids de todas
+        as linhas antes dos filtros de pessoa (as opções do seletor).
+        """
+        coluna, uroles = PAPEIS_CARGA[papel]
+        com_caso = {c[coluna] for c in em_andamento} - {None}
+        linhas = {
+            u["id"]: {
+                "id_usuario": u["id"],
+                "nome": u["nome"],
+                "ativos": 0,
+                "aguardando": 0,
+                "total": 0,
+                "disponivel": bool(u["status"] and u["vinculado"]),
+            }
+            for u in usuarios
+            if u["id"] in com_caso
+            or (u["urole"] in uroles and u["status"] and u["vinculado"])
+        }
+        linhas_possiveis.update(linhas)
+        # Filtro em outra coluna: só quem divide algum caso com aquela pessoa.
+        divide_caso: list[set] = [
+            {c[coluna] for c in em_andamento if c[outra] == valor}
+            for outra, valor in pessoas.items()
+            if outra != coluna
+        ]
+        sem_usuario = 0
+        for caso in em_andamento:
+            if areas_filtro and caso["area_direito"] not in areas_filtro:
+                continue
+            if caso[coluna] is None:
+                sem_usuario += caso["quantidade"]
+                continue
+            linha = linhas[caso[coluna]]
+            aguardando = caso["situacao_deferimento"] == "aguardando_deferimento"
+            linha["aguardando" if aguardando else "ativos"] += caso["quantidade"]
+            linha["total"] += caso["quantidade"]
+
+        carga = [
+            linha
+            for linha in linhas.values()
+            if all(linha["id_usuario"] in ids for ids in divide_caso)
+            and pessoas.get(coluna, linha["id_usuario"]) == linha["id_usuario"]
+        ]
+        # A consulta já vem por nome e id; a ordenação estável mantém o desempate.
+        carga.sort(key=lambda linha: -linha["total"])
+        return carga, None if pessoas else sem_usuario
+
+    # --- indicadores ------------------------------------------------------------
+
+    def _parse_lista(self, valor: str | None, campo: str, validos: set[str]):
+        if not valor:
+            return None
+        itens = {v for v in valor.split(",") if v}
+        if not itens <= validos:
+            raise ValidationException(f"Valor inválido em {campo}.", field=campo)
+        return itens
+
+    def recorte(self, params: dict, metrica: str) -> Recorte:
+        """Parâmetros comuns dos indicadores (§4.1 do plano)."""
+        data_inicio, data_final = params.get("data_inicio"), params.get("data_final")
+        if not data_inicio or not data_final:
+            raise ValidationException(
+                "Informe data_inicio e data_final.", field="data_inicio"
+            )
+        inicio, fim = self._parse_range(data_inicio, data_final)
+        recorte = Recorte(
+            inicio=inicio,
+            fim=fim,
+            data_inicio=date.fromisoformat(data_inicio),
+            data_final=date.fromisoformat(data_final),
+            unidade_id=self._unidade(),
+            areas=self._parse_areas(params.get("areas")),
+            sub_areas=[a for a in (params.get("sub_areas") or "").split(",") if a]
+            or None,
+        )
+        for parametro, coluna in FILTROS_PESSOA.items():
+            valor = self._parse_id(params.get(parametro), parametro)
+            if valor is None:
+                continue
+            if metrica not in ("casos", "atendidos"):
+                raise ValidationException(
+                    f"Filtro de {parametro} só vale para casos.", field=parametro
+                )
+            recorte.pessoas[coluna] = valor
+        for dimensao, validos in VALORES_PERFIL.items():
+            valores = self._parse_lista(params.get(dimensao), dimensao, validos)
+            if valores:
+                if metrica == "usuarios":
+                    raise ValidationException(
+                        f"Filtro de {dimensao} não vale para usuários.", field=dimensao
+                    )
+                recorte.perfil[dimensao] = valores
+        return recorte
+
+    def _ocorrencias(self, metrica: str, recorte: Recorte, com_perfil: bool):
+        """(contado, registro) do recorte, com os vínculos e o perfil das pessoas.
+
+        `contado` é o caso/orientação, ou o atendido na métrica `atendidos`.
+        """
+        fontes = ["casos", "orientacoes"] if metrica == "atendidos" else [metrica]
+        if recorte.pessoas:  # Orientação não tem orientador, estagiário nem colaborador.
+            fontes = ["casos"]
+        registros: dict[tuple, dict] = {}
+        ligados: dict[tuple, set[int]] = defaultdict(set)
+        for fonte in fontes:
+            for r in self.repository.registros(fonte, recorte):
+                registros[(fonte, r["id"])] = r
+            if com_perfil or metrica == "atendidos":
+                for id_registro, id_atendido in self.repository.vinculos(fonte, recorte):
+                    ligados[(fonte, id_registro)].add(id_atendido)
+        perfis = (
+            self.repository.perfis(set().union(*ligados.values())) if com_perfil else {}
+        )
+
+        def perfil(id_atendido: int) -> dict:
+            return perfis.get(id_atendido, _SEM_PERFIL)
+
+        def aceita(id_atendido: int) -> bool:
+            return all(
+                categoria_perfil(d, perfil(id_atendido)) in valores
+                for d, valores in recorte.perfil.items()
+            )
+
+        if metrica == "atendidos":
+            ocorrencias = [
+                (a, registros[k])
+                for k, atendidos in ligados.items()
+                if k in registros
+                for a in atendidos
+                if aceita(a)
+            ]
+        else:
+            # Filtro de perfil em casos: ao menos um assistido com esse perfil.
+            ocorrencias = [
+                (k, r)
+                for k, r in registros.items()
+                if not recorte.perfil or any(aceita(a) for a in ligados[k])
+            ]
+        return ocorrencias, ligados, perfil
+
+    def serie(self, metrica: str, granularidade: str, recorte: Recorte) -> dict:
+        if metrica not in METRICAS_SERIE:
+            raise ValidationException("Métrica inválida.", field="metrica")
+        if granularidade not in ("mes", "ano"):
+            raise ValidationException("Granularidade inválida.", field="granularidade")
+        ocorrencias, _, _ = self._ocorrencias(metrica, recorte, bool(recorte.perfil))
+        formato = "%Y-%m" if granularidade == "mes" else "%Y"
+
+        grupos: dict[str, set] = defaultdict(set)
+        for contado, registro in ocorrencias:
+            periodo = utc_para_brasilia(registro["data_criacao"]).strftime(formato)
+            grupos[periodo].add(contado)
+        # Eixo contínuo: períodos sem registro aparecem com zero.
+        periodos = []
+        atual = recorte.data_inicio.replace(day=1)
+        if granularidade == "ano":
+            atual = atual.replace(month=1)
+        while atual <= recorte.data_final:
+            periodos.append(atual.strftime(formato))
+            proximo = atual.month + (1 if granularidade == "mes" else 12)
+            atual = atual.replace(
+                year=atual.year + (proximo - 1) // 12, month=(proximo - 1) % 12 + 1
+            )
+        return self._resposta(
+            [{"periodo": p} for p in periodos],
+            [len(grupos[p]) for p in periodos],
+            len({c for c, _ in ocorrencias}),
+            bool(recorte.perfil),
+        )
+
+    def distribuicao(self, metrica: str, dimensao: str, recorte: Recorte) -> dict:
+        if dimensao not in DIMENSOES.get(metrica, ()):
+            raise ValidationException(
+                "Combinação de métrica e dimensão inválida.", field="dimensao"
+            )
+        if metrica == "usuarios":
+            ativos = [
+                u
+                for u in self.repository.usuarios_do_dashboard(recorte.unidade_id, set())
+                if u["status"] and u["vinculado"]
+            ]
+            grupos = defaultdict(set)
+            for u in ativos:
+                grupos[u["urole"]].add(u["id"])
+            return self._itens(grupos, {}, dimensao, False)
+
+        de_perfil = dimensao in DIMENSOES_PERFIL
+        ocorrencias, ligados, perfil = self._ocorrencias(
+            metrica, recorte, de_perfil or bool(recorte.perfil)
+        )
+        grupos = defaultdict(set)
+        if de_perfil:
+            # O perfil conta pessoas: um caso com dois assistidos conta os dois.
+            pessoas = (
+                {c for c, _ in ocorrencias}
+                if metrica == "atendidos"
+                else set().union(*(ligados[k] for k, _ in ocorrencias))
+            )
+            for a in pessoas:
+                categoria = categoria_perfil(dimensao, perfil(a))
+                if categoria is not None:
+                    grupos[categoria].add(a)
+        else:
+            for contado, registro in ocorrencias:
+                grupos[self._chave(dimensao, registro)].add(contado)
+
+        rotulos = {}
+        if dimensao == "unidade":
+            rotulos = {str(k): v for k, v in self.repository.nomes_unidades().items()}
+        elif dimensao == "autor":
+            ids = {int(k) for k in grupos if k != AUTOR_DESCONHECIDO}
+            rotulos = {str(k): v for k, v in self.repository.nomes_usuarios(ids).items()}
+        return self._itens(grupos, rotulos, dimensao, de_perfil or bool(recorte.perfil))
+
+    @staticmethod
+    def _chave(dimensao: str, registro: dict) -> str:
+        if dimensao == "area":
+            area = registro["area_direito"]
+            return area if area in AREAS else OUTRA
+        if dimensao == "sub_area":
+            return registro["sub_area"] or NAO_INFORMADA
+        if dimensao == "situacao":
+            situacao = registro["situacao_deferimento"]
+            situacao = "ativo" if situacao == "deferido" else situacao
+            return situacao if situacao in SITUACOES else OUTRA
+        if dimensao == "unidade":
+            return str(registro["unidade_id"])
+        # autor
+        autor = registro["id_usuario"]
+        return AUTOR_DESCONHECIDO if autor is None else str(autor)
+
+    def _itens(self, grupos: dict, rotulos: dict, dimensao: str, suprime: bool):
+        quantidades = {k: len(v) for k, v in grupos.items()}
+        if dimensao == "faixa_renda":
+            chaves = [f for f in FAIXAS_RENDA if f in quantidades]
+        else:
+            # Suprimidas não se ordenam entre si: a ordem revelaria o valor.
+            chaves = sorted(
+                quantidades,
+                key=lambda k: (
+                    0 if suprime and quantidades[k] < LIMIAR_SUPRESSAO else -quantidades[k],
+                    k,
+                ),
+            )
+        itens = [
+            {"chave": k, **({"rotulo": rotulos[k]} if k in rotulos else {})}
+            for k in chaves
+        ]
+        total = len(set().union(*grupos.values())) if grupos else 0
+        return self._resposta(
+            itens, [quantidades[k] for k in chaves], total, suprime
+        )
+
+    @staticmethod
+    def _resposta(itens: list[dict], quantidades: list[int], total: int, suprime: bool):
+        ocultas, total_oculto = (
+            suprimir(dict(enumerate(quantidades))) if suprime else ({}, False)
+        )
+        for i, (item, quantidade) in enumerate(zip(itens, quantidades)):
+            motivo = ocultas.get(i)
+            item["quantidade"] = None if motivo else quantidade
+            item["suprimido"] = motivo is not None
+            item["complementar"] = motivo == "complementar"
+        return {"itens": itens, "total": None if total_oculto else total}
+
+    def carga(
+        self, papel: str, areas: str | None, pessoas_params: dict[str, str | None]
+    ) -> dict:
+        if papel not in PAPEIS_CARGA:
+            raise ValidationException("Papel inválido.", field="papel")
+        pessoas = {
+            FILTROS_PESSOA[p]: v
+            for p, valor in pessoas_params.items()
+            if (v := self._parse_id(valor, p)) is not None
+        }
+        unidade_id = self._unidade()
+        em_andamento = self.repository.casos_em_andamento(unidade_id)
+        usuarios = self._usuarios_da_carga(unidade_id, em_andamento)
+        itens, sem_usuario = self._carga(
+            papel, self._parse_areas(areas), pessoas, em_andamento, usuarios, set()
+        )
+        return {"itens": itens, "sem_usuario": sem_usuario}
 
     # --- horários de chegada e saída -----------------------------------------
 
