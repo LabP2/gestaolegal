@@ -6,3 +6,4 @@ export { default as SimpleSelect } from './simple-select.svelte';
 export { default as SimpleTextArea } from './simple-textarea.svelte';
 export { default as SimpleDatePicker } from './simple-datepicker.svelte';
 export { default as FilterCheckbox } from './filter-checkbox.svelte';
+export { default as AvisoRascunho } from './aviso-rascunho.svelte';

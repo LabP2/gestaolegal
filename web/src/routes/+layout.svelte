@@ -5,7 +5,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { Toaster } from 'svelte-sonner';
-	import { ehRotaPublica } from '#lib/utils/rotas.ts';
+	import { ehRotaPublica, loginVoltandoPara } from '#lib/utils/rotas.ts';
 
 	let { children } = $props();
 
@@ -13,7 +13,7 @@
 		if (browser) {
 			const hasAuthToken = document.cookie.split('; ').find((row) => row.startsWith('auth_token='));
 			if (!hasAuthToken && !ehRotaPublica(page.url.pathname)) {
-				goto('/login');
+				goto(loginVoltandoPara(page.url));
 			}
 		}
 	});

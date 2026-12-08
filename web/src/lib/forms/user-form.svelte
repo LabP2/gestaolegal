@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
+	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { avisarErro, mensagemDeErro } from '#lib/utils/erros.ts';
 	import * as Form from '#lib/components/ui/form/index.js';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -63,6 +65,7 @@
 					? await api.post<User>('user', payload)
 					: await api.put<User>(`user/${userId}`, payload);
 
+				rascunho.apagar();
 				toast.success(
 					isCreateMode ? 'Usuário criado com sucesso!' : 'Usuário atualizado com sucesso!'
 				);
@@ -82,6 +85,12 @@
 	});
 
 	const { form: formData, enhance, allErrors } = userForm;
+
+	const rascunho = usarRascunho({
+		nome: `usuario:${userId ?? 'novo'}`,
+		ler: () => $formData,
+		restaurar: (dados) => ($formData = { ...$formData, ...dados })
+	});
 
 	// A validação no navegador barra o envio antes do onSubmit e do onUpdate, e num
 	// formulário longo o campo em vermelho pode estar fora da tela: o aviso nomeia
@@ -171,6 +180,7 @@
 </script>
 
 <form method="POST" use:enhance class="space-y-8">
+	<AvisoRascunho {rascunho} />
 	<FormSection
 		title="Dados de Acesso ao Sistema"
 		description="Informações essenciais para acesso ao sistema"
@@ -469,7 +479,9 @@
 	</FormSection>
 
 	<div class="flex items-center justify-between border-t border-border pt-6">
-		<Button type="button" variant="outline" href="/usuarios">Cancelar</Button>
+		<Button type="button" variant="outline" href="/usuarios" onclick={() => rascunho.apagar()}>
+			Cancelar
+		</Button>
 		<div class="flex gap-3">
 			{#if !isCreateMode}
 				<Form.Button type="button" variant="outline">Visualizar</Form.Button>

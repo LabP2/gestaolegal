@@ -91,12 +91,18 @@ implementado; isso não encerra os pedidos de alteração das permissões.
 - [#365](https://github.com/gestaolegalufmg/gestaolegal/issues/365): CPF e e-mail
   continuam obrigatórios no schema de atendido; falta o fluxo conjunto de
   cadastrar e incluir na fila.
-- [#363](https://github.com/gestaolegalufmg/gestaolegal/issues/363) e
-  [#326](https://github.com/gestaolegalufmg/gestaolegal/issues/326): a correção da
-  perda de endereço no envio e de texto após atendimento prolongado ainda
-  precisa ser comprovada no navegador. O formulário de orientação preserva
-  estado em erros comuns, mas não salva rascunho; um 401 redireciona ao login.
-  Não considerar esses relatos resolvidos apenas pela inspeção do código.
+- [#363](https://github.com/gestaolegalufmg/gestaolegal/issues/363): a correção da
+  perda de endereço no envio ainda precisa ser comprovada no navegador. Não
+  considerar o relato resolvido apenas pela inspeção do código.
+- #326 (rascunho local): os formulários de cadastro e edição guardam o que foi
+  digitado no `localStorage` (`gl:rascunho:v1:<NPJ>:<usuário>:<rota>#<formulário>`),
+  e um 401 leva a `/login?redirectTo=<tela>`, que volta à tela com o rascunho.
+  Limites: anexos não são guardados (precisam ser escolhidos de novo); a parte
+  nova pendente de `/processos/novo` e os diálogos curtos (lembrete, parte,
+  indeferir, encaminhar) não têm rascunho; num registro editado por outra pessoa
+  depois do rascunho, restaurar sobrescreve os campos com o valor do rascunho
+  (o aviso permite descartar). A sessão continua com prazo fixo (cookie de 8 h,
+  token de 12 h).
 
 ## Unidades: desativação não é validada pelo cabeçalho da API
 

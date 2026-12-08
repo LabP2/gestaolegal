@@ -2948,3 +2948,296 @@ test('etapa 2: datas obrigatórias são nomeadas em um aviso e o calendário rec
   expect(writes[0].body.data_entrada).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   expect(errors).toEqual([]);
 });
+
+// #326: sessão vencida no meio do preenchimento não pode perder o texto.
+async function sessaoQueVence(page, db) {
+  const gravacoes = [];
+  await page.route("**/api/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.replace(/\/$/, "");
+    if (path === "/api/auth/login") {
+      db.vencida = false;
+      return route.fulfill({
+        json: { success: true, data: { token: "token-novo", user: db.user } },
+      });
+    }
+    if (db.vencida)
+      return route.fulfill({
+        status: 401,
+        json: { success: false, error: { message: "Token expirado" } },
+      });
+    if (req.method() === "POST" || req.method() === "PUT")
+      gravacoes.push({ path, method: req.method(), body: req.postDataJSON() });
+    if (req.method() === "POST")
+      return route.fulfill({
+        status: 201,
+        json: { success: true, data: { ...req.postDataJSON(), id: 77 } },
+      });
+    return route.fallback();
+  });
+  return gravacoes;
+}
+const rascunhosGuardados = (page) =>
+  page.evaluate(() =>
+    Object.keys(localStorage).filter((k) => k.startsWith("gl:rascunho:")),
+  );
+async function vencerSessaoERelogar(page, db, url) {
+  db.vencida = true;
+  await page.context().clearCookies();
+  await page.locator("button[type=submit]").last().click();
+  await expect(page).toHaveURL(
+    `/login?redirectTo=${encodeURIComponent(url)}`,
+  );
+  await page.locator("[name=email]").fill("admin@example.test");
+  await page.locator("[name=password]").fill("senha-teste");
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByTestId("aviso-rascunho")).toBeVisible();
+}
+
+test("#326 orientação nova: 401 ao salvar leva ao login e volta com o texto", async ({
+  page,
+}) => {
+  const { db } = await setup(page);
+  const gravacoes = await sessaoQueVence(page, db);
+  const url = "/plantao/orientacoes-juridicas/nova-orientacao-juridica";
+  await page.goto(url);
+  await expect(page.getByTestId("aviso-rascunho")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Área do Direito" }).click();
+  await page.getByRole("option", { name: "Penal" }).click();
+  const texto = "Texto longo da orientação que não pode se perder no 401.";
+  await page.locator("[name=descricao]").fill(texto);
+  await vencerSessaoERelogar(page, db, url);
+  expect(gravacoes).toEqual([]);
+  await expect(page.locator("[name=descricao]")).toHaveValue(texto);
+  await page.locator("button[type=submit]").last().click();
+  await expect.poll(() => gravacoes.length).toBe(1);
+  expect(gravacoes[0].body).toMatchObject({
+    descricao: texto,
+    area_direito: "penal",
+  });
+  await expect(page).toHaveURL(/\/orientacoes-juridicas\/77$/);
+  expect(await rascunhosGuardados(page)).toEqual([]);
+});
+
+test("#326 caso novo: 401 ao salvar leva ao login e volta com o texto", async ({
+  page,
+}) => {
+  const { db } = await setup(page);
+  const gravacoes = await sessaoQueVence(page, db);
+  const url = "/casos/cadastrar-novo-caso";
+  await page.goto(url);
+  await page.getByRole("combobox", { name: "Área do Direito" }).click();
+  await page.getByRole("option", { name: "Penal" }).click();
+  const texto = "Relato do caso digitado antes de a sessão vencer.";
+  await page.locator("[name=descricao]").fill(texto);
+  await vencerSessaoERelogar(page, db, url);
+  await expect(page.locator("[name=descricao]")).toHaveValue(texto);
+  await page.locator("button[type=submit]").last().click();
+  await expect.poll(() => gravacoes.length).toBe(1);
+  expect(gravacoes[0]).toMatchObject({
+    path: "/api/caso",
+    body: { descricao: texto, area_direito: "penal" },
+  });
+  await expect(page).toHaveURL(/\/casos\/77$/);
+  expect(await rascunhosGuardados(page)).toEqual([]);
+});
+
+test("#326 atendido em edição: 401 ao salvar leva ao login e volta com o texto", async ({
+  page,
+}) => {
+  const { db, writes } = await setup(page);
+  await sessaoQueVence(page, db);
+  const url = "/plantao/atendidos-assistidos/11/editar";
+  await page.goto(url);
+  await expect(page.locator("[name=nome]")).toHaveValue("Pessoa Teste");
+  await page.locator("[name=nome]").fill("Nome corrigido antes do 401");
+  await vencerSessaoERelogar(page, db, url);
+  await expect(page.locator("[name=nome]")).toHaveValue(
+    "Nome corrigido antes do 401",
+  );
+  await page.locator("button[type=submit]").first().click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.nome).toBe("Nome corrigido antes do 401");
+  await expect(page).not.toHaveURL(/\/editar$/);
+  expect(await rascunhosGuardados(page)).toEqual([]);
+});
+
+for (const s of scenarios)
+  test(`#326 ${s.name}: abrir sem alterar não cria rascunho`, async ({
+    page,
+  }) => {
+    await setup(page);
+    await page.goto(s.url);
+    await expect(page.locator(`[name="${s.field}"]`).first()).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await rascunhosGuardados(page)).toEqual([]);
+    await page.reload();
+    await expect(page.locator(`[name="${s.field}"]`).first()).toBeVisible();
+    await expect(page.getByTestId("aviso-rascunho")).toHaveCount(0);
+  });
+
+test("#326 descartar rascunho volta ao registro salvo; cancelar apaga", async ({
+  page,
+}) => {
+  await setup(page);
+  const url = "/plantao/orientacoes-juridicas/41/editar";
+  await page.goto(url);
+  const campo = page.locator("[name=descricao]");
+  await expect(campo).toHaveValue("Orientação original");
+  await campo.fill("Texto que vai ser descartado");
+  await page.reload();
+  await expect(campo).toHaveValue("Texto que vai ser descartado");
+  await page.getByRole("button", { name: "Descartar rascunho" }).click();
+  await expect(campo).toHaveValue("Orientação original");
+  await expect(page.getByTestId("aviso-rascunho")).toHaveCount(0);
+  expect(await rascunhosGuardados(page)).toEqual([]);
+  await campo.fill("Texto abandonado no cancelar");
+  await expect.poll(() => rascunhosGuardados(page)).toHaveLength(1);
+  await page.getByRole("link", { name: "Cancelar" }).click();
+  await expect(page).toHaveURL("/plantao/orientacoes-juridicas");
+  expect(await rascunhosGuardados(page)).toEqual([]);
+});
+
+test("#326 sair apaga os rascunhos do usuário e preserva os de outros", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.goto("/plantao/orientacoes-juridicas/41/editar");
+  await page.locator("[name=descricao]").fill("Rascunho com dado pessoal");
+  await expect.poll(() => rascunhosGuardados(page)).toHaveLength(1);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "gl:rascunho:v1:OUTRO:1:/casos/cadastrar-novo-caso#caso:novo",
+      JSON.stringify({ dados: { descricao: "x" }, salvoEm: Date.now() }),
+    ),
+  );
+  await page.getByRole("button", { name: /Admin Teste/ }).last().click();
+  await page.getByRole("menuitem", { name: "Log out" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(await rascunhosGuardados(page)).toEqual([
+    "gl:rascunho:v1:OUTRO:1:/casos/cadastrar-novo-caso#caso:novo",
+  ]);
+});
+
+test("#326 rascunho: unidade do helper e destino do login", async ({ page }) => {
+  await page.goto("/login");
+  const { build } = require("../../web/node_modules/esbuild");
+  const path = require("node:path");
+  const bundle = await build({
+    stdin: {
+      contents:
+        "export * from './src/lib/utils/rascunho.ts'; export { destinoInterno, loginVoltandoPara } from './src/lib/utils/rotas.ts';",
+      resolveDir: path.resolve(__dirname, "../../web"),
+    },
+    bundle: true,
+    write: false,
+    format: "iife",
+    globalName: "RascunhoTeste",
+  });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const r = await page.evaluate(() => {
+    const R = window.RascunhoTeste;
+    localStorage.clear();
+    const ana = { tenant: "DAJ", usuario: 1 };
+    const beto = { tenant: "DAJ", usuario: 2 };
+    const anaDemo = { tenant: "DEMO", usuario: 1 };
+    const rota = "/casos/cadastrar-novo-caso";
+    const kAna = R.chaveRascunho(ana, rota, "caso:novo");
+    const kBeto = R.chaveRascunho(beto, rota, "caso:novo");
+    const kDemo = R.chaveRascunho(anaDemo, rota, "caso:novo");
+    const t0 = 1_000_000;
+    R.salvarRascunho(
+      kAna,
+      {
+        descricao: "texto",
+        senha: "segredo",
+        confirmPassword: "segredo",
+        arquivos: [new File(["x"], "a.pdf")],
+        anexo: new Blob(["y"]),
+        endereco: { cep: "30130-110", nova_senha: "z" },
+      },
+      t0,
+    );
+    const lido = R.lerRascunho(kAna, t0 + 1);
+    const out = {
+      lido,
+      chavesDistintas: new Set([kAna, kBeto, kDemo]).size,
+      betoVe: R.lerRascunho(kBeto, t0 + 1),
+      demoVe: R.lerRascunho(kDemo, t0 + 1),
+      cruAna: localStorage.getItem(kAna).includes("segredo"),
+    };
+    out.quaseVencido = !!R.lerRascunho(kAna, t0 + R.VALIDADE_RASCUNHO_MS);
+    out.vencido = R.lerRascunho(kAna, t0 + R.VALIDADE_RASCUNHO_MS + 1);
+    out.vencidoApagado = localStorage.getItem(kAna);
+    R.salvarRascunho(kAna, { a: 1 }, t0);
+    R.salvarRascunho(kBeto, { b: 1 }, Date.now());
+    R.limparRascunhosExpirados();
+    out.aposExpirados = Object.keys(localStorage).sort();
+    R.salvarRascunho(kAna, { a: 1 });
+    R.salvarRascunho(kDemo, { a: 2 });
+    localStorage.setItem("unidade_ativa", "1");
+    R.limparRascunhosDoUsuario(ana);
+    out.aposLogout = Object.keys(localStorage).sort();
+    localStorage.setItem(kBeto, "{corrompido");
+    out.corrompido = R.lerRascunho(kBeto);
+    out.corrompidoApagado = localStorage.getItem(kBeto);
+    R.apagarRascunho(kDemo);
+    out.aposApagar = Object.keys(localStorage);
+    out.destinos = [
+      "/plantao/orientacoes-juridicas/nova-orientacao-juridica?x=1",
+      "//evil.example",
+      "/\\evil.example",
+      "/\t/evil.example",
+      "https://evil.example/",
+      "javascript:alert(1)",
+      "/login",
+      "",
+      null,
+    ].map(R.destinoInterno);
+    out.login = [
+      R.loginVoltandoPara({ pathname: "/casos/21/editar", search: "?a=1" }),
+      R.loginVoltandoPara({ pathname: "/login", search: "" }),
+    ];
+    return out;
+  });
+  expect(r.lido.dados).toEqual({
+    descricao: "texto",
+    arquivos: [],
+    endereco: { cep: "30130-110" },
+  });
+  expect(r.lido.salvoEm).toBe(1_000_000);
+  expect(r.cruAna).toBe(false);
+  expect(r.chavesDistintas).toBe(3);
+  expect(r.betoVe).toBeNull();
+  expect(r.demoVe).toBeNull();
+  expect(r.quaseVencido).toBe(true);
+  expect(r.vencido).toBeNull();
+  expect(r.vencidoApagado).toBeNull();
+  expect(r.aposExpirados).toEqual([
+    "gl:rascunho:v1:DAJ:2:/casos/cadastrar-novo-caso#caso:novo",
+  ]);
+  expect(r.aposLogout).toEqual([
+    "gl:rascunho:v1:DAJ:2:/casos/cadastrar-novo-caso#caso:novo",
+    "gl:rascunho:v1:DEMO:1:/casos/cadastrar-novo-caso#caso:novo",
+    "unidade_ativa",
+  ]);
+  expect(r.corrompido).toBeNull();
+  expect(r.corrompidoApagado).toBeNull();
+  expect(r.aposApagar).toEqual(["unidade_ativa"]);
+  expect(r.destinos).toEqual([
+    "/plantao/orientacoes-juridicas/nova-orientacao-juridica?x=1",
+    "/",
+    "/",
+    "/",
+    "/",
+    "/",
+    "/",
+    "/",
+    "/",
+  ]);
+  expect(r.login).toEqual([
+    "/login?redirectTo=%2Fcasos%2F21%2Feditar%3Fa%3D1",
+    "/login",
+  ]);
+});

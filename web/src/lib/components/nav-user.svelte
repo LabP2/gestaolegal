@@ -8,6 +8,9 @@
 	import { UserIcon } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
+	import { page } from '$app/state';
+	import { limparRascunhosDoUsuario } from '#lib/utils/rascunho.ts';
+	import type { Me } from '#lib/types/index.ts';
 
 	let { user }: { user: { nome: string; email: string } } = $props();
 	const sidebar = useSidebar();
@@ -26,6 +29,11 @@
 				typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
 			document.cookie = `auth_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT; SameSite=Strict${secureFlag}`;
 		}
+
+		// Rascunhos guardam dados pessoais de atendidos; computador pode ser compartilhado.
+		const me = page.data?.me as Me | undefined;
+		if (me?.id && me.tenant?.sigla)
+			limparRascunhosDoUsuario({ tenant: me.tenant.sigla, usuario: me.id });
 
 		toast.success('Você saiu do sistema');
 		goto('/login');

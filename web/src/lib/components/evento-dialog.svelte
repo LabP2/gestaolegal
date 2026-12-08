@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
+	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { filesProxy, superForm, type SuperValidated } from 'sveltekit-superforms';
 	import type { Infer } from 'sveltekit-superforms';
@@ -47,6 +49,7 @@
 
 				await api.post(`caso/${casoId}/eventos`, data, { headers: {} });
 
+				rascunho.apagar();
 				toast.success('Evento criado com sucesso!');
 				open = false;
 				await onSuccess();
@@ -77,6 +80,24 @@
 		}
 	}
 
+	const rascunho = usarRascunho({
+		nome: 'evento:novo',
+		ler: () => ({
+			...$formData,
+			responsavel: selectedUsuario
+				? ({
+						id: selectedUsuario.id,
+						nome: selectedUsuario.nome,
+						email: selectedUsuario.email
+					} as User)
+				: null
+		}),
+		restaurar: ({ responsavel, ...dados }) => {
+			$formData = { ...$formData, ...dados };
+			if (responsavel !== undefined) selectedUsuario = responsavel;
+		}
+	});
+
 	function removeUsuario() {
 		selectedUsuario = null;
 		$formData.id_usuario_responsavel = null;
@@ -92,6 +113,7 @@
 
 		<div class="py-4">
 			<form class="space-y-6" use:enhance method="POST" enctype="multipart/form-data">
+				<AvisoRascunho {rascunho} />
 				<SimpleSelect
 					label="Tipo de Evento"
 					name="tipo"
@@ -159,7 +181,9 @@
 				/>
 
 				<div class="flex justify-end gap-2">
-					<Button variant="outline" onclick={() => (open = false)}>Cancelar</Button>
+					<Button variant="outline" onclick={() => (rascunho.apagar(), (open = false))}>
+						Cancelar
+					</Button>
 					<Button type="submit">Criar Evento</Button>
 				</div>
 			</form>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
+	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { goto } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
 	import { api } from '#lib/api-client.ts';
@@ -17,6 +19,16 @@
 	let descricao = $state(arquivo?.descricao ?? '');
 	let file = $state<File | null>(null);
 	let submitting = $state(false);
+
+	// O arquivo escolhido não entra no rascunho; só título e descrição.
+	const rascunho = usarRascunho({
+		nome: `arquivo:${arquivo?.id ?? 'novo'}`,
+		ler: () => ({ titulo, descricao }),
+		restaurar: (dados) => {
+			titulo = dados.titulo ?? titulo;
+			descricao = dados.descricao ?? descricao;
+		}
+	});
 
 	const TITULO_MAX = 150;
 	const DESCRICAO_MAX = 8000;
@@ -47,6 +59,7 @@
 			const salvo = isEdit
 				? await api.put<Arquivo>(`arquivo/${arquivo!.id}`, fd, { headers: {} })
 				: await api.post<Arquivo>('arquivo/', fd, { headers: {} });
+			rascunho.apagar();
 			toast.success(isEdit ? 'Arquivo editado' : 'Arquivo adicionado');
 			await goto(`/arquivos/${salvo.id}`);
 		} catch (err) {
@@ -58,6 +71,7 @@
 </script>
 
 <form onsubmit={handleSubmit} class="space-y-6">
+	<AvisoRascunho {rascunho} />
 	<div class="space-y-2">
 		<Label for="arquivo-titulo">Título *</Label>
 		<Input
@@ -93,7 +107,11 @@
 	</div>
 
 	<div class="flex justify-end gap-2">
-		<Button variant="outline" href={isEdit && arquivo ? `/arquivos/${arquivo.id}` : '/arquivos'}>
+		<Button
+			variant="outline"
+			href={isEdit && arquivo ? `/arquivos/${arquivo.id}` : '/arquivos'}
+			onclick={() => rascunho.apagar()}
+		>
 			Cancelar
 		</Button>
 		<Button type="submit" disabled={submitting}>
