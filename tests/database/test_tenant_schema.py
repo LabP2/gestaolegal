@@ -37,8 +37,9 @@ def test_toda_tabela_de_tenant_tem_tenant_id_obrigatorio_indexado_e_com_fk():
     # djen_oabs) + as dos processos sem caso (processo_partes, atendido_nomes)
     # + o banco de exemplos do DJEN (djen_exemplos) e o histórico de treinos
     # + as etiquetas de processo (etiquetas, processo_etiquetas)
-    # + o cadastro de partes (partes, parte_nomes, auditoria_cadastro).
-    assert len(tabelas) == 50
+    # + o cadastro de partes (partes, parte_nomes, auditoria_cadastro)
+    # + as pastas da aba Arquivos (pastasCaso).
+    assert len(tabelas) == 51
     assert "djen_treinos" in {tabela.name for tabela in tabelas}
     for tabela in tabelas:
         assert "tenant_id" in tabela.c, tabela.name

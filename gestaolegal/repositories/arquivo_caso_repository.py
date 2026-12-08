@@ -1,12 +1,12 @@
 from typing import Any
 
 from sqlalchemy import delete as sql_delete
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
-from gestaolegal.database.tables import arquivos_caso, arquivos_evento, eventos
-from gestaolegal.models.arquivo_caso import ArquivoCaso
+from gestaolegal.database.tables import arquivos_caso, arquivos_evento, eventos, pastas_caso
+from gestaolegal.models.arquivo_caso import ArquivoCaso, PastaCaso
 from gestaolegal.repositories.repository import BaseRepository
 from gestaolegal.utils.dataclass_utils import from_dict
 
@@ -75,3 +75,38 @@ class ArquivoCasoRepository(BaseRepository):
         )
         result = self.session.execute(stmt)
         return result.rowcount > 0
+
+    # --- Pastas (um nível só) ---------------------------------------------
+
+    def pastas_do_caso(self, caso_id: int) -> list[PastaCaso]:
+        stmt = self.escopo(
+            select(pastas_caso).where(pastas_caso.c.id_caso == caso_id), pastas_caso
+        ).order_by(pastas_caso.c.id)
+        return [from_dict(PastaCaso, dict(r._mapping)) for r in self.session.execute(stmt)]
+
+    def pasta(self, id: int) -> PastaCaso | None:
+        stmt = self.escopo(select(pastas_caso).where(pastas_caso.c.id == id), pastas_caso)
+        row = self.session.execute(stmt).one_or_none()
+        return from_dict(PastaCaso, dict(row._mapping)) if row else None
+
+    def criar_pasta(self, data: dict[str, Any]) -> int:
+        result = self.session.execute(insert(pastas_caso).values(**self.valores(data)))
+        self.session.flush()
+        return result.lastrowid
+
+    def renomear_pasta(self, id: int, nome: str) -> None:
+        stmt = self.escopo(
+            sql_update(pastas_caso).where(pastas_caso.c.id == id), pastas_caso
+        ).values(nome=nome)
+        self.session.execute(stmt)
+
+    def excluir_pasta(self, id: int) -> None:
+        stmt = self.escopo(sql_delete(pastas_caso).where(pastas_caso.c.id == id), pastas_caso)
+        self.session.execute(stmt)
+
+    def arquivos_na_pasta(self, id: int) -> int:
+        stmt = self.escopo(
+            select(func.count()).select_from(arquivos_caso).where(arquivos_caso.c.id_pasta == id),
+            arquivos_caso,
+        )
+        return int(self.session.execute(stmt).scalar() or 0)
