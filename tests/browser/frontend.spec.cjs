@@ -77,6 +77,17 @@ const orientacao = {
   atendidos: [],
 };
 const empty = { items: [], total: 0, total_pages: 0, page: 1 };
+// Resposta paginada de GET /djen/monitoramentos, com os filtros que a API aceita.
+function paginaMonitor(items, url) {
+  const q = new URL(url).searchParams;
+  const page = Number(q.get('page') || 1), per_page = Number(q.get('per_page') || 20);
+  const conta = filtro => Object.fromEntries(['oab', 'parte', 'processo']
+    .map(t => [t, items.filter(i => i.tipo === t && filtro(i)).length]));
+  const lista = items.filter(i => (!q.get('tipo') || i.tipo === q.get('tipo'))
+    && (q.get('ativo') !== 'true' || i.ativo));
+  return { items: lista.slice((page - 1) * per_page, page * per_page), total: lista.length,
+    page, per_page, totais: conta(() => true), ativos: conta(i => i.ativo) };
+}
 async function setup(page, overrides = {}) {
   const db = {
     user: structuredClone(user),
@@ -786,9 +797,9 @@ test('DJEN: monitoramento cadastra, pausa e navega pelas quatro abas', async ({ 
     if (path.endsWith('/logs')) data = {items: [],total:0,page:1,per_page:30,retencao_dias:90};
     else if (req.method() === 'POST') {
       actions.push(body);
-      items = [{id:1,tipo:body.tipo,valor:body.valor,tribunais:[],ativo:true,automatico:false,unidade_id:1,ultimo_sucesso:null}]; data=items;
+      items = [{id:1,tipo:body.tipo,valor:body.valor,tribunais:[],ativo:true,automatico:false,unidade_id:1,ultimo_sucesso:null}]; data=paginaMonitor(items,req.url());
     } else if(req.method()==='PATCH') {items[0].ativo=body.ativo;data={};}
-    else data=items;
+    else data=paginaMonitor(items,req.url());
     await route.fulfill({json:{success:true,data}});
   });
   await page.goto('/djen/monitoramento');
@@ -1249,6 +1260,41 @@ test("tela Partes: em Todas as unidades a ficha não mostra o botão Editar part
   await expect(page.getByText("Todas as unidades").first()).toBeVisible();
 });
 
+test('DJEN: monitoramento pagina as três abas e mostra o contador', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const valores = { oab: n => `${100000 + n}/MG`, parte: n => `PARTE ${String(n).padStart(2, '0')}`,
+    processo: n => `0000${String(n).padStart(3, '0')}0020268130001` };
+  const qtd = { oab: 25, parte: 21, processo: 23 };
+  const items = Object.entries(qtd).flatMap(([tipo, n]) => Array.from({ length: n }, (_, i) => ({
+    tipo, valor: valores[tipo](i + 1), tribunais: [], ativo: i !== 0, automatico: false,
+    unidade_id: 1, ultimo_sucesso: null }))).map((item, i) => ({ ...item, id: i + 1 }));
+  const pedidos = [];
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const url = route.request().url();
+    if (!url.includes('/logs')) pedidos.push(new URL(url).search);
+    const data = url.includes('/logs') ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 }
+      : paginaMonitor(items, url);
+    await route.fulfill({ json: { success: true, data } });
+  });
+  const lista = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Itens monitorados' }) });
+  for (const [tipo, link] of [['oab', 'OAB'], ['parte', 'Nome da Parte'], ['processo', 'Número do Processo']]) {
+    await page.goto('/djen/monitoramento');
+    await page.getByRole('link', { name: link, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`aba=${tipo}$`));
+    await expect(lista.getByTitle('Itens monitorados nesta aba')).toHaveText(String(qtd[tipo]));
+    await expect(lista.getByText(`${qtd[tipo] - 1} ativos · 69 em todas as abas`)).toBeVisible();
+    await expect(lista.getByRole('button', { name: 'Remover', exact: true })).toHaveCount(20);
+    await expect(lista.getByText(`Mostrando 1 a 20 de ${qtd[tipo]} resultados`)).toBeVisible();
+    await lista.getByRole('button', { name: 'Próxima página' }).click();
+    await expect(page).toHaveURL(new RegExp(`aba=${tipo}&page=2$`));
+    await expect(lista.getByRole('button', { name: 'Remover', exact: true })).toHaveCount(qtd[tipo] - 20);
+    const ultimo = items.filter(i => i.tipo === tipo).at(-1);
+    await expect(lista.getByText(tipo === 'processo' ? '0000023-00.2026.8.13.0001' : ultimo.valor, { exact: true })).toBeVisible();
+    await expect(lista.getByRole('button', { name: 'Próxima página' })).toBeDisabled();
+    expect(pedidos.at(-1)).toBe(`?page=2&tipo=${tipo}`);
+  }
+});
+
 for (const tipo of ['oab', 'parte', 'processo']) {
   test(`DJEN: buscar todos os ${tipo} ativos continua após falha`, async ({ page }) => {
     await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
@@ -1262,7 +1308,7 @@ for (const tipo of ['oab', 'parte', 'processo']) {
         if(calls.length===1) return route.fulfill({status:503,json:{success:false,error:{message:'Falha simulada'}}});
         return route.fulfill({json:{success:true,data:[{status:'ok',encontradas:2,vinculadas:1}]}});
       }
-      await route.fulfill({json:{success:true,data:path.endsWith('/logs')?{items:[],total:0,page:1,per_page:30,retencao_dias:90}:items}});
+      await route.fulfill({json:{success:true,data:path.endsWith('/logs')?{items:[],total:0,page:1,per_page:30,retencao_dias:90}:paginaMonitor(items,req.url())}});
     });
     await page.goto(`/djen/monitoramento?aba=${tipo}`);
     await page.getByRole('button',{name:'Buscar todos',exact:true}).click();
@@ -1290,7 +1336,7 @@ test('DJEN: CNJ vinculado é link e histórico completo ignora filtros',async({p
     const req=route.request(),path=new URL(req.url()).pathname;
     let data;
     if(path.endsWith('/buscar')){calls.push(req.postDataJSON());data=[{status:'ok',encontradas:3,vinculadas:3}];}
-    else data=path.endsWith('/logs')?{items:[],total:0,page:1,per_page:30,retencao_dias:90}:[item];
+    else data=path.endsWith('/logs')?{items:[],total:0,page:1,per_page:30,retencao_dias:90}:paginaMonitor([item],req.url());
     await route.fulfill({json:{success:true,data}});
   });
   await page.goto('/djen/monitoramento?aba=processo');
@@ -1359,7 +1405,7 @@ for (const [nome, resultado, aviso] of [
     await page.route('**/api/djen/monitoramentos**', async route => {
       const url = new URL(route.request().url());
       const data = url.pathname.endsWith('/logs')
-        ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } : [];
+        ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } : paginaMonitor([], url.href);
       await route.fulfill({ json: { success: true, data } });
     });
     await page.route('**/api/djen/monitoramentos/buscar', route =>
@@ -1376,7 +1422,7 @@ test('DJEN: monitoramento por nome explica tribunal obrigatório e permite corri
     const req = route.request();
     if (req.method() === 'POST') actions.push(req.postDataJSON());
     const data = new URL(req.url()).pathname.endsWith('/logs')
-      ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } : [];
+      ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } : paginaMonitor([], req.url());
     await route.fulfill({ json: { success: true, data } });
   });
   await page.goto('/djen/monitoramento?aba=parte');

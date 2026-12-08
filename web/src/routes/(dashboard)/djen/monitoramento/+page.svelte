@@ -18,7 +18,9 @@
 	import { MAX_TRIBUNAIS } from '#lib/utils/tribunais-djen.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { toast } from 'svelte-sonner';
-	import type { Monitoramento, LogsMonitoramento } from '#lib/types/djen.ts';
+	import Paginacao from '#lib/components/paginacao.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import type { Monitoramento, LogsMonitoramento, PaginaMonitoramentos } from '#lib/types/djen.ts';
 	import type { PageProps } from './$types';
 	let { data }: PageProps = $props();
 	const abas = [
@@ -53,8 +55,23 @@
 	$effect(() => {
 		logs = data.logs;
 	});
-	const itens = $derived(data.monitoramentos.filter((m) => m.tipo === aba));
-	const ativos = $derived(itens.filter((m) => m.ativo));
+	const itens = $derived(data.monitoramentos.items);
+	const tipoAba = $derived(aba as Monitoramento['tipo']);
+	const totalAtivos = $derived(data.monitoramentos.ativos[tipoAba] ?? 0);
+	const totalGeral = $derived(
+		Object.values(data.monitoramentos.totais).reduce((soma, n) => soma + n, 0)
+	);
+	// "Buscar todos" cobre todos os itens ativos da aba, não só a página exibida.
+	async function ativosDaAba() {
+		const lista: Monitoramento[] = [];
+		for (let pagina = 1; ; pagina++) {
+			const r = await api.get<PaginaMonitoramentos>(
+				`djen/monitoramentos?tipo=${aba}&ativo=true&per_page=100&page=${pagina}`
+			);
+			lista.push(...r.items);
+			if (!r.items.length || pagina * r.per_page >= r.total) return lista;
+		}
+	}
 	function corpo(item?: Monitoramento) {
 		return {
 			tipo: item?.tipo || aba,
@@ -127,10 +144,18 @@
 		}
 	}
 	async function buscarTodos() {
-		if (bloqueado || !ativos.length) return;
-		// Congela a lista e os filtros: mudanças na tela não alteram o lote em curso.
-		const fila = ativos.map((item) => ({ ...corpo(item), tribunais: [...tribunais] }));
+		if (bloqueado || !totalAtivos) return;
 		ocupado = true;
+		// Congela a lista e os filtros: mudanças na tela não alteram o lote em curso.
+		const filtros = { tribunais: [...tribunais], de, ate };
+		let fila: ReturnType<typeof corpo>[];
+		try {
+			fila = (await ativosDaAba()).map((item) => ({ ...corpo(item), ...filtros }));
+		} catch (e) {
+			toast.error(mensagemDeErro(e, 'Não foi possível carregar os itens ativos'));
+			ocupado = false;
+			return;
+		}
 		let encontradas = 0;
 		let vinculadas = 0;
 		let falhas = 0;
@@ -253,7 +278,7 @@
 				data={{ me: data.me }}
 				monitoramento
 				{buscarTodos}
-				semItensAtivos={ativos.length === 0}
+				semItensAtivos={totalAtivos === 0}
 				ocupadoExterno={ocupado}
 				onOcupado={(valor) => (parteOcupada = valor)}
 				onFiltros={(f) => {
@@ -316,7 +341,7 @@
 						<Button
 							type="button"
 							variant="outline"
-							disabled={bloqueado || !ativos.length}
+							disabled={bloqueado || !totalAtivos}
 							onclick={buscarTodos}
 						>
 							Buscar todos
@@ -332,7 +357,15 @@
 			</div>
 		{/if}
 		<section class="space-y-3 rounded-lg border bg-card p-6">
-			<h2 class="text-lg font-semibold">Itens monitorados</h2>
+			<div class="flex flex-wrap items-center gap-2">
+				<h2 class="text-lg font-semibold">Itens monitorados</h2>
+				<Badge variant="secondary" title="Itens monitorados nesta aba">
+					{data.monitoramentos.total}
+				</Badge>
+				<span class="text-sm text-muted-foreground">
+					{totalAtivos} ativos · {totalGeral} em todas as abas
+				</span>
+			</div>
 			<p class="text-sm text-muted-foreground">
 				“Buscar agora” usa o período e os tribunais do formulário acima. “Buscar todos” consulta os
 				itens ativos desta aba, nas unidades listadas, com os mesmos filtros. Pausar ou remover
@@ -396,6 +429,12 @@
 						</Button>
 					</div>
 				</div>{:else}<p class="text-muted-foreground">Nenhum item monitorado nesta aba.</p>{/each}
+			{#if data.monitoramentos.total > data.monitoramentos.per_page}<Paginacao
+					total={data.monitoramentos.total}
+					page={data.monitoramentos.page}
+					per_page={data.monitoramentos.per_page}
+					disabled={bloqueado}
+				/>{/if}
 		</section>
 	{:else}
 		<section class="space-y-4 rounded-lg border bg-card p-6">

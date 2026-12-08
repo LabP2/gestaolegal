@@ -195,7 +195,8 @@ class DjenMonitoramentoRepository(BaseRepository):
             )
         ).all()
 
-    def monitores_visiveis(self, user):
+    def monitores_visiveis(self, user, tipo=None, ativo=None, page=1, per_page=20):
+        """Página de monitores visíveis, total filtrado e contagem por tipo/ativo."""
         # Não escolhe arbitrariamente entre CNJs duplicados com máscaras distintas.
         processo_id = (
             select(func.min(p.c.id))
@@ -207,19 +208,38 @@ class DjenMonitoramentoRepository(BaseRepository):
             .having(func.count(p.c.id) == 1)
             .correlate(m).scalar_subquery()
         )
-        return (
+        # (tipo, ativo) -> quantidade; o service soma em totais e ativos por aba.
+        contagem = self.session.execute(
+            self._visibilidade(
+                select(m.c.tipo, m.c.ativo, func.count())
+                .where(m.c.removido.is_(False))
+                .group_by(m.c.tipo, m.c.ativo),
+                m,
+                user,
+            )
+        ).all()
+        stmt = self._visibilidade(
+            select(m, processo_id.label("processo_id")).where(m.c.removido.is_(False)),
+            m,
+            user,
+        )
+        if tipo:
+            stmt = stmt.where(m.c.tipo == tipo)
+        if ativo is not None:
+            stmt = stmt.where(m.c.ativo.is_(ativo))
+        total = self.session.execute(
+            select(func.count()).select_from(stmt.subquery())
+        ).scalar()
+        rows = (
             self.session.execute(
-                self._visibilidade(
-                    select(m, processo_id.label("processo_id"))
-                    .where(m.c.removido.is_(False))
-                    .order_by(m.c.tipo, m.c.valor, m.c.id),
-                    m,
-                    user,
-                )
+                stmt.order_by(m.c.tipo, m.c.valor, m.c.id)
+                .limit(per_page)
+                .offset((page - 1) * per_page)
             )
             .mappings()
             .all()
         )
+        return rows, total, contagem
 
     def unidade_existe(self, unidade):
         return self.session.execute(
