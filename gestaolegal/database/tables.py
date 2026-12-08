@@ -462,6 +462,29 @@ arquivos_evento = Table(
 )
 
 
+# Pastas do caso (d4e6f8a0b2c3): um nível só, sem subpasta. Nome único por
+# caso, sem distinguir caixa e acento no MySQL (a collation faz isso).
+pastas_caso = Table(
+    "pastasCaso",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("id_caso", Integer, nullable=False),
+    Column(
+        "nome",
+        String(255).with_variant(
+            VARCHAR(255, charset="utf8mb4", collation="utf8mb4_0900_ai_ci"), "mysql"
+        ),
+        nullable=False,
+    ),
+    Column("criado_em", DateTime, nullable=False),
+    Column("id_criado_por", Integer, nullable=True),
+    coluna_tenant(),
+    unica_tenant_id("pastasCaso"),
+    UniqueConstraint("tenant_id", "id_caso", "nome", name="uq_pastasCaso_caso_nome"),
+    fk_tenant("pastasCaso", "id_caso", "casos", ondelete="CASCADE"),
+    fk_tenant("pastasCaso", "id_criado_por", "usuarios"),
+)
+
 arquivos_caso = Table(
     "arquivosCaso",
     metadata,
@@ -481,10 +504,13 @@ arquivos_caso = Table(
     Column("tamanho", BigInteger, nullable=True),
     Column("criado_em", DateTime, nullable=True),
     Column("id_criado_por", Integer, nullable=True),
+    # Nulo = raiz do caso. Sem CASCADE: pasta com arquivo não se exclui.
+    Column("id_pasta", Integer, nullable=True),
     coluna_tenant(),
     # CASCADE vem da baseline (ed1b0a0a61a6) e existe em produção.
     fk_tenant("arquivosCaso", "id_caso", "casos", ondelete="CASCADE"),
     fk_tenant("arquivosCaso", "id_criado_por", "usuarios"),
+    fk_tenant("arquivosCaso", "id_pasta", "pastasCaso"),
 )
 
 arquivos = Table(

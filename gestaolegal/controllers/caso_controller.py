@@ -445,7 +445,10 @@ def upload_arquivo_caso(caso_id: int):
         raise ValidationException("Nenhum arquivo enviado", field="arquivo")
 
     file = request.files["arquivo"]
-    arquivo = caso_service.upload_arquivo(caso_id, file)
+    bruto = (request.form.get("id_pasta") or "").strip()
+    if bruto and not (bruto.isascii() and bruto.isdigit() and len(bruto) <= 10):
+        raise ValidationException("Pasta inválida", field="id_pasta")
+    arquivo = caso_service.upload_arquivo(caso_id, file, int(bruto) if bruto else None)
 
     return success_response(
         data=asdict(arquivo),
@@ -484,8 +487,42 @@ def replace_arquivo_caso(caso_id: int, arquivo_id: int):
 @authenticated
 def rename_arquivo_caso(caso_id: int, arquivo_id: int):
     corpo = request.get_json(silent=True) or {}
+    # `id_pasta` move (nulo = raiz); `nome` renomeia. A tela manda um por vez.
+    if "id_pasta" in corpo and "nome" not in corpo:
+        arquivo = CasoService().mover_arquivo(arquivo_id, caso_id, corpo["id_pasta"])
+        return success_response(data=asdict(arquivo), message="Arquivo movido com sucesso")
     arquivo = CasoService().rename_arquivo(arquivo_id, caso_id, corpo.get("nome"))
     return success_response(data=asdict(arquivo), message="Arquivo renomeado com sucesso")
+
+
+@caso_controller.route("/<int:caso_id>/pastas", methods=["GET"])
+@authenticated
+def get_pastas_caso(caso_id: int):
+    pastas = CasoService().pastas(caso_id)
+    return success_response(data={"pastas": [asdict(p) for p in pastas]})
+
+
+@caso_controller.route("/<int:caso_id>/pastas", methods=["POST"])
+@authorized(*PAPEIS_ANEXAM)
+def create_pasta_caso(caso_id: int):
+    corpo = request.get_json(silent=True) or {}
+    pasta = CasoService().criar_pasta(caso_id, corpo.get("nome"))
+    return success_response(data=asdict(pasta), message="Pasta criada", status_code=201)
+
+
+@caso_controller.route("/<int:caso_id>/pastas/<int:pasta_id>", methods=["PATCH"])
+@authorized(*PAPEIS_GEREM_ANEXOS)
+def rename_pasta_caso(caso_id: int, pasta_id: int):
+    corpo = request.get_json(silent=True) or {}
+    pasta = CasoService().renomear_pasta(pasta_id, caso_id, corpo.get("nome"))
+    return success_response(data=asdict(pasta), message="Pasta renomeada")
+
+
+@caso_controller.route("/<int:caso_id>/pastas/<int:pasta_id>", methods=["DELETE"])
+@authorized(*PAPEIS_GEREM_ANEXOS)
+def delete_pasta_caso(caso_id: int, pasta_id: int):
+    CasoService().excluir_pasta(pasta_id, caso_id)
+    return success_response(message="Pasta excluída")
 
 
 @caso_controller.route("/<int:caso_id>/arquivos/zip", methods=["GET"])

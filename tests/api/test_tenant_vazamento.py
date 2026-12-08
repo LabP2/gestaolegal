@@ -350,6 +350,14 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ),
     ("GET", "/api/caso/<int:caso_id>/arquivos/zip"): Rota("id", _CASO),
     ("GET", "/api/caso/<int:caso_id>/anexos-eventos"): Rota("id", _CASO),
+    ("GET", "/api/caso/<int:caso_id>/pastas"): Rota("id", _CASO),
+    ("POST", "/api/caso/<int:caso_id>/pastas"): Rota("id", _CASO, json=lambda _: {"nome": "Alterado"}),
+    ("PATCH", "/api/caso/<int:caso_id>/pastas/<int:pasta_id>"): Rota(
+        "id", {**_CASO, "pasta_id": "pasta_caso"}, json=lambda _: {"nome": "Alterado"}
+    ),
+    ("DELETE", "/api/caso/<int:caso_id>/pastas/<int:pasta_id>"): Rota(
+        "id", {**_CASO, "pasta_id": "pasta_caso"}
+    ),
     ("GET", "/api/caso/<int:caso_id>/eventos"): Rota("id", _CASO),
     ("POST", "/api/caso/<int:caso_id>/eventos"): Rota("id", _CASO, form=_evento),
     ("GET", "/api/caso/<int:caso_id>/eventos/<int:evento_id>"): Rota("id", {**_CASO, "evento_id": "evento"}),
@@ -702,6 +710,9 @@ def _criar_dados_da_daj(client: FlaskClient, h: dict[str, str]) -> Ids:
         )
     )
     ids["arquivo_caso"] = arquivo_caso["id"]
+    ids["pasta_caso"] = _ok(
+        client.post(f"/api/caso/{c}/pastas", json={"nome": f"{MARCA}-pasta"}, headers=h)
+    )["id"]
 
     ids["orientacao"] = _ok(
         client.post(

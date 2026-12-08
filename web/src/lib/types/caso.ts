@@ -57,6 +57,17 @@ export interface ArquivoCaso {
 	criado_em: string | null;
 	id_criado_por: number | null;
 	criado_por: { id: number; nome: string } | null;
+	/** Pasta do caso; nulo = raiz. */
+	id_pasta?: number | null;
+}
+
+/** Pasta do caso (`GET caso/:id/pastas`): um nível só. */
+export interface PastaCaso {
+	id: number;
+	id_caso: number;
+	nome: string;
+	criado_em: string;
+	id_criado_por: number | null;
 }
 
 /** Anexo de evento listado na pasta virtual "Eventos" (`GET caso/:id/anexos-eventos`). */

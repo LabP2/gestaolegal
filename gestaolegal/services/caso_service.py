@@ -10,6 +10,7 @@ from werkzeug.datastructures import FileStorage
 from gestaolegal.common import PageParams, PaginatedResult
 from gestaolegal.database.session import get_session, transaction
 from gestaolegal.exceptions import (
+    ConflictException,
     DatabaseException,
     FileOperationException,
     ForbiddenException,
@@ -17,7 +18,7 @@ from gestaolegal.exceptions import (
     NotFoundException,
     ValidationException,
 )
-from gestaolegal.models.arquivo_caso import AnexoEventoDoCaso, ArquivoCaso
+from gestaolegal.models.arquivo_caso import AnexoEventoDoCaso, ArquivoCaso, PastaCaso
 from gestaolegal.models.caso import SITUACOES_EM_ANDAMENTO, Caso
 from gestaolegal.models.caso_input import CasoCreateInput, CasoUpdateInput
 from gestaolegal.models.user import User
@@ -39,6 +40,7 @@ from gestaolegal.services.notificacao_service import NotificacaoService
 from gestaolegal.utils.request_context import RequestContext
 from gestaolegal.services.referencias import exigir_existente, exigir_existentes
 from gestaolegal.utils.tempo import agora_utc
+from gestaolegal.utils.texto import normalizar_chave
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +90,8 @@ BOMS_UTF16: Final = (b"\xff\xfe", b"\xfe\xff")
 
 # Teto do zip montado no volume: o download em lote não pode virar cópia do acervo.
 ZIP_MAX_ARQUIVOS: Final = 100
+PASTA_NOME_MAX: Final = 100
+PASTA_EVENTOS: Final = "Eventos"
 ZIP_MAX_BYTES: Final = 200 * 1024 * 1024
 
 
@@ -124,11 +128,13 @@ def _pacote_confere(extensao: str, stream) -> bool:
 
 
 def _sem_repetir(nome: str, usados: set[str]) -> str:
+    """"nome (2).ext", "nome (3).ext"... até não colidir, sem passar de NAME_MAX."""
     raiz, extensao = os.path.splitext(nome)
     candidato, n = nome, 1
     while candidato.casefold() in usados:
         n += 1
-        candidato = f"{raiz} ({n}){extensao}"
+        sufixo = f" ({n}){extensao}"
+        candidato = raiz[: private_file_storage.NAME_MAX - len(sufixo)] + sufixo
     usados.add(candidato.casefold())
     return candidato
 
@@ -576,7 +582,9 @@ class CasoService:
             arquivo.nome or private_file_storage.nome_original(arquivo.link_arquivo),
         )
 
-    def upload_arquivo(self, caso_id: int, file: FileStorage) -> ArquivoCaso:
+    def upload_arquivo(
+        self, caso_id: int, file: FileStorage, id_pasta: int | None = None
+    ) -> ArquivoCaso:
         """
         Upload a file for a caso.
 
@@ -601,8 +609,12 @@ class CasoService:
             logger.error(f"Caso not found with id: {caso_id}")
             raise NotFoundException(resource="Caso", resource_id=caso_id)
 
+        if id_pasta is not None:
+            self._pasta_do_caso(id_pasta, caso_id)
         tamanho = self._validar_anexo(file)
-        nome = private_file_storage.nome_exibicao(file.filename)
+        nome = self._nome_livre(
+            caso_id, id_pasta, private_file_storage.nome_exibicao(file.filename)
+        )
         user_id = RequestContext.get_current_user().id
 
         ref = None
@@ -618,6 +630,7 @@ class CasoService:
                         "tamanho": tamanho,
                         "criado_em": agora_utc(),
                         "id_criado_por": user_id,
+                        "id_pasta": id_pasta,
                     }
                 )
                 self.historico_service.registrar(
@@ -696,7 +709,12 @@ class CasoService:
             raise NotFoundException(resource="Arquivo", resource_id=arquivo_id)
 
         tamanho = self._validar_anexo(file)
-        nome = private_file_storage.nome_exibicao(file.filename)
+        nome = self._nome_livre(
+            caso_id,
+            arquivo.id_pasta,
+            private_file_storage.nome_exibicao(file.filename),
+            ignorar=arquivo_id,
+        )
         anterior = arquivo.nome or private_file_storage.nome_original(arquivo.link_arquivo)
 
         nova_ref = None
@@ -752,15 +770,12 @@ class CasoService:
         if not arquivo:
             raise NotFoundException(resource="Arquivo", resource_id=arquivo_id)
 
-        user = RequestContext.get_current_user()
-        autor = arquivo.id_criado_por is not None and arquivo.id_criado_por == user.id
-        if user.urole not in PAPEIS_GEREM_ANEXOS and not (
-            autor and user.urole in PAPEIS_ANEXAM
-        ):
-            raise ForbiddenException("Sem permissão para renomear este arquivo")
+        user = self._exigir_edicao(arquivo, "renomear")
 
         anterior = arquivo.nome or private_file_storage.nome_original(arquivo.link_arquivo)
-        novo = self._validar_novo_nome(nome, anterior)
+        novo = self._nome_livre(
+            caso_id, arquivo.id_pasta, self._validar_novo_nome(nome, anterior), ignorar=arquivo_id
+        )
         if novo != anterior:
             with transaction():
                 self.arquivo_repository.update(arquivo_id, {"nome": novo})
@@ -775,6 +790,153 @@ class CasoService:
         if not atualizado:
             raise DatabaseException("Falha ao atualizar arquivo no banco de dados")
         return self._completar([atualizado])[0]
+
+    def _nome_livre(
+        self, caso_id: int, id_pasta: int | None, nome: str, ignorar: int | None = None
+    ) -> str:
+        """Nome que não repete outro arquivo da mesma pasta (sem distinguir caixa)."""
+        usados = {
+            (a.nome or private_file_storage.nome_original(a.link_arquivo)).casefold()
+            for a in self.arquivo_repository.find_by_caso_id(caso_id)
+            if a.id != ignorar and a.id_pasta == id_pasta
+        }
+        return _sem_repetir(nome, usados)
+
+    @staticmethod
+    def _exigir_edicao(arquivo: ArquivoCaso, acao: str):
+        user = RequestContext.get_current_user()
+        autor = arquivo.id_criado_por is not None and arquivo.id_criado_por == user.id
+        if user.urole not in PAPEIS_GEREM_ANEXOS and not (
+            autor and user.urole in PAPEIS_ANEXAM
+        ):
+            raise ForbiddenException(f"Sem permissão para {acao} este arquivo")
+        return user
+
+    def mover_arquivo(
+        self, arquivo_id: int, caso_id: int, id_pasta: object
+    ) -> ArquivoCaso:
+        """Põe o arquivo numa pasta do caso, ou na raiz com `id_pasta` nulo.
+
+        Mesma permissão de renomear: gerentes e o autor, se o papel anexa.
+        """
+        arquivo = self.validate_arquivo_for_caso(arquivo_id, caso_id)
+        if not arquivo:
+            raise NotFoundException(resource="Arquivo", resource_id=arquivo_id)
+        user = self._exigir_edicao(arquivo, "mover")
+        if id_pasta is not None and (isinstance(id_pasta, bool) or not isinstance(id_pasta, int)):
+            raise ValidationException("Pasta inválida", field="id_pasta")
+        destino = self._pasta_do_caso(id_pasta, caso_id) if id_pasta is not None else None
+        if arquivo.id_pasta != id_pasta:
+            nome = arquivo.nome or private_file_storage.nome_original(arquivo.link_arquivo)
+            # No destino pode já haver um arquivo com o mesmo nome: ganha "(2)".
+            livre = self._nome_livre(caso_id, id_pasta, nome, ignorar=arquivo_id)
+            dados: dict = {"id_pasta": id_pasta}
+            if livre != nome:
+                dados["nome"] = livre
+            onde = destino.nome if destino else "raiz do caso"
+            with transaction():
+                self.arquivo_repository.update(arquivo_id, dados)
+                self.historico_service.registrar(
+                    caso_id,
+                    user.id,
+                    "arquivo_movido",
+                    (
+                        f"Arquivo movido: {nome} → {onde}"
+                        + (f" (como {livre})" if livre != nome else "")
+                    )[:500],
+                )
+        atualizado = self.arquivo_repository.find_by_id(arquivo_id)
+        if not atualizado:
+            raise DatabaseException("Falha ao atualizar arquivo no banco de dados")
+        return self._completar([atualizado])[0]
+
+    # --- Pastas (um nível só) ---------------------------------------------
+
+    def pastas(self, caso_id: int) -> list[PastaCaso]:
+        if not self._caso_da_unidade_ativa(caso_id):
+            raise NotFoundException(resource="Caso", resource_id=caso_id)
+        return self.arquivo_repository.pastas_do_caso(caso_id)
+
+    def _pasta_do_caso(self, pasta_id: int, caso_id: int) -> PastaCaso:
+        pasta = (
+            self.arquivo_repository.pasta(pasta_id)
+            if self._caso_da_unidade_ativa(caso_id)
+            else None
+        )
+        if not pasta or pasta.id_caso != caso_id:
+            raise NotFoundException(resource="Pasta", resource_id=pasta_id)
+        return pasta
+
+    def _validar_nome_pasta(
+        self, caso_id: int, nome: object, ignorar: int | None = None
+    ) -> str:
+        if not isinstance(nome, str) or not nome.strip():
+            raise ValidationException("Informe o nome da pasta", field="nome")
+        novo = " ".join(nome.split())
+        if any(c in novo for c in "/\\") or not novo.isprintable():
+            raise ValidationException(
+                "O nome não pode conter barras nem caracteres de controle", field="nome"
+            )
+        if len(novo) > PASTA_NOME_MAX:
+            raise ValidationException(
+                f"O nome deve ter no máximo {PASTA_NOME_MAX} caracteres", field="nome"
+            )
+        chave = normalizar_chave(novo)
+        # "Eventos" é a pasta virtual dos anexos de eventos.
+        if chave == normalizar_chave(PASTA_EVENTOS):
+            raise ValidationException(f'O nome "{PASTA_EVENTOS}" é reservado', field="nome")
+        if any(
+            p.id != ignorar and normalizar_chave(p.nome) == chave
+            for p in self.arquivo_repository.pastas_do_caso(caso_id)
+        ):
+            raise ConflictException("Já existe uma pasta com esse nome neste caso")
+        return novo
+
+    def criar_pasta(self, caso_id: int, nome: object) -> PastaCaso:
+        if not self._caso_da_unidade_ativa(caso_id):
+            raise NotFoundException(resource="Caso", resource_id=caso_id)
+        novo = self._validar_nome_pasta(caso_id, nome)
+        user_id = RequestContext.get_current_user().id
+        with transaction():
+            pasta_id = self.arquivo_repository.criar_pasta(
+                {"id_caso": caso_id, "nome": novo, "criado_em": agora_utc(),
+                 "id_criado_por": user_id}
+            )
+            self.historico_service.registrar(
+                caso_id, user_id, "pasta_criada", f"Pasta criada: {novo}"[:500]
+            )
+        return self._pasta_do_caso(pasta_id, caso_id)
+
+    def renomear_pasta(self, pasta_id: int, caso_id: int, nome: object) -> PastaCaso:
+        pasta = self._pasta_do_caso(pasta_id, caso_id)
+        novo = self._validar_nome_pasta(caso_id, nome, ignorar=pasta_id)
+        if novo != pasta.nome:
+            with transaction():
+                self.arquivo_repository.renomear_pasta(pasta_id, novo)
+                self.historico_service.registrar(
+                    caso_id,
+                    RequestContext.get_current_user().id,
+                    "pasta_renomeada",
+                    f"Pasta renomeada: {pasta.nome} → {novo}"[:500],
+                )
+        return self._pasta_do_caso(pasta_id, caso_id)
+
+    def excluir_pasta(self, pasta_id: int, caso_id: int) -> None:
+        """Só pasta vazia: com arquivo dentro, recusa (o banco também recusa)."""
+        pasta = self._pasta_do_caso(pasta_id, caso_id)
+        with transaction():
+            if quantos := self.arquivo_repository.arquivos_na_pasta(pasta_id):
+                raise ConflictException(
+                    f"A pasta tem {quantos} arquivo(s). Mova ou exclua os arquivos antes.",
+                    details={"arquivos": quantos},
+                )
+            self.arquivo_repository.excluir_pasta(pasta_id)
+            self.historico_service.registrar(
+                caso_id,
+                RequestContext.get_current_user().id,
+                "pasta_excluida",
+                f"Pasta excluída: {pasta.nome}"[:500],
+            )
 
     @staticmethod
     def _validar_novo_nome(nome: object, anterior: str) -> str:

@@ -8,7 +8,7 @@
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { nomeOriginalArquivo } from '#lib/utils/arquivos.ts';
 	import { api, apiFetch, enviarComProgresso, unwrapApiResponse } from '#lib/api-client.ts';
-	import type { AnexoEventoDoCaso, ArquivoCaso } from '#lib/types/caso.ts';
+	import type { AnexoEventoDoCaso, ArquivoCaso, PastaCaso } from '#lib/types/caso.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
@@ -22,6 +22,8 @@
 	import Download from '@lucide/svelte/icons/download';
 	import Eye from '@lucide/svelte/icons/eye';
 	import Folder from '@lucide/svelte/icons/folder';
+	import FolderInput from '@lucide/svelte/icons/folder-input';
+	import FolderPlus from '@lucide/svelte/icons/folder-plus';
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 	import List from '@lucide/svelte/icons/list';
 	import EllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
@@ -46,7 +48,8 @@
 	/**
 	 * Navegador de arquivos do caso: lista ou grade, busca, ordenação, seleção
 	 * com download (zip) e exclusão em lote, envio por arrastar e soltar com
-	 * progresso, pré-visualização, renomear e a pasta virtual "Eventos".
+	 * progresso, pré-visualização, renomear, pastas de um nível (criar, renomear,
+	 * excluir vazia, mover arquivos) e a pasta virtual "Eventos".
 	 *
 	 * Mesma interface do painel anterior (`arquivos-caso.svelte`): fica montado o
 	 * tempo todo para os envios não pararem ao trocar de aba; `visivel` só mostra.
@@ -81,6 +84,8 @@
 		file: File;
 		progresso: number;
 		estado: 'fila' | 'enviando' | 'feito' | 'erro' | 'cancelado';
+		/** Pasta aberta quando o arquivo entrou na fila; nulo = raiz. */
+		pasta: number | null;
 		erro?: string;
 		cancelar?: () => void;
 	};
@@ -98,7 +103,12 @@
 	let ordem = $state<Ordem>('nome');
 	let crescente = $state(true);
 	let visao = $state<'lista' | 'grade'>(lerVisao());
-	let pasta = $state<'caso' | 'eventos'>('caso');
+	// 'caso' = raiz; número = pasta do caso; 'eventos' = pasta virtual, só leitura.
+	let pasta = $state<'caso' | 'eventos' | number>('caso');
+	let pastas = $state<PastaCaso[]>([]);
+	let editandoPasta = $state<{ id: number | null; nome: string } | null>(null);
+	let salvandoPasta = $state(false);
+	let movendo = $state<number[] | null>(null);
 	let anexosEventos = $state<AnexoEventoDoCaso[] | null>(null);
 	const selecionados = new SvelteSet<number>();
 	let fila = $state<Envio[]>([]);
@@ -116,6 +126,13 @@
 	const meId = $derived((page.data as { me?: { id?: number } }).me?.id ?? null);
 	const bloqueado = $derived(Boolean($soConsulta.disabled));
 	const podeEnviar = $derived(podeAnexar && !bloqueado);
+	const editavel = $derived(pasta !== 'eventos');
+	const pastaAtual = $derived(
+		typeof pasta === 'number' ? (pastas.find((p) => p.id === pasta) ?? null) : null
+	);
+	const pastasOrdenadas = $derived(
+		[...pastas].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }))
+	);
 
 	function lerVisao(): 'lista' | 'grade' {
 		try {
@@ -170,12 +187,16 @@
 	);
 	const visiveis = $derived.by(() => {
 		const termo = chave(busca.trim());
-		const base = pasta === 'caso' ? itensCaso : itensEventos;
+		const idPasta = typeof pasta === 'number' ? pasta : null;
+		const base =
+			pasta === 'eventos'
+				? itensEventos
+				: itensCaso.filter((i) => (i.arquivo?.id_pasta ?? null) === idPasta);
 		const filtrados = termo ? base.filter((i) => chave(i.nome).includes(termo)) : base;
 		return ordenar(filtrados, ordem, crescente);
 	});
 	const selecionaveis = $derived(
-		pasta === 'caso' ? visiveis.filter((i) => !i.indisponivel || podeGerirAnexos) : []
+		editavel ? visiveis.filter((i) => !i.indisponivel || podeGerirAnexos) : []
 	);
 	const todosMarcados = $derived(
 		selecionaveis.length > 0 && selecionaveis.every((i) => selecionados.has(i.id))
@@ -189,8 +210,95 @@
 
 	$effect(() => {
 		// Recarrega ao voltar para a aba: um evento novo pode ter trazido anexo.
-		if (visivel) untrack(carregarEventos);
+		if (visivel) untrack(() => (carregarEventos(), carregarPastas()));
 	});
+
+	async function carregarPastas() {
+		try {
+			pastas = (await api.get<{ pastas: PastaCaso[] }>(`caso/${casoId}/pastas`)).pastas ?? [];
+		} catch (err) {
+			toast.error(mensagemDeErro(err, 'Erro ao carregar as pastas'));
+		}
+		// Pasta excluída em outra aba do navegador: volta para a raiz.
+		if (typeof pasta === 'number' && !pastas.some((p) => p.id === pasta)) pasta = 'caso';
+	}
+
+	function abrirPasta(destino: 'caso' | 'eventos' | number) {
+		pasta = destino;
+		busca = '';
+		selecionados.clear();
+	}
+
+	function arquivosNaPasta(id: number) {
+		return lista.filter((a) => a.id_pasta === id).length;
+	}
+
+	async function salvarPasta(e: SubmitEvent) {
+		e.preventDefault();
+		if (!editandoPasta) return;
+		salvandoPasta = true;
+		const { id, nome } = editandoPasta;
+		try {
+			if (id === null) {
+				const nova = await api.post<PastaCaso>(`caso/${casoId}/pastas`, { nome });
+				pastas = [...pastas, nova];
+				toast.success('Pasta criada');
+			} else {
+				const salva = await api.patch<PastaCaso>(`caso/${casoId}/pastas/${id}`, { nome });
+				pastas = pastas.map((p) => (p.id === id ? salva : p));
+				toast.success('Pasta renomeada');
+			}
+			editandoPasta = null;
+		} catch (err) {
+			toast.error(mensagemDeErro(err, 'Erro ao salvar a pasta'));
+		} finally {
+			salvandoPasta = false;
+		}
+	}
+
+	async function excluirPasta(p: PastaCaso) {
+		// Pasta com arquivo não se exclui: o servidor recusa e a mensagem explica.
+		try {
+			await api.delete(`caso/${casoId}/pastas/${p.id}`);
+			pastas = pastas.filter((x) => x.id !== p.id);
+			if (pasta === p.id) abrirPasta('caso');
+			toast.success('Pasta excluída');
+		} catch (err) {
+			toast.error(mensagemDeErro(err, 'Erro ao excluir a pasta'));
+		}
+	}
+
+	const destinosMover = $derived(
+		[
+			{ id: null as number | null, nome: 'Raiz do caso' },
+			...pastasOrdenadas.map((p) => ({ id: p.id as number | null, nome: p.nome }))
+		].filter((d) => d.id !== (typeof pasta === 'number' ? pasta : null))
+	);
+
+	async function mover(destino: number | null, ids = movendo) {
+		movendo = null;
+		if (!ids?.length) return;
+		let novos = lista;
+		let falhas = 0;
+		for (const id of ids) {
+			try {
+				const atualizado = await api.patch<ArquivoCaso>(`caso/${casoId}/arquivos/${id}`, {
+					id_pasta: destino
+				});
+				novos = novos.map((a) => (a.id === id ? atualizado : a));
+			} catch {
+				falhas++;
+			}
+		}
+		atualizar(novos);
+		selecionados.clear();
+		const movidos = ids.length - falhas;
+		if (movidos) toast.success(movidos === 1 ? 'Arquivo movido' : `${movidos} arquivos movidos`);
+		if (falhas)
+			toast.error(
+				`${falhas} ${falhas === 1 ? 'arquivo não foi movido' : 'arquivos não foram movidos'} (sem permissão ou erro)`
+			);
+	}
 
 	async function carregarEventos() {
 		try {
@@ -264,7 +372,7 @@
 	let proximoEnvio = 0;
 	let processando = false;
 
-	function enfileirar(files: File[]) {
+	function enfileirar(files: File[], destino = typeof pasta === 'number' ? pasta : null) {
 		if (!podeEnviar || files.length === 0) return;
 		for (const file of files) {
 			const erro = motivoRecusa(file);
@@ -272,6 +380,7 @@
 				id: ++proximoEnvio,
 				file,
 				progresso: 0,
+				pasta: destino,
 				estado: erro ? 'erro' : 'fila',
 				erro: erro ?? undefined
 			});
@@ -291,6 +400,7 @@
 				atual.cancelar = () => controle.abort();
 				const dados = new FormData();
 				dados.append('arquivo', atual.file);
+				if (atual.pasta !== null) dados.append('id_pasta', String(atual.pasta));
 				try {
 					const novo = await enviarComProgresso<ArquivoCaso>(
 						`caso/${casoId}/arquivos`,
@@ -328,12 +438,50 @@
 	function aoSoltar(e: DragEvent) {
 		e.preventDefault();
 		arrastando = 0;
-		if (pasta !== 'caso') return;
+		if (!editavel) return;
 		enfileirar(Array.from(e.dataTransfer?.files ?? []));
 	}
 
 	function aceitaArraste(e: DragEvent) {
-		return podeEnviar && pasta === 'caso' && Boolean(e.dataTransfer?.types.includes('Files'));
+		return podeEnviar && editavel && Boolean(e.dataTransfer?.types.includes('Files'));
+	}
+
+	// Arrastar para uma pasta: arquivos do computador são enviados para ela;
+	// arquivos do caso (tipo próprio no dataTransfer) são movidos.
+	const TIPO_ARRASTE = 'application/x-gl-arquivos-caso';
+	let pastaAlvo = $state<number | null>(null);
+
+	function iniciarArraste(e: DragEvent, item: Item) {
+		if (!item.arquivo || !podeRenomear(item.arquivo) || !e.dataTransfer) return;
+		const ids = selecionados.has(item.id) ? [...selecionados] : [item.id];
+		e.dataTransfer.setData(TIPO_ARRASTE, JSON.stringify(ids));
+		e.dataTransfer.effectAllowed = 'move';
+	}
+
+	function aceitaNaPasta(e: DragEvent) {
+		const tipos = e.dataTransfer?.types ?? [];
+		return (podeEnviar && tipos.includes('Files')) || (!bloqueado && tipos.includes(TIPO_ARRASTE));
+	}
+
+	function sobrePasta(e: DragEvent, id: number) {
+		if (!aceitaNaPasta(e)) return;
+		e.preventDefault();
+		pastaAlvo = id;
+	}
+
+	function saiuDaPasta(e: DragEvent, id: number) {
+		const dentro = (e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null);
+		if (!dentro && pastaAlvo === id) pastaAlvo = null;
+	}
+
+	function soltarNaPasta(e: DragEvent, id: number) {
+		e.preventDefault();
+		e.stopPropagation();
+		pastaAlvo = null;
+		arrastando = 0;
+		const internos = e.dataTransfer?.getData(TIPO_ARRASTE);
+		if (internos) mover(id, JSON.parse(internos) as number[]);
+		else enfileirar(Array.from(e.dataTransfer?.files ?? []), id);
 	}
 
 	// --- substituir, renomear, excluir ---------------------------------------
@@ -440,6 +588,9 @@
 		const a = item.arquivo;
 		if (a && podeRenomear(a))
 			lista.push({ rotulo: 'Renomear', icone: Pencil, fazer: () => iniciarRenomear(a) });
+		// Mover segue a regra de renomear (servidor confere de novo).
+		if (a && podeRenomear(a) && destinosMover.length)
+			lista.push({ rotulo: 'Mover para…', icone: FolderInput, fazer: () => (movendo = [a.id]) });
 		if (a && podeGerirAnexos && !bloqueado) {
 			lista.push({ rotulo: 'Substituir', icone: RefreshCw, fazer: () => substituir(a.id) });
 			lista.push({
@@ -463,7 +614,7 @@
 		} else if (e.key === 'Enter') {
 			e.preventDefault();
 			abrir(item);
-		} else if (e.key === ' ' && pasta === 'caso') {
+		} else if (e.key === ' ' && editavel) {
 			e.preventDefault();
 			alternar(item.id);
 		} else if (e.key === 'Delete' && item.arquivo && podeGerirAnexos && !bloqueado) {
@@ -584,17 +735,25 @@
 			<div
 				class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/5 text-sm font-medium"
 			>
-				Solte os arquivos para enviar
+				{pasta === 'caso' && pastas.length
+					? 'Solte aqui ou sobre uma pasta'
+					: 'Solte os arquivos para enviar'}
 			</div>
 		{/if}
 		<Card.Header class="gap-3">
 			<Card.Title class="flex flex-wrap items-center gap-2">
-				{#if pasta === 'eventos'}
-					<Button variant="ghost" size="sm" class="-ml-2" onclick={() => (pasta = 'caso')}>
+				{#if pasta !== 'caso'}
+					<Button variant="ghost" size="sm" class="-ml-2" onclick={() => abrirPasta('caso')}>
 						<ChevronLeft class="h-4 w-4" /> Arquivos
 					</Button>
 					<span aria-hidden="true">/</span>
-					<span>Eventos ({itensEventos.length})</span>
+					{#if pasta === 'eventos'}
+						<span>Eventos ({itensEventos.length})</span>
+					{:else}
+						<span class="wrap-anywhere">
+							{pastaAtual?.nome} ({arquivosNaPasta(pasta)})
+						</span>
+					{/if}
 				{:else}
 					<span>Arquivos ({lista.length})</span>
 				{/if}
@@ -657,6 +816,16 @@
 					</Button>
 				</div>
 				{#if podeAnexar && pasta === 'caso'}
+					<Button
+						size="sm"
+						variant="outline"
+						onclick={() => (editandoPasta = { id: null, nome: '' })}
+						{...$soConsulta}
+					>
+						<FolderPlus class="mr-2 h-4 w-4" /> Nova pasta
+					</Button>
+				{/if}
+				{#if podeAnexar && editavel}
 					<Button size="sm" onclick={() => fileInput?.click()} {...$soConsulta}>
 						<Upload class="mr-2 h-4 w-4" /> Enviar
 					</Button>
@@ -704,6 +873,66 @@
 				</ul>
 			{/if}
 
+			{#if pasta === 'caso' && !busca}
+				{#each pastasOrdenadas as p (p.id)}
+					{@const quantos = arquivosNaPasta(p.id)}
+					<div
+						class={[
+							'flex w-full items-center gap-1 rounded-lg border pr-1 text-sm transition-colors hover:bg-muted/50',
+							pastaAlvo === p.id && 'relative z-20 border-primary bg-primary/10 ring-2 ring-primary'
+						]}
+						data-pasta={p.nome}
+						role="group"
+						aria-label={`Pasta ${p.nome}`}
+						ondragover={(e) => sobrePasta(e, p.id)}
+						ondragleave={(e) => saiuDaPasta(e, p.id)}
+						ondrop={(e) => soltarNaPasta(e, p.id)}
+					>
+						<button
+							type="button"
+							class="flex min-w-0 flex-1 items-center gap-3 p-3 text-left"
+							onclick={() => abrirPasta(p.id)}
+						>
+							<Folder class="h-5 w-5 shrink-0 text-muted-foreground" />
+							<span class="min-w-0 flex-1 wrap-anywhere">{p.nome}</span>
+							<span class="shrink-0 text-muted-foreground">
+								{quantos === 1 ? '1 arquivo' : `${quantos} arquivos`}
+							</span>
+						</button>
+						{#if podeGerirAnexos && !bloqueado}
+							<DropdownMenu.Root>
+								<DropdownMenu.Trigger>
+									{#snippet child({ props })}
+										<Button
+											{...props}
+											variant="ghost"
+											size="icon"
+											class="h-8 w-8 shrink-0"
+											aria-label={`Ações da pasta ${p.nome}`}
+										>
+											<EllipsisVertical class="h-4 w-4" />
+										</Button>
+									{/snippet}
+								</DropdownMenu.Trigger>
+								<DropdownMenu.Content align="end">
+									<DropdownMenu.Item onSelect={() => (editandoPasta = { id: p.id, nome: p.nome })}>
+										<Pencil /> Renomear
+									</DropdownMenu.Item>
+									<DropdownMenu.Item
+										variant="destructive"
+										disabled={quantos > 0}
+										onSelect={() => excluirPasta(p)}
+									>
+										<Trash2 />
+										{quantos > 0 ? 'Excluir (esvazie antes)' : 'Excluir'}
+									</DropdownMenu.Item>
+								</DropdownMenu.Content>
+							</DropdownMenu.Root>
+						{/if}
+					</div>
+				{/each}
+			{/if}
+
 			{#if pasta === 'caso' && itensEventos.length > 0 && !busca}
 				<button
 					type="button"
@@ -727,6 +956,11 @@
 						Nenhum arquivo encontrado para “{busca}”.
 					{:else if pasta === 'eventos'}
 						Nenhum anexo nos eventos deste caso.
+					{:else if typeof pasta === 'number'}
+						<p>Pasta vazia.</p>
+						{#if podeEnviar}<p>Arraste arquivos para cá, use “Enviar” ou “Mover para…”.</p>{/if}
+					{:else if pastas.length}
+						<p>Nenhum arquivo fora das pastas.</p>
 					{:else}
 						<p>Nenhum arquivo anexado a este caso.</p>
 						{#if podeEnviar}<p>Arraste arquivos para cá ou use “Enviar”.</p>{/if}
@@ -737,7 +971,7 @@
 					<Table.Root>
 						<Table.Header>
 							<Table.Row>
-								{#if pasta === 'caso'}
+								{#if editavel}
 									<Table.Head class="w-8">
 										<Checkbox
 											aria-label="Selecionar todos"
@@ -747,7 +981,7 @@
 										/>
 									</Table.Head>
 								{/if}
-								{#each [['nome', 'Nome', ''], ['tipo', 'Tipo', 'hidden sm:table-cell'], ['data', pasta === 'caso' ? 'Enviado' : 'Evento', 'hidden md:table-cell'], ['tamanho', 'Tamanho', 'hidden sm:table-cell']] as [valor, rotulo, classe] (valor)}
+								{#each [['nome', 'Nome', ''], ['tipo', 'Tipo', 'hidden sm:table-cell'], ['data', editavel ? 'Enviado' : 'Evento', 'hidden md:table-cell'], ['tamanho', 'Tamanho', 'hidden sm:table-cell']] as [valor, rotulo, classe] (valor)}
 									<Table.Head
 										class={classe}
 										aria-sort={ordem === valor
@@ -780,11 +1014,13 @@
 												{...props}
 												data-item
 												tabindex={0}
-												aria-selected={pasta === 'caso' ? selecionados.has(item.id) : undefined}
+												draggable={Boolean(item.arquivo && podeRenomear(item.arquivo))}
+												ondragstart={(e: DragEvent) => iniciarArraste(e, item)}
+												aria-selected={editavel ? selecionados.has(item.id) : undefined}
 												class="focus-visible:bg-muted/60 focus-visible:outline-none"
 												onkeydown={(e: KeyboardEvent) => teclado(e, item)}
 											>
-												{#if pasta === 'caso'}
+												{#if editavel}
 													<Table.Cell>
 														<Checkbox
 															aria-label={`Selecionar ${item.nome}`}
@@ -818,7 +1054,7 @@
 					</Table.Root>
 				</div>
 			{:else}
-				{#if pasta === 'caso' && selecionaveis.length}
+				{#if editavel && selecionaveis.length}
 					<label class="flex w-fit items-center gap-2 text-sm">
 						<Checkbox
 							checked={todosMarcados}
@@ -843,6 +1079,8 @@
 											{...props}
 											data-item
 											tabindex="0"
+											draggable={Boolean(item.arquivo && podeRenomear(item.arquivo))}
+											ondragstart={(e) => iniciarArraste(e, item)}
 											role="group"
 											aria-label={item.nome}
 											class={[
@@ -851,7 +1089,7 @@
 											]}
 											onkeydown={(e) => teclado(e, item)}
 										>
-											{#if pasta === 'caso'}
+											{#if editavel}
 												<Checkbox
 													class="absolute top-3 left-3"
 													aria-label={`Selecionar ${item.nome}`}
@@ -875,7 +1113,7 @@
 				{selecionados.size ? `${selecionados.size} selecionado(s)` : ''}
 			</p>
 
-			{#if selecionados.size > 0 && pasta === 'caso'}
+			{#if selecionados.size > 0 && editavel}
 				<div
 					class="sticky bottom-2 z-30 flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2 shadow-md"
 					data-testid="barra-selecao"
@@ -885,6 +1123,16 @@
 						<Download class="mr-1 h-4 w-4" />
 						{selecionados.size > 1 ? 'Baixar (.zip)' : 'Baixar'}
 					</Button>
+					{#if podeAnexar && destinosMover.length}
+						<Button
+							size="sm"
+							variant="outline"
+							onclick={() => (movendo = [...selecionados])}
+							{...$soConsulta}
+						>
+							<FolderInput class="mr-1 h-4 w-4" /> Mover
+						</Button>
+					{/if}
 					{#if podeGerirAnexos}
 						<Button
 							size="sm"
@@ -940,6 +1188,68 @@
 				</Button>
 			</Dialog.Footer>
 		</form>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root
+	open={editandoPasta !== null}
+	onOpenChange={(aberto) => {
+		if (!aberto) editandoPasta = null;
+	}}
+>
+	<Dialog.Content class="max-w-md">
+		<form onsubmit={salvarPasta} class="space-y-4">
+			<Dialog.Header>
+				<Dialog.Title>{editandoPasta?.id === null ? 'Nova pasta' : 'Renomear pasta'}</Dialog.Title>
+				<Dialog.Description>As pastas têm um nível só, sem subpastas.</Dialog.Description>
+			</Dialog.Header>
+			{#if editandoPasta}
+				<Input
+					aria-label="Nome da pasta"
+					maxlength={100}
+					required
+					bind:value={editandoPasta.nome}
+					{@attach (el: HTMLInputElement) => el.select()}
+				/>
+			{/if}
+			<Dialog.Footer>
+				<Button type="button" variant="outline" onclick={() => (editandoPasta = null)}>
+					Cancelar
+				</Button>
+				<Button type="submit" disabled={salvandoPasta || !editandoPasta?.nome.trim()}>
+					{salvandoPasta ? 'Salvando…' : editandoPasta?.id === null ? 'Criar' : 'Salvar'}
+				</Button>
+			</Dialog.Footer>
+		</form>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root
+	open={movendo !== null}
+	onOpenChange={(aberto) => {
+		if (!aberto) movendo = null;
+	}}
+>
+	<Dialog.Content class="max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>
+				{movendo?.length === 1 ? 'Mover arquivo para…' : `Mover ${movendo?.length} arquivos para…`}
+			</Dialog.Title>
+		</Dialog.Header>
+		<ul class="space-y-1" aria-label="Destinos">
+			{#each destinosMover as d (d.id ?? 'raiz')}
+				<li>
+					<button
+						type="button"
+						class="flex w-full items-center gap-3 rounded-md border p-2 text-left text-sm hover:bg-muted/50"
+						onclick={() => mover(d.id)}
+					>
+						<Folder class="h-4 w-4 shrink-0 text-muted-foreground" />
+						<span class="wrap-anywhere">{d.nome}</span>
+					</button>
+				</li>
+			{/each}
+		</ul>
 	</Dialog.Content>
 </Dialog.Root>
 

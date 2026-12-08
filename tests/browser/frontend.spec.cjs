@@ -3063,7 +3063,7 @@ test("todas: detalhe do caso desativa e explica os controles de gravação", asy
   await expect(editar).not.toHaveAttribute("href");
   await expect(editar).toHaveAttribute("title", AVISO_TODAS);
   // Cada seção fica numa aba: percorre todas, somando os controles bloqueados.
-  // Editar/inativar processo, editar/excluir lembrete. No navegador de arquivos,
+  // Editar/inativar processo, editar/excluir lembrete, Nova pasta. No navegador de arquivos,
   // substituir, renomear e excluir somem do menu do arquivo (conferido abaixo).
   const bloqueados = { Processos: 0, Arquivos: 0, Lembretes: 0, Eventos: 0 };
   for (const [secao, nome] of [["Processos", "Novo Processo"], ["Arquivos", "Enviar"], ["Lembretes", "Novo Lembrete"], ["Eventos", "Novo Evento"]]) {
@@ -3074,6 +3074,9 @@ test("todas: detalhe do caso desativa e explica os controles de gravação", asy
     bloqueados[secao] = await page.locator(`main button[title*="só para consulta"]`).count();
     // Consultar continua liberado.
     if (secao === "Arquivos") {
+      const novaPasta = page.getByRole("button", { name: "Nova pasta" });
+      await expect(novaPasta).toBeDisabled();
+      await expect(novaPasta).toHaveAttribute("title", AVISO_TODAS);
       await page.getByRole("button", { name: "Ações de abc_peticao.pdf" }).click();
       await expect(page.getByRole("menuitem", { name: "Baixar" })).toBeEnabled();
       for (const gravacao of ["Renomear", "Substituir", "Excluir"])
@@ -3081,7 +3084,7 @@ test("todas: detalhe do caso desativa e explica os controles de gravação", asy
       await page.keyboard.press("Escape");
     }
   }
-  expect(Object.values(bloqueados).reduce((a, b) => a + b, 0)).toBe(8);
+  expect(Object.values(bloqueados).reduce((a, b) => a + b, 0)).toBe(9);
   // O motivo aparece ao passar o mouse, e o clique não faz nada.
   await expect(editar).toHaveCSS("pointer-events", "auto");
   await expect(page.getByRole("button", { name: "Novo Evento" })).toHaveCSS("pointer-events", "auto");
@@ -4422,14 +4425,20 @@ async function setupArquivos(page, { urole = "admin", arquivos = ARQUIVOS_NAVEGA
         headers: { "content-type": "application/octet-stream" } });
     }
     if (req.method() === "POST") {
-      const nome = /filename="([^"]+)"/.exec(req.postDataBuffer().toString("latin1"))[1];
-      const novo = arquivoFicticio(++proximoId, Buffer.from(nome, "latin1").toString("utf8"));
+      const corpo = req.postDataBuffer().toString("latin1");
+      const nome = /filename="([^"]+)"/.exec(corpo)[1];
+      const idPasta = /name="id_pasta"\r\n\r\n(\d+)/.exec(corpo)?.[1];
+      const novo = arquivoFicticio(++proximoId, Buffer.from(nome, "latin1").toString("utf8"),
+        { id_pasta: idPasta ? Number(idPasta) : null });
       return route.fulfill({ status: 201, json: { success: true, data: novo } });
     }
     const id = Number(caminho.split("/")[1]);
     if (req.method() === "PATCH") {
       const base = arquivos.find((a) => a.id === id);
-      return route.fulfill({ json: { success: true, data: { ...base, nome: `${req.postDataJSON().nome}.pdf` } } });
+      const corpo = req.postDataJSON();
+      if ("id_pasta" in corpo)
+        return route.fulfill({ json: { success: true, data: { ...base, id_pasta: corpo.id_pasta } } });
+      return route.fulfill({ json: { success: true, data: { ...base, nome: `${corpo.nome}.pdf` } } });
     }
     if (req.method() === "DELETE")
       return id === 2
@@ -4632,6 +4641,9 @@ test("arquivos: renomear segue o papel e o autor; colaborador de projeto só con
   const campo = page.getByRole("textbox", { name: "Novo nome" });
   await expect(campo).toHaveValue("Petição inicial.pdf");
   // Só o nome vem selecionado; digitar troca o nome e mantém a extensão.
+  await expect
+    .poll(() => campo.evaluate((el) => [el.selectionStart, el.selectionEnd]))
+    .toEqual([0, "Petição inicial".length]);
   await page.keyboard.type("Inicial assinada");
   await expect(campo).toHaveValue("Inicial assinada.pdf");
   await campo.fill("Inicial assinada");
@@ -4682,3 +4694,137 @@ test("arquivos: celular 390 px em lista e grade, sem rolagem lateral, barra de s
   expect(await barraNaFrente()).toBe(true);
   expect(errors).toEqual([]);
 });
+
+// --- Pastas da aba Arquivos (um nível só) ------------------------------------
+async function setupPastas(page, { urole = "admin" } = {}) {
+  const arquivos = ARQUIVOS_NAVEGADOR.map((a) => (a.id === 2 ? { ...a, id_pasta: 7 } : a));
+  const contexto = await setupArquivos(page, { urole, arquivos });
+  let pastas = [
+    { id: 7, id_caso: 21, nome: "Provas", criado_em: "Tue, 03 Nov 2026 12:00:00 GMT", id_criado_por: 1 },
+    { id: 8, id_caso: 21, nome: "Petições", criado_em: "Tue, 03 Nov 2026 12:00:00 GMT", id_criado_por: 1 },
+  ];
+  await page.route(/\/api\/caso\/21\/pastas(\/\d+)?$/, async (route) => {
+    const req = route.request();
+    const caminho = new URL(req.url()).pathname.replace("/api/caso/21/", "");
+    contexto.chamadas.push(`${req.method()} ${caminho}${req.method() === "GET" ? "" : ` ${req.postData() ?? ""}`}`);
+    if (req.method() === "GET") return route.fulfill({ json: { success: true, data: { pastas } } });
+    if (req.method() === "POST") {
+      const nova = { ...pastas[0], id: 9, nome: req.postDataJSON().nome };
+      pastas = [...pastas, nova];
+      return route.fulfill({ status: 201, json: { success: true, data: nova } });
+    }
+    const id = Number(caminho.split("/")[1]);
+    pastas = pastas.filter((p) => p.id !== id);
+    return route.fulfill({ json: { success: true, data: null } });
+  });
+  return contexto;
+}
+
+const linhaPasta = (page, nome) => page.locator(`[data-pasta="${nome}"]`);
+
+test("pastas: criar, abrir, mover, enviar dentro e excluir só vazia", async ({ page }) => {
+  const { errors, chamadas } = await setupPastas(page);
+  await page.goto("/casos/21?aba=arquivos");
+  await expect(linhaPasta(page, "Provas")).toContainText("1 arquivo");
+  await expect(linhaPasta(page, "Petições")).toContainText("0 arquivos");
+  // Pastas em ordem de nome; o arquivo da pasta não aparece na raiz.
+  await expect(page.locator("[data-pasta]")).toHaveText([/Petições/, /Provas/]);
+  await expect(linhaArquivo(page, "Procuração.pdf")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Nova pasta" }).click();
+  await page.getByRole("textbox", { name: "Nome da pasta" }).fill("Recursos");
+  await page.getByRole("button", { name: "Criar" }).click();
+  await expect(linhaPasta(page, "Recursos")).toBeVisible();
+  expect(chamadas).toContain('POST pastas {"nome":"Recursos"}');
+
+  await page.getByRole("button", { name: "Ações de Petição inicial.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Mover para…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Provas" }).click();
+  await expect(linhaArquivo(page, "Petição inicial.pdf")).toHaveCount(0);
+  await expect(linhaPasta(page, "Provas")).toContainText("2 arquivos");
+  expect(chamadas).toContain("PATCH arquivos/1");
+
+  await linhaPasta(page, "Provas").getByRole("button", { name: /^Provas/ }).click();
+  await expect(page.getByText("Provas (2)")).toBeVisible();
+  await expect(linhaArquivo(page, "Procuração.pdf")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Nova pasta" })).toHaveCount(0);
+  await page.getByTestId("input-envio").setInputFiles({ name: "Laudo.pdf", mimeType: "application/pdf", buffer: PDF_FALSO });
+  await expect(linhaArquivo(page, "Laudo.pdf")).toBeVisible();
+  await expect(page.getByText("Provas (3)")).toBeVisible();
+
+  // Volta para a raiz: a pasta cheia não oferece excluir; a vazia sai.
+  await page.getByTestId("navegador-arquivos").getByRole("button", { name: "Arquivos" }).click();
+  await page.getByRole("button", { name: "Ações da pasta Provas" }).click();
+  await expect(page.getByRole("menuitem", { name: "Excluir (esvazie antes)" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Ações da pasta Petições" }).click();
+  await page.getByRole("menuitem", { name: "Excluir", exact: true }).click();
+  await expect(linhaPasta(page, "Petições")).toHaveCount(0);
+  expect(chamadas).toContain("DELETE pastas/8 ");
+  expect(chamadas.filter((c) => c.startsWith("DELETE pastas/7"))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("pastas: mover em lote pela barra de seleção", async ({ page }) => {
+  const { errors, chamadas } = await setupPastas(page);
+  await page.goto("/casos/21?aba=arquivos");
+  await page.getByRole("checkbox", { name: "Selecionar Petição inicial.pdf" }).click();
+  await page.getByRole("checkbox", { name: "Selecionar Foto do documento.png" }).click();
+  await page.getByTestId("barra-selecao").getByRole("button", { name: "Mover" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Mover 2 arquivos para…");
+  // Na raiz, a própria raiz não é destino.
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Raiz do caso" })).toHaveCount(0);
+  await page.getByRole("dialog").getByRole("button", { name: "Petições" }).click();
+  await expect(linhaPasta(page, "Petições")).toContainText("2 arquivos");
+  await expect(page.getByTestId("barra-selecao")).toHaveCount(0);
+  expect(chamadas.filter((c) => c.startsWith("PATCH"))).toEqual(["PATCH arquivos/1", "PATCH arquivos/3"]);
+  expect(errors).toEqual([]);
+});
+
+test("pastas: arrastar do computador para a pasta envia para ela; arrastar arquivo do caso move", async ({ page }) => {
+  const { errors, chamadas } = await setupPastas(page);
+  await page.goto("/casos/21?aba=arquivos");
+  const peticoes = linhaPasta(page, "Petições");
+  const dt = await page.evaluateHandle(() => {
+    const d = new DataTransfer();
+    d.items.add(new File(["%PDF-1.4 apelacao"], "Apelação.pdf", { type: "application/pdf" }));
+    return d;
+  });
+  await page.getByTestId("navegador-arquivos").dispatchEvent("dragenter", { dataTransfer: dt });
+  await expect(page.getByText("Solte aqui ou sobre uma pasta")).toBeVisible();
+  await peticoes.dispatchEvent("dragover", { dataTransfer: dt });
+  await expect(peticoes).toHaveClass(/ring-primary/);
+  await peticoes.dispatchEvent("drop", { dataTransfer: dt });
+  await expect(peticoes).toContainText("1 arquivo");
+  await expect(page.getByText("Solte aqui ou sobre uma pasta")).toHaveCount(0);
+  // Foi para a pasta, não para a raiz.
+  await expect(linhaArquivo(page, "Apelação.pdf")).toHaveCount(0);
+  expect(chamadas.filter((c) => c.startsWith("POST"))).toEqual(["POST arquivos"]);
+
+  // Dois arquivos selecionados arrastados juntos para Provas.
+  await page.getByRole("checkbox", { name: "Selecionar Petição inicial.pdf" }).click();
+  await page.getByRole("checkbox", { name: "Selecionar Foto do documento.png" }).click();
+  const interno = await page.evaluateHandle(() => new DataTransfer());
+  await linhaArquivo(page, "Petição inicial.pdf").dispatchEvent("dragstart", { dataTransfer: interno });
+  await linhaPasta(page, "Provas").dispatchEvent("dragover", { dataTransfer: interno });
+  await linhaPasta(page, "Provas").dispatchEvent("drop", { dataTransfer: interno });
+  await expect(linhaPasta(page, "Provas")).toContainText("3 arquivos");
+  expect(chamadas.filter((c) => c.startsWith("PATCH"))).toEqual(["PATCH arquivos/1", "PATCH arquivos/3"]);
+  expect(errors).toEqual([]);
+});
+
+for (const [urole, cria, gere] of [["estag_direito", true, false], ["colab_proj", false, false]]) {
+  test(`pastas: ${urole} ${cria ? "cria pasta, mas não renomeia nem exclui" : "só consulta"}`, async ({ page }) => {
+    const { errors } = await setupPastas(page, { urole });
+    await page.goto("/casos/21?aba=arquivos");
+    await expect(linhaPasta(page, "Provas")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Nova pasta" })).toHaveCount(cria ? 1 : 0);
+    await expect(page.getByRole("button", { name: "Ações da pasta Provas" })).toHaveCount(gere ? 1 : 0);
+    // Procuração.pdf é de outro autor: sem "Mover para…".
+    await linhaPasta(page, "Provas").getByRole("button", { name: /^Provas/ }).click();
+    await page.getByRole("button", { name: "Ações de Procuração.pdf" }).click();
+    await expect(page.getByRole("menuitem", { name: "Baixar" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Mover para…" })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
