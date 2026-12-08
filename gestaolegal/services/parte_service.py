@@ -164,10 +164,20 @@ class ParteService:
             saida["cpf"] = saida["cnpj"] = None
         return saida
 
-    def detalhe(self, id_parte: int, user: UserInfo) -> dict[str, Any]:
-        parte = self.repo.por_id(id_parte)
-        if parte is None:
+    def _exigir_leitura(self, id_parte: int, user: UserInfo) -> None:
+        """Participante só abre parte de processo dos seus casos (decisão do
+        dono sobre a F1 do PR #472); os demais papéis, qualquer parte do tenant."""
+        if not self.repo.ids_existentes({id_parte}):
             raise NotFoundException(resource="Parte", resource_id=id_parte)
+        if user.urole in PAPEIS_PARTICIPANTE and not self.repo.em_caso_do_participante(
+            id_parte, user.id
+        ):
+            raise ForbiddenException()
+
+    def detalhe(self, id_parte: int, user: UserInfo) -> dict[str, Any]:
+        self._exigir_leitura(id_parte, user)
+        parte = self.repo.por_id(id_parte)
+        assert parte is not None
         saida = self._saida(parte, user)
         saida["nomes"] = self.repo.nomes(id_parte)
         return saida
@@ -462,9 +472,8 @@ class ParteService:
 
     # --- variações do nome (§2.3) --------------------------------------------
 
-    def nomes(self, id_parte: int) -> list[dict[str, Any]]:
-        if not self.repo.ids_existentes({id_parte}):
-            raise NotFoundException(resource="Parte", resource_id=id_parte)
+    def nomes(self, id_parte: int, user: UserInfo) -> list[dict[str, Any]]:
+        self._exigir_leitura(id_parte, user)
         return self.repo.nomes(id_parte)
 
     def adicionar_nome(self, id_parte: int, nome: Any, origem: str, user: UserInfo | None = None) -> list[dict[str, Any]]:
@@ -554,8 +563,7 @@ class ParteService:
     def processos(self, id_parte: int, user: UserInfo, unidades: list[int]) -> dict[str, Any]:
         """Processos visíveis da parte; dos outros, só a contagem (plano, P3)."""
         visiveis = self._visiveis(user, unidades)
-        if not self.repo.ids_existentes({id_parte}):
-            raise NotFoundException(resource="Parte", resource_id=id_parte)
+        self._exigir_leitura(id_parte, user)
         vinculos, outras = self.repo.processos_da_parte(id_parte, visiveis)
         for v in vinculos:
             v["status"] = bool(v["status"])

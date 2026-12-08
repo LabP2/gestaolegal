@@ -162,9 +162,13 @@ def test_estagiario_ve_so_partes_dos_processos_dos_seus_casos(client, auth_heade
     processos = get_success_data(client.get(f"/api/partes/{no_caso['id']}/processos", headers=estag["h"]))
     assert [p["id_processo"] for p in processos["processos"]] == [get_success_data(r)["id"]]
     assert processos["outras"] == 1
-    alheia = get_success_data(client.get(
-        f"/api/partes/{sem_caso['parte']['id']}/processos", headers=estag["h"]))
-    assert alheia == {"processos": [], "outras": 1}
+    # Parte fora dos seus casos: nem ficha, nem processos, nem variações (F1 do PR #472).
+    id_alheia = sem_caso["parte"]["id"]
+    for sufixo in ("", "/processos", "/nomes"):
+        r = client.get(f"/api/partes/{id_alheia}{sufixo}", headers=estag["h"])
+        assert r.status_code == 403, (sufixo, r.get_json())
+    assert client.get(f"/api/partes/{no_caso['id']}", headers=estag["h"]).status_code == 200
+    assert client.get(f"/api/partes/{id_alheia}", headers=auth_headers).status_code == 200
 
 
 def test_outro_tenant_nao_ve_e_papeis_sem_acesso(client, auth_headers, app):
@@ -202,3 +206,14 @@ def _apagar_usuario(email: str) -> None:
             session.commit()
     finally:
         session.close()
+
+
+def test_colaborador_externo_nao_abre_parte_fora_dos_seus_casos(client, auth_headers, app):
+    from .conftest import criar_usuario, headers_para
+
+    with app.app_context():
+        criar_usuario("colab.ext.partes@gl.com", "senha12345", "colab_ext", "Colab externo")
+    h = headers_para(client, "colab.ext.partes@gl.com", "senha12345")
+    parte = criar_parte(client, auth_headers)["parte"]
+    for sufixo in ("", "/processos", "/nomes"):
+        assert client.get(f"/api/partes/{parte['id']}{sufixo}", headers=h).status_code == 403

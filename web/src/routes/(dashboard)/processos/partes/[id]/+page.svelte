@@ -45,8 +45,9 @@
 				{#if parte.sem_triagem}<Badge variant="outline">Sem triagem</Badge>{/if}
 			</div>
 		</div>
-		{#if parte.pode_editar}
-			<Button onclick={() => (editando = true)} {...$soConsulta}>
+		<!-- "Todas as unidades" é só consulta: o botão some, em vez de ficar desativado. -->
+		{#if parte.pode_editar && !$soConsulta.disabled}
+			<Button onclick={() => (editando = true)}>
 				<Pencil class="mr-2 h-4 w-4" />
 				Editar parte
 			</Button>

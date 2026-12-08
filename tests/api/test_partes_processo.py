@@ -466,8 +466,8 @@ def test_null_explicito_limpa_e_ausente_mantem(client, auth_headers):
 def test_estagiario_so_edita_partes_dos_seus_casos(client, auth_headers, papeis):
     estag = papeis["estag_direito"]
     alheia = criar_parte(client, auth_headers)["parte"]
-    detalhe = get_success_data(client.get(f"/api/partes/{alheia['id']}", headers=estag["h"]))
-    assert detalhe["pode_editar"] is False
+    # Fora dos seus casos, nem abre a parte (decisão do dono, PR #472).
+    assert client.get(f"/api/partes/{alheia['id']}", headers=estag["h"]).status_code == 403
     r = client.put(f"/api/partes/{alheia['id']}", headers=estag["h"], json={"obs": "x"})
     assert r.status_code == 403
 
@@ -479,6 +479,8 @@ def test_estagiario_so_edita_partes_dos_seus_casos(client, auth_headers, papeis)
     assert r.status_code == 201, r.get_json()
     r = client.put(f"/api/partes/{alheia['id']}", headers=estag["h"], json={"obs": "agora pode"})
     assert r.status_code == 200, r.get_json()
+    detalhe = get_success_data(client.get(f"/api/partes/{alheia['id']}", headers=estag["h"]))
+    assert detalhe["pode_editar"] is True
 
 
 def test_renomear_guarda_nome_antigo_como_variacao_quando_ja_ha_variacoes(client, auth_headers):
@@ -526,9 +528,9 @@ def test_variacoes_da_parte_sem_atendido(client, auth_headers, papeis):
     # Repetida (ou igual ao próprio nome, sem caixa nem acento) é recusada.
     assert client.post(url, json={"nome": "bf sigla"}, headers=auth_headers).status_code == 400
     assert client.post(url, json={"nome": adv["nome"].upper()}, headers=auth_headers).status_code == 400
-    # Quem não edita a parte (estagiário fora dos casos dela) lê, mas não grava.
+    # Estagiário fora dos casos dela não lê nem grava (decisão do dono, PR #472).
     estag = papeis["estag_direito"]["h"]
-    assert [n["nome"] for n in get_success_data(client.get(url, headers=estag))] == ["BF Sigla"]
+    assert client.get(url, headers=estag).status_code == 403
     assert client.post(url, json={"nome": "Outra"}, headers=estag).status_code == 403
     assert client.delete(f"{url}/{nome['id']}", headers=estag).status_code == 403
     assert client.delete(f"{url}/{nome['id']}", headers=auth_headers).status_code == 200

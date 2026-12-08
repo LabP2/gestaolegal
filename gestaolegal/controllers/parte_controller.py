@@ -125,7 +125,7 @@ def auditoria(id: int):
 @parte_controller.route("/<int:id>/nomes", methods=["GET"])
 @authorized(*PAPEIS_LEITURA)
 def listar_nomes(id: int):
-    return success_response(data=ParteService().nomes(id))
+    return success_response(data=ParteService().nomes(id, RequestContext.get_current_user()))
 
 
 @parte_controller.route("/<int:id>/nomes", methods=["POST"])

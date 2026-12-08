@@ -31,7 +31,8 @@ muda as regras de serviço de lá; só expõe o catálogo numa lista e numa pág
 - "Todas as unidades": a lista e o detalhe funcionam (só leitura, como a lista
   de processos). Editar, ligar, desvincular e variações já recusam nesse modo
   (`_exigir_edicao` chama `get_unidade_ativa()`); a tela esconde os botões
-  quando o seletor está em "Todas", em vez de mostrar o erro.
+  quando o seletor está em "Todas" (o botão "Editar parte" da ficha some, não
+  fica desativado).
 
 ## 3. Lista (`/processos/partes`)
 
@@ -101,9 +102,13 @@ catálogo navegável), então:
   polo ou lado de processo de outra unidade.
 - **Lista**: proposta (P3) é listar as partes que têm ao menos um processo
   visível ao usuário, mais as órfãs para `PAPEIS_SEM_CASO`. Assim um
-  estagiário de Nova Lima não navega pelas partes de Belo Horizonte, e o
-  `GET /api/partes/<id>` direto (que continua como está, usado pelo DJEN e
-  pelo editor) não é o caminho da tela.
+  estagiário de Nova Lima não navega pelas partes de Belo Horizonte.
+- **Acesso direto** (decisão do dono depois do teste no navegador, F1 do
+  PR #472, substitui a recomendação P7): `estag_direito` e `colab_ext` só abrem
+  parte que está em processo de caso de que participam. Fora disso,
+  `GET /api/partes/<id>`, `/processos` e `/nomes` respondem **403** (a parte de
+  outro NPJ continua 404) e a ficha mostra "Acesso negado". Os demais papéis
+  continuam abrindo qualquer parte do tenant.
 - **Documento**: mascarado na lista para todos; inteiro só no detalhe e só
   com `pode_editar` (regra atual). CPF/CNPJ completos na auditoria: só admin
   (decisão 14, já vale).
@@ -196,4 +201,4 @@ de editar.
 | P4 | Mesclar duplicadas entra agora? | Não; fase posterior, junto com a revisão manual (fase 4 do plano de origem). |
 | P5 | O diálogo passa a oferecer "Ligar a atendido"? | Sim, numa fase 2 da tela, para `PAPEIS_SEM_CASO`; a API já existe e audita. |
 | P6 | Destacar parte que aparece como representada e como adversária? | Sim, só como selo visual na lista; o alerta de conflito completo segue "depois" (decisão 12). |
-| P7 | `GET /api/partes/<id>` direto continua aberto a qualquer papel de leitura para qualquer parte do tenant? | Manter nesta entrega (DJEN e editor dependem); revisar junto com P3 se o dono quiser fechar também. |
+| P7 | `GET /api/partes/<id>` direto continua aberto a qualquer papel de leitura para qualquer parte do tenant? | ~~Manter nesta entrega~~. **Decidido depois do teste no navegador: fechar** para `estag_direito` e `colab_ext` fora dos seus casos (403), incluindo `/processos` e `/nomes`; ver §5. |

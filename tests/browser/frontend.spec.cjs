@@ -1053,10 +1053,11 @@ async function telaPartes(page, overrides = {}) {
     const req = route.request();
     const [, id, resto] = new URL(req.url()).pathname.match(/\/api\/partes\/(\d+)(\/.*)?$/);
     chamadas.push({ metodo: req.method(), caminho: resto ?? "", corpo: req.postDataJSON?.() ?? null });
-    const estag = ctx.db.user.urole === "estag_direito";
+    // Estagiário: a 5 é de processo fora dos seus casos (403); a 6, de um caso dele.
+    if (ctx.db.user.urole === "estag_direito" && id === "5")
+      return route.fulfill({ status: 403, json: { success: false, error: { message: "Acesso negado" } } });
     const base = { 5: parteSemAtendido, 6: parteLigada }[id];
-    let data = { ...base, nome, nomes: [{ id: 1, nome: "BF Sigla" }],
-      ...(estag ? { pode_editar: false, cpf: null, cnpj: null } : {}) };
+    let data = { ...base, nome: id === "5" ? nome : base.nome, nomes: [{ id: 1, nome: "BF Sigla" }] };
     if (req.method() === "PUT") {
       nome = req.postDataJSON().nome ?? nome;
       data = { parte: { ...data, nome }, aviso: null };
@@ -1165,17 +1166,29 @@ test("tela Partes: parte já ligada não oferece ligar a atendido", async ({ pag
   await expect(page.getByLabel("Ligar a um atendido")).toHaveCount(0);
 });
 
-test("tela Partes: estagiário vê a ficha sem documento, edição nem histórico", async ({ page }) => {
-  const { chamadas, errors } = await telaPartes(page, { user: { ...user, urole: "estag_direito" } });
+test("tela Partes: estagiário não abre parte fora dos seus casos; na dele edita sem histórico", async ({ page }) => {
+  const { chamadas } = await telaPartes(page, { user: { ...user, urole: "estag_direito" } });
   await page.goto("/processos/partes/5");
-  await expect(page.getByRole("heading", { name: "Banco Fictício" })).toBeVisible();
-  await expect(page.getByText("visível só para quem pode editar a parte")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Editar parte" })).toHaveCount(0);
+  await expect(page.getByText("Acesso negado").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Banco Fictício" })).toHaveCount(0);
+  await page.goto("/processos/partes/6");
+  await expect(page.getByRole("heading", { name: "Pessoa Teste" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar parte" })).toBeVisible();
   await expect(page.getByText("Histórico")).toHaveCount(0);
   expect(chamadas.filter((c) => c.caminho === "/auditoria")).toEqual([]);
   await page.goto("/processos/partes");
   await expect(page.getByLabel("Sem processo")).toHaveCount(0);
-  expect(errors).toEqual([]);
+});
+
+test("tela Partes: em Todas as unidades a ficha não mostra o botão Editar parte", async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: "Nova Lima", sigla: "NL", ativa: true }];
+  await telaPartes(page, { user: { ...user, unidades: duas } });
+  await page.addInitScript(() => localStorage.setItem("unidade_ativa", "todas"));
+  await page.goto("/processos/partes/5");
+  await expect(page.getByRole("heading", { name: "Banco Fictício" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar parte" })).toHaveCount(0);
+  // Garante que o modo está de fato ativo (o teste não passa por acaso).
+  await expect(page.getByText("Todas as unidades").first()).toBeVisible();
 });
 
 for (const tipo of ['oab', 'parte', 'processo']) {
@@ -2549,7 +2562,7 @@ test("dashboard: papel sem acesso não vê menu e recebe 403", async ({ page }) 
   await expect(page.getByRole("link", { name: "Notificações" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Dashboard" })).toHaveCount(0);
   await page.goto("/dashboard");
-  await expect(page.getByText("Acesso negado")).toBeVisible();
+  await expect(page.getByText("Acesso negado").first()).toBeVisible();
   expect(consultas).toHaveLength(0);
 });
 
