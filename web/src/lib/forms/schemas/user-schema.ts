@@ -88,7 +88,7 @@ const baseUserFormSchema = z
 
 		estado: z
 			.string()
-			.max(50, 'Estado deve ter no máximo 50 caracteres')
+			.max(100, 'Estado deve ter no máximo 100 caracteres')
 			.nonempty('Estado é obrigatório'),
 
 		data_entrada: z.string().nonempty('Data de entrada é obrigatória'),
@@ -109,7 +109,7 @@ const baseUserFormSchema = z
 
 		suplente: z.string().max(30, 'Suplente deve ter no máximo 30 caracteres').nullish(),
 
-		ferias: z.string().max(100, 'Férias deve ter no máximo 100 caracteres').nullish(),
+		ferias: z.string().max(150, 'Férias deve ter no máximo 150 caracteres').nullish(),
 
 		cert_atuacao_DAJ: z.enum(YES_NO_VALUES, {
 			error: 'Selecione se possui certificado de atuação'

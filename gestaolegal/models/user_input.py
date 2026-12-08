@@ -18,7 +18,7 @@ class UserCreateInput(BaseModel):
     telefone: str | None = Field(max_length=18)
     celular: str = Field(max_length=18)
     oab: str | None = Field(max_length=30)
-    obs: str | None
+    obs: str | None = Field(max_length=1000)
     data_entrada: str
     data_saida: str | None
     matricula: str | None = Field(max_length=45)
@@ -55,7 +55,7 @@ class UserUpdateInput(BaseModel):
     telefone: str | None = Field(default=None, max_length=18)
     celular: str | None = Field(default=None, max_length=18)
     oab: str | None = Field(default=None, max_length=30)
-    obs: str | None = None
+    obs: str | None = Field(default=None, max_length=1000)
     data_entrada: str | None = None
     data_saida: str | None = None
     matricula: str | None = Field(default=None, max_length=45)

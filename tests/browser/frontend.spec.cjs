@@ -380,6 +380,20 @@ test("usuário: nome acima de 60 caracteres é barrado na tela ao criar e ao edi
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0].body.nome).toBe("N".repeat(60));
 });
+test("perfil comum: /usuarios/eu/editar traz o endereço e salva por PUT /api/user/me", async ({ page }) => {
+  const { writes, errors } = await setup(page, { user: { ...user, urole: "estag_direito" } });
+  await page.goto("/usuarios/eu/editar");
+  await expect(page.locator("[name=logradouro]")).toHaveValue(endereco.logradouro);
+  await expect(page.locator("[name=cep]")).toHaveValue(endereco.cep);
+  await page.locator("[name=nome]").fill("Estagiária Revisada");
+  await page.locator("button[type=submit]").click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].path).toBe("/api/user/me");
+  expect(writes[0].body.nome).toBe("Estagiária Revisada");
+  expect(writes[0].body.logradouro).toBe(endereco.logradouro);
+  await expect(page).not.toHaveURL(/\/editar$/);
+  expect(errors).toEqual([]);
+});
 test("usuários: desativar sem data de desligamento não envia a data", async ({ page }) => {
   const chamadas = await setupListaUsuarios(page);
   await page.goto("/usuarios?search=Outra&show_inactive=true&funcao=all");
