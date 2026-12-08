@@ -135,8 +135,15 @@ def register_error_handlers(app: Flask) -> None:
                 }
             )
 
+        # Texto longo demais é o erro que o usuário corrige sozinho: o toast diz qual campo.
+        longo = next((er for er in e.errors() if er["type"] == "string_too_long"), None)
         return error_response(
-            message="Erro de validação nos dados enviados",
+            message=(
+                f"O campo {'.'.join(str(loc) for loc in longo['loc'])} deve ter no "
+                f"máximo {longo['ctx']['max_length']} caracteres"
+                if longo
+                else "Erro de validação nos dados enviados"
+            ),
             error_code="VALIDATION_ERROR",
             details={"errors": errors},
             status_code=400,
