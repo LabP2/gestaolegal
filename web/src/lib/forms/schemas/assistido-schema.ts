@@ -142,11 +142,14 @@ const assistidoFieldsSchema = z
 
 		possui_veiculos: z.boolean(),
 
-		possui_veiculos_obs: z.string().max(200, 'Observação muito longa').nullish(),
+		possui_veiculos_obs: z
+			.string()
+			.max(100, 'Observação deve ter no máximo 100 caracteres')
+			.nullish(),
 
 		quantos_veiculos: z.number().min(0).nullish(),
 
-		ano_veiculo: z.string().max(20, 'Ano muito longo').nullish(),
+		ano_veiculo: z.string().max(5, 'Ano deve ter no máximo 5 caracteres').nullish(),
 
 		doenca_grave_familia: z.enum(['sim', 'nao'], {
 			error: 'Selecione se há doença grave na família'
@@ -161,7 +164,10 @@ const assistidoFieldsSchema = z
 			)
 			.nullish(),
 
-		pessoa_doente_obs: z.string().max(200, 'Observação muito longa').nullish(),
+		pessoa_doente_obs: z
+			.string()
+			.max(100, 'Observação deve ter no máximo 100 caracteres')
+			.nullish(),
 
 		gastos_medicacao: z.number().min(0).nullish(),
 

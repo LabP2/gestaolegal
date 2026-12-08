@@ -10,6 +10,7 @@
 		type AssistidoCreateFormData
 	} from './schemas/assistido-schema';
 	import { SimpleInput, SimpleSelect, SimpleTextArea } from '#lib/components/forms/index.ts';
+	import SimpleCurrencyInput from '#lib/components/forms/simple-currency-input.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { api } from '#lib/api-client.ts';
@@ -170,22 +171,18 @@
 			<Card.Title>Informações Financeiras</Card.Title>
 		</Card.Header>
 		<Card.Content class="grid gap-4 md:grid-cols-2">
-			<SimpleInput
+			<SimpleCurrencyInput
 				label="Salário (R$)"
 				name="salario"
-				type="number"
 				{form}
 				bind:value={$formData.salario}
-				placeholder="0.00"
 			/>
 
-			<SimpleInput
+			<SimpleCurrencyInput
 				label="Renda Familiar (R$)"
 				name="renda_familiar"
-				type="number"
 				{form}
 				bind:value={$formData.renda_familiar}
-				placeholder="0.00"
 			/>
 
 			<SimpleSelect
@@ -335,7 +332,7 @@
 						name="ano_veiculo"
 						{form}
 						bind:value={$formData.ano_veiculo}
-						placeholder="Ex: 2020, 2018"
+						placeholder="Ex: 2020"
 					/>
 
 					<div class="md:col-span-2">
@@ -388,13 +385,11 @@
 						placeholder="Selecione"
 					/>
 
-					<SimpleInput
+					<SimpleCurrencyInput
 						label="Gastos com Medicação (R$)"
 						name="gastos_medicacao"
-						type="number"
 						{form}
 						bind:value={$formData.gastos_medicacao}
-						placeholder="0.00"
 					/>
 
 					<div class="md:col-span-2">
