@@ -18,7 +18,7 @@
 	import { filesProxy } from 'sveltekit-superforms';
 	import { toast } from 'svelte-sonner';
 	import UsuarioSelectorDialog from '#lib/components/usuario-selector-dialog.svelte';
-	import type { User } from '#lib/types/index.ts';
+	import type { User, UsuarioResumo } from '#lib/types/index.ts';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
 	import X from '@lucide/svelte/icons/x';
 	import { api } from '#lib/api-client.ts';
@@ -94,7 +94,7 @@
 
 	const eventoFile = filesProxy(form, 'arquivos');
 
-	let selectedUsuario = $state<User | null>(evento.usuario_responsavel || null);
+	let selectedUsuario = $state<UsuarioResumo | null>(evento.usuario_responsavel || null);
 
 	function handleUsuarioSelected(usuario: User | null) {
 		selectedUsuario = usuario;

@@ -17,7 +17,7 @@ from gestaolegal.exceptions import (
 from gestaolegal.models.caso import Caso
 from gestaolegal.models.evento import Evento, ListEvento, ArquivoEvento
 from gestaolegal.models.evento_input import EventoCreateInput, EventoUpdateInput
-from gestaolegal.models.user import UserInfo
+from gestaolegal.models.user import UserInfo, UsuarioResumo
 from gestaolegal.services import private_file_storage
 from gestaolegal.services.notificacao_service import NotificacaoService
 from gestaolegal.repositories.caso_repository import CasoRepository
@@ -403,7 +403,7 @@ class EventoService:
                 f"continua no volume ({e})"
             )
 
-    def __get_user_map(self, eventos: list[Evento]) -> dict[int, UserInfo]:
+    def __get_user_map(self, eventos: list[Evento]) -> dict[int, UsuarioResumo]:
         user_ids: set[int] = set()
         for evento in eventos:
             if evento.id_criado_por is not None:
@@ -412,10 +412,10 @@ class EventoService:
                 user_ids.add(evento.id_usuario_responsavel)
 
         users = self.user_repository.get_by_ids(list(user_ids))
-        user_map: dict[int, UserInfo] = {}
+        user_map: dict[int, UsuarioResumo] = {}
         for user in users:
             if user.id is None:
                 continue
-            user_map[user.id] = user.to_info()
+            user_map[user.id] = user.to_resumo()
 
         return user_map

@@ -49,7 +49,7 @@ class LembreteService:
             )
         )
         user_map = {
-            cast(int, u.id): u.to_info() for u in users if u.id is not None
+            cast(int, u.id): u.to_resumo() for u in users if u.id is not None
         }
         return LembreteListItem(
             id=cast(int, lembrete.id),

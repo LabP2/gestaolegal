@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from gestaolegal.models.caso import Caso
-    from gestaolegal.models.user import UserInfo
+    from gestaolegal.models.user import UsuarioResumo
 
 
 @dataclass
@@ -35,8 +35,8 @@ class Evento:
     arquivos: list[ArquivoEvento] = field(default_factory=list)
     id_usuario_responsavel: int | None = None
     caso: "Caso | None" = None
-    criado_por: "UserInfo | None" = None
-    usuario_responsavel: "UserInfo | None" = None
+    criado_por: "UsuarioResumo | None" = None
+    usuario_responsavel: "UsuarioResumo | None" = None
 
 
 @dataclass

@@ -44,6 +44,8 @@ const atendido = {
   endereco,
   status: 1,
 };
+// Usuários embutidos no caso chegam resumidos (#477).
+const resumo = { id: user.id, nome: user.nome, urole: user.urole, email: user.email };
 const caso = {
   id: 21,
   pode_editar_processos: true,
@@ -54,11 +56,11 @@ const caso = {
   clientes: [],
   status: true,
   unidade_id: 1,
-  usuario_responsavel: user,
+  usuario_responsavel: resumo,
   arquivos: [],
   processos: [],
   data_criacao: "2026-01-01",
-  criado_por: user,
+  criado_por: resumo,
 };
 const parceiro = {
   id: 31,

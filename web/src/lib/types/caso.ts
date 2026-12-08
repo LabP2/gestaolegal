@@ -1,4 +1,4 @@
-import type { User } from './user';
+import type { UsuarioResumo } from './user';
 import type { Atendido } from './atendido';
 import type { Processo } from './processo';
 
@@ -8,22 +8,22 @@ export interface Caso {
 	pode_editar_processos?: boolean;
 	unidade_id: number;
 	id_usuario_responsavel: number;
-	usuario_responsavel: User;
+	usuario_responsavel: UsuarioResumo;
 	area_direito: string;
 	sub_area: string | null;
 	clientes: Atendido[];
 	id_orientador: number | null;
-	orientador: User | null;
+	orientador: UsuarioResumo | null;
 	id_estagiario: number | null;
-	estagiario: User | null;
+	estagiario: UsuarioResumo | null;
 	id_colaborador: number | null;
-	colaborador: User | null;
+	colaborador: UsuarioResumo | null;
 	data_criacao: string;
 	id_criado_por: number;
-	criado_por: User;
+	criado_por: UsuarioResumo;
 	data_modificacao: string | null;
 	id_modificado_por: number | null;
-	modificado_por: User | null;
+	modificado_por: UsuarioResumo | null;
 	situacao_deferimento: string;
 	justif_indeferimento: string | null;
 	status: boolean;
@@ -41,8 +41,8 @@ export interface ListCaso {
 	status: boolean;
 	descricao: string | null;
 	data_criacao: string;
-	usuario_responsavel: User;
-	estagiario: User | null;
+	usuario_responsavel: UsuarioResumo;
+	estagiario: UsuarioResumo | null;
 	clientes: Atendido[];
 }
 

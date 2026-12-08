@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from gestaolegal.models.user import UserInfo
+    from gestaolegal.models.user import UsuarioResumo
 
 
 @dataclass
@@ -22,4 +22,4 @@ class HistoricoListItem:
     data: datetime
     acao: str | None
     descricao: str | None
-    usuario: "UserInfo | None"
+    usuario: "UsuarioResumo | None"

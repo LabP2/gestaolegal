@@ -85,7 +85,7 @@ class OrientacaoJuridicaService:
             status=orientacao.status == 1,
             atendidos=atendidos,
             descricao=orientacao.descricao,
-            usuario=User.to_info_optional(usuario),
+            usuario=User.to_resumo_optional(usuario),
         )
 
     def search(
@@ -157,7 +157,7 @@ class OrientacaoJuridicaService:
             )
         )
         user_map = {
-            cast(int, user.id): user.to_info() for user in users if user.id is not None
+            cast(int, user.id): user.to_resumo() for user in users if user.id is not None
         }
         logger.info(
             f"Returning {len(result.items)} orientacoes juridicas of total {result.total} found"

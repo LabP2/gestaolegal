@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from gestaolegal.models.arquivo_caso import ArquivoCaso
     from gestaolegal.models.atendido import Atendido
     from gestaolegal.models.processo import Processo
-    from gestaolegal.models.user import UserInfo
+    from gestaolegal.models.user import UsuarioResumo
 
 
 # "deferido" é legado, mas a API ainda aceita gravá-lo.
@@ -33,12 +33,12 @@ class Caso:
     justif_indeferimento: str | None = None
     descricao: str | None = None
     numero_ultimo_processo: int | None = None
-    usuario_responsavel: "UserInfo | None" = None
+    usuario_responsavel: "UsuarioResumo | None" = None
     clientes: list["Atendido"] | None = None
-    orientador: "UserInfo | None" = None
-    estagiario: "UserInfo | None" = None
-    colaborador: "UserInfo | None" = None
-    criado_por: "UserInfo | None" = None
-    modificado_por: "UserInfo | None" = None
+    orientador: "UsuarioResumo | None" = None
+    estagiario: "UsuarioResumo | None" = None
+    colaborador: "UsuarioResumo | None" = None
+    criado_por: "UsuarioResumo | None" = None
+    modificado_por: "UsuarioResumo | None" = None
     processos: list["Processo"] | None = None
     arquivos: list["ArquivoCaso"] | None = None

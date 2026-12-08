@@ -58,6 +58,27 @@ class User:
     def to_info_optional(user: "User | None") -> "UserInfo | None":
         return user.to_info() if user else None
 
+    def to_resumo(self) -> "UsuarioResumo":
+        return UsuarioResumo(
+            id=self.id, nome=self.nome, urole=self.urole, email=self.email
+        )
+
+    @staticmethod
+    def to_resumo_optional(user: "User | None") -> "UsuarioResumo | None":
+        return user.to_resumo() if user else None
+
+
+@dataclass
+class UsuarioResumo:
+    """Usuário visto por terceiros (caso, evento, processo...): sem CPF, RG,
+    nascimento nem endereço (LGPD, minimização; issue #477). O perfil completo
+    só sai pelos endpoints de usuário, para o admin e para o próprio usuário."""
+
+    id: int | None
+    nome: str
+    urole: str
+    email: str  # a edição de evento mostra o e-mail do responsável
+
 
 @dataclass
 class UserInfo:

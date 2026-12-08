@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from gestaolegal.models.user import UserInfo
+    from gestaolegal.models.user import UsuarioResumo
 
 
 @dataclass
@@ -30,5 +30,5 @@ class LembreteListItem:
     data_lembrete: datetime
     descricao: str
     status: bool
-    criador: "UserInfo | None"
-    usuario: "UserInfo | None"
+    criador: "UsuarioResumo | None"
+    usuario: "UsuarioResumo | None"
