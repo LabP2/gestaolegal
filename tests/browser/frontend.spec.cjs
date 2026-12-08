@@ -3778,3 +3778,63 @@ test("termos de uso trocam a DAJ pelo tenant da sessão", async ({ page }) => {
   await expect(page.locator("main").last()).not.toContainText("DAJ");
   expect(errors).toEqual([]);
 });
+
+// Partes, classes e varas longas como as da PJUFMG: a tabela larga empurrava as
+// ações para fora da tela em 1280–1440 px, sem rolagem lateral visível.
+const processoLongo = (id, id_caso) => ({
+  id, id_caso, unidade_id: 1, status: true, total_publicacoes: 12,
+  especie: "Procedimento Comum Cível - Ação de Reconhecimento e Dissolução de União Estável",
+  numero: "50012345620248130024", numero_cnj: null, identificacao: null,
+  vara: "2ª Vara de Família da Comarca de Belo Horizonte - Tribunal de Justiça do Estado de Minas Gerais",
+  data_distribuicao: "2024-03-15",
+  partes: ["Maria Aparecida dos Santos Oliveira de Souza", "Instituto Nacional do Seguro Social - INSS",
+    "Companhia Energética de Minas Gerais - CEMIG Distribuição S.A."],
+  etiquetas: [1, 2, 3, 4].map((e) => ({ id: e, nome: `Etiqueta prioritária ${e}`, cor: "#2563eb" })),
+});
+for (const largura of [390, 1280, 1366, 1440, 1920])
+  test(`lista de processos: ações visíveis sem rolagem lateral em ${largura}px`, async ({ page }) => {
+    await page.setViewportSize({ width: largura, height: 900 });
+    const { errors } = await setup(page);
+    const items = [processoLongo(91, 21), processoLongo(92, null)];
+    await page.route("**/api/processos?*", (r) => r.fulfill({ json: { success: true,
+      data: { items, total: 2, page: 1, per_page: 20, total_pages: 1 } } }));
+    await page.route("**/api/etiquetas*", (r) => r.fulfill({ json: { success: true, data: [] } }));
+    await page.goto("/processos");
+    const linha = page.getByRole("row").filter({ hasText: "5001234-56.2024.8.13.0024" }).first();
+    await expect(linha).toBeVisible();
+    await linha.scrollIntoViewIfNeeded();
+    if (process.env.SHOTS_DIR)
+      await page.screenshot({ path: `${process.env.SHOTS_DIR}/processos-${largura}.png`, fullPage: true });
+    for (const nome of ["Ver processo", "Editar processo", "Abrir caso"])
+      await expect(linha.getByTitle(nome)).toBeInViewport({ ratio: 1 });
+    // A página não rola para o lado: só a tabela, se precisar.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(largura);
+    expect(errors).toEqual([]);
+  });
+
+// Tabela larga dentro de `grid gap-6` esticava o cartão e a página (casos,
+// atendidos); no DJEN, o cabeçalho passava da borda no celular.
+const nomeLongo = "Maria Aparecida dos Santos Oliveira de Souza Pereira da Silva Albuquerque";
+const telasLargura = {
+  casos: ["/casos", "**/api/caso?*", { items: [{ ...caso, area_direito: "civel", data_criacao: "2026-01-01T10:00:00",
+    estagiario: { id: 1, nome: nomeLongo }, clientes: [{ id: 11, nome: nomeLongo }, { id: 12, nome: nomeLongo }] }],
+    total: 1, page: 1, per_page: 20, total_pages: 1 }],
+  atendidos: ["/plantao/atendidos-assistidos", "**/api/atendido?*", { items: [{ ...atendido, nome: nomeLongo,
+    is_assistido: true }], total: 1, page: 1, per_page: 20, total_pages: 1 }],
+  "djen-monitoramento": ["/djen/monitoramento", "**/api/djen/monitoramentos?*", paginaMonitor([],
+    "http://x/?page=1")],
+};
+for (const [tela, [url, rota, data]] of Object.entries(telasLargura))
+  for (const largura of [390, 1280, 1366, 1440, 1920])
+    test(`${tela}: página não rola para o lado em ${largura}px`, async ({ page }) => {
+      await page.setViewportSize({ width: largura, height: 900 });
+      const { errors } = await setup(page, { user: { ...user, tenant: { sigla: "ENS", djen_ativo: true } } });
+      await page.route(rota, (r) => r.fulfill({ json: { success: true, data } }));
+      await page.goto(url);
+      await expect(page.locator("h1")).toBeVisible();
+      if (tela !== "djen-monitoramento") await expect(page.getByText(nomeLongo).first()).toBeVisible();
+      if (process.env.SHOTS_DIR)
+        await page.screenshot({ path: `${process.env.SHOTS_DIR}/${tela}-${largura}.png` });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(largura);
+      expect(errors).toEqual([]);
+    });

@@ -59,7 +59,8 @@
 
 <Sidebar.Provider>
 	<AppSidebar {user} />
-	<Sidebar.Inset>
+	<!-- min-w-0: sem ele, tabela larga não encolhe ao lado da sidebar e empurra a página (e as ações) para fora da tela. -->
+	<Sidebar.Inset class="min-w-0">
 		<AvisoDemo />
 		<header class="flex h-16 shrink-0 items-center gap-4 border-b px-4">
 			<div class="flex items-center gap-2">

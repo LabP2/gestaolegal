@@ -258,7 +258,7 @@
 
 <div class="space-y-6">
 	<div>
-		<div class="flex items-center gap-2">
+		<div class="flex flex-wrap items-center gap-2">
 			<h1 class="text-2xl font-semibold">Monitoramento do DJEN</h1>
 			<Button
 				variant="ghost"

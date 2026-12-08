@@ -175,8 +175,9 @@
 	}
 </script>
 
+<!-- contain:inline-size: a tabela não repassa a largura mínima ao pai (grid, flex), então rola aqui dentro em vez de esticar a página. -->
 <div
-	class="table-scroll overflow-x-auto rounded-md border"
+	class="table-scroll overflow-x-auto rounded-md border [contain:inline-size]"
 	onscroll={handleScroll}
 	bind:this={scrollContainer}
 >

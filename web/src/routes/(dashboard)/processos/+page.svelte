@@ -128,7 +128,7 @@
 
 	<div class="rounded-lg border bg-card p-6">
 		<div class="mb-4 flex flex-wrap items-end gap-3">
-			<div class="w-full min-w-0 flex-1 sm:min-w-72">
+			<div class="w-full min-w-0 sm:min-w-72 sm:flex-1">
 				<label for="processos-parte" class="mb-1 block text-sm font-medium">Nome da parte</label>
 				<Input
 					id="processos-parte"
@@ -138,7 +138,7 @@
 					placeholder="Nome, ou variação do nome, de uma parte"
 				/>
 			</div>
-			<div class="w-56">
+			<div class="w-full sm:w-56">
 				<label for="processos-numero" class="mb-1 block text-sm font-medium">Número</label>
 				<Input
 					id="processos-numero"
@@ -210,6 +210,16 @@
 			</div>
 		</div>
 
+		<!-- Texto longo quebra em até duas linhas; o completo fica no title. -->
+		{#snippet longo(texto: string)}
+			<span class="line-clamp-2 min-w-32 text-sm whitespace-normal" title={texto}>
+				{texto || '--'}
+			</span>
+		{/snippet}
+		{#snippet celulaPartes(p: ProcessoListItem)}{@render longo(p.partes.join('; '))}{/snippet}
+		{#snippet celulaEspecie(p: ProcessoListItem)}{@render longo(p.especie)}{/snippet}
+		{#snippet celulaVara(p: ProcessoListItem)}{@render longo(p.vara ?? '')}{/snippet}
+
 		{#snippet celulaEtiquetas(p: ProcessoListItem)}
 			<div class="flex flex-wrap gap-1">
 				{#each p.etiquetas.slice(0, MAX_CHIPS) as etiqueta (etiqueta.id)}
@@ -238,18 +248,18 @@
 			emptyText="Nenhum processo encontrado."
 			onPageChange={(p) => applyFilters({ page: p })}
 			columns={[
-				{ header: 'Número', key: 'numero_exibido', type: 'mono', class: 'w-[230px]' },
-				{ header: 'Partes', key: 'partes', type: 'array', class: 'w-[240px]' },
-				{ header: 'Etiquetas', key: 'etiquetas', class: 'w-[220px]', cell: celulaEtiquetas },
-				{ header: 'Espécie', key: 'especie', class: 'w-[120px]' },
-				{ header: 'Vara', key: 'vara', type: 'preview', previewClass: 'max-w-[220px]' },
-				{ header: 'Distribuição', key: 'data_distribuicao', type: 'date', class: 'w-[120px]' },
-				{ header: 'Caso', key: 'caso', class: 'w-[90px]' },
-				{ header: 'DJEN', key: 'total_publicacoes', class: 'w-[70px]' },
-				{ header: 'Ativo', key: 'status', type: 'status', class: 'w-[80px]' }
+				{ header: 'Número', key: 'numero_exibido', type: 'mono' },
+				{ header: 'Partes', key: 'partes', cell: celulaPartes },
+				{ header: 'Etiquetas', key: 'etiquetas', cell: celulaEtiquetas },
+				{ header: 'Espécie', key: 'especie', cell: celulaEspecie },
+				{ header: 'Vara', key: 'vara', cell: celulaVara },
+				{ header: 'Distribuição', key: 'data_distribuicao', type: 'date' },
+				{ header: 'Caso', key: 'caso' },
+				{ header: 'DJEN', key: 'total_publicacoes' },
+				{ header: 'Ativo', key: 'status', type: 'status' }
 			]}
 			actions={{
-				class: 'w-[140px] text-right',
+				class: 'w-[120px] text-right',
 				buttons: [
 					{ title: 'Ver processo', href: (p) => `/processos/${p.id}`, icon: Eye },
 					{
