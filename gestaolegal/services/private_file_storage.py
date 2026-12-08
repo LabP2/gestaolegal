@@ -141,6 +141,25 @@ def nome_original(ref: str | None) -> str:
     return nome
 
 
+def nome_exibicao(filename: str | None) -> str:
+    """Nome enviado pelo usuário, com acentos, para mostrar e baixar.
+
+    Só o último componente do caminho (navegadores antigos mandam o caminho
+    inteiro), sem caracteres de controle e com no máximo `NAME_MAX`
+    caracteres, cortados do nome e não da extensão. Nunca vai para o disco:
+    lá vale a referência de `gerar_ref`.
+    """
+    nome = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    nome = " ".join("".join(c for c in nome if c.isprintable()).split())
+    if not nome:
+        return "arquivo"
+    if len(nome) > NAME_MAX:
+        raiz, extensao = os.path.splitext(nome)
+        extensao = extensao[:NAME_MAX]
+        nome = raiz[: NAME_MAX - len(extensao)] + extensao
+    return nome
+
+
 def aplicar_headers_download(resposta):
     """Marca a resposta como download privado, sem cache.
 

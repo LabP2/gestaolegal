@@ -345,6 +345,11 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("GET", "/api/caso/<int:caso_id>/arquivos/<int:arquivo_id>/download"): Rota(
         "id", {**_CASO, "arquivo_id": "arquivo_caso"}
     ),
+    ("PATCH", "/api/caso/<int:caso_id>/arquivos/<int:arquivo_id>"): Rota(
+        "id", {**_CASO, "arquivo_id": "arquivo_caso"}, json=lambda _: {"nome": "Alterado"}
+    ),
+    ("GET", "/api/caso/<int:caso_id>/arquivos/zip"): Rota("id", _CASO),
+    ("GET", "/api/caso/<int:caso_id>/anexos-eventos"): Rota("id", _CASO),
     ("GET", "/api/caso/<int:caso_id>/eventos"): Rota("id", _CASO),
     ("POST", "/api/caso/<int:caso_id>/eventos"): Rota("id", _CASO, form=_evento),
     ("GET", "/api/caso/<int:caso_id>/eventos/<int:evento_id>"): Rota("id", {**_CASO, "evento_id": "evento"}),

@@ -745,7 +745,7 @@ def test_upload_arquivo_to_caso(
     assert caso_data is not None
     caso_id = caso_data["id"]
 
-    file_content = b"Test file content for caso"
+    file_content = b"%PDF-Test file content for caso"
     data = {
         "arquivo": (BytesIO(file_content), "test_documento.pdf"),
     }
@@ -785,7 +785,7 @@ def test_get_arquivos_by_caso(
     assert caso_data is not None
     caso_id = caso_data["id"]
 
-    file_content = b"Test file for listing"
+    file_content = b"%PDF-Test file for listing"
     data = {
         "arquivo": (BytesIO(file_content), "documento_lista.pdf"),
     }
@@ -820,7 +820,7 @@ def test_delete_arquivo_from_caso(
     assert caso_data is not None
     caso_id = caso_data["id"]
 
-    file_content = b"Test file to delete"
+    file_content = b"%PDF-Test file to delete"
     data = {
         "arquivo": (BytesIO(file_content), "to_delete.pdf"),
     }
@@ -847,7 +847,7 @@ def test_delete_arquivo_from_caso(
 def test_upload_arquivo_to_nonexistent_caso(
     client: FlaskClient, auth_headers: dict[str, str]
 ) -> None:
-    file_content = b"Test file content"
+    file_content = b"%PDF-Test file content"
     data = {
         "arquivo": (BytesIO(file_content), "test_doc.pdf"),
     }
@@ -1191,7 +1191,7 @@ def test_replace_arquivo_caso(
 
     upload = client.post(
         f"/api/caso/{caso_id}/arquivos",
-        data={"arquivo": (BytesIO(b"versao 1"), "original.pdf")},
+        data={"arquivo": (BytesIO(b"%PDF-versao 1"), "original.pdf")},
         headers=auth_headers,
         content_type="multipart/form-data",
     )
@@ -1201,7 +1201,7 @@ def test_replace_arquivo_caso(
 
     response = client.put(
         f"/api/caso/{caso_id}/arquivos/{arquivo['id']}",
-        data={"arquivo": (BytesIO(b"versao 2"), "corrigido.pdf")},
+        data={"arquivo": (BytesIO(b"%PDF-versao 2"), "corrigido.pdf")},
         headers=auth_headers,
         content_type="multipart/form-data",
     )
@@ -1220,7 +1220,7 @@ def test_replace_arquivo_caso(
     os.remove(caminho_do_anexo(app, atualizado["link_arquivo"]))
 
 
-def test_replace_arquivo_caso_rejects_non_pdf(
+def test_replace_arquivo_caso_rejects_tipo_nao_permitido(
     app: Flask,
     client: FlaskClient,
     auth_headers: dict[str, str],
@@ -1232,7 +1232,7 @@ def test_replace_arquivo_caso_rejects_non_pdf(
     arquivo = get_success_data(
         client.post(
             f"/api/caso/{caso_id}/arquivos",
-            data={"arquivo": (BytesIO(b"pdf"), "doc.pdf")},
+            data={"arquivo": (BytesIO(b"%PDF-pdf"), "doc.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
@@ -1240,7 +1240,7 @@ def test_replace_arquivo_caso_rejects_non_pdf(
 
     response = client.put(
         f"/api/caso/{caso_id}/arquivos/{arquivo['id']}",
-        data={"arquivo": (BytesIO(b"texto"), "doc.txt")},
+        data={"arquivo": (BytesIO(b"MZ executavel"), "doc.exe")},
         headers=auth_headers,
         content_type="multipart/form-data",
     )
@@ -1271,7 +1271,7 @@ def test_replace_arquivo_caso_rollback_mantem_o_anterior(
     arquivo = get_success_data(
         client.post(
             f"/api/caso/{caso_id}/arquivos",
-            data={"arquivo": (BytesIO(b"versao 1"), "original.pdf")},
+            data={"arquivo": (BytesIO(b"%PDF-versao 1"), "original.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
@@ -1295,7 +1295,7 @@ def test_replace_arquivo_caso_rollback_mantem_o_anterior(
 
     response = client.put(
         f"/api/caso/{caso_id}/arquivos/{arquivo['id']}",
-        data={"arquivo": (BytesIO(b"versao 2"), "corrigido.pdf")},
+        data={"arquivo": (BytesIO(b"%PDF-versao 2"), "corrigido.pdf")},
         headers=auth_headers,
         content_type="multipart/form-data",
     )
@@ -1315,7 +1315,7 @@ def test_replace_arquivo_caso_rollback_mantem_o_anterior(
         f"/api/caso/{caso_id}/arquivos/{arquivo['id']}/download", headers=auth_headers
     )
     assert download.status_code == 200
-    assert download.data == b"versao 1"
+    assert download.data == b"%PDF-versao 1"
 
     os.remove(caminho_do_anexo(app, ref_antiga))
 
@@ -1332,7 +1332,7 @@ def test_download_arquivo_caso(
     arquivo = get_success_data(
         client.post(
             f"/api/caso/{caso_id}/arquivos",
-            data={"arquivo": (BytesIO(b"conteudo do pdf"), "peticao inicial.pdf")},
+            data={"arquivo": (BytesIO(b"%PDF-conteudo do pdf"), "peticao inicial.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
@@ -1343,10 +1343,11 @@ def test_download_arquivo_caso(
     )
 
     assert response.status_code == 200
-    assert response.data == b"conteudo do pdf"
+    assert response.data == b"%PDF-conteudo do pdf"
     assert "attachment" in response.headers["Content-Disposition"]
-    # O nome oferecido é o original, sem o prefixo de unicidade.
-    assert "peticao_inicial.pdf" in response.headers["Content-Disposition"]
+    # O nome oferecido é o original, sem o prefixo de unicidade nem o
+    # secure_filename (que trocaria o espaço por "_").
+    assert "peticao inicial.pdf" in response.headers["Content-Disposition"]
     assert app.config["PRIVATE_FILES_ROOT"] not in response.headers[
         "Content-Disposition"
     ]
@@ -1367,7 +1368,7 @@ def test_download_arquivo_caso_requires_auth(
     arquivo = get_success_data(
         client.post(
             f"/api/caso/{caso_id}/arquivos",
-            data={"arquivo": (BytesIO(b"sigiloso"), "sigiloso.pdf")},
+            data={"arquivo": (BytesIO(b"%PDF-sigiloso"), "sigiloso.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
@@ -1394,7 +1395,7 @@ def test_download_arquivo_caso_de_outra_unidade_recusado(
     arquivo = get_success_data(
         client.post(
             f"/api/caso/{caso_id}/arquivos",
-            data={"arquivo": (BytesIO(b"de bh"), "bh.pdf")},
+            data={"arquivo": (BytesIO(b"%PDF-de bh"), "bh.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
@@ -1429,7 +1430,7 @@ def test_download_arquivo_caso_ausente_no_volume(
     arquivo = get_success_data(
         client.post(
             f"/api/caso/{caso_id}/arquivos",
-            data={"arquivo": (BytesIO(b"some depois"), "sumido.pdf")},
+            data={"arquivo": (BytesIO(b"%PDF-some depois"), "sumido.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
@@ -1455,7 +1456,7 @@ def test_delete_arquivo_caso_remove_do_volume(
     arquivo = get_success_data(
         client.post(
             f"/api/caso/{caso_id}/arquivos",
-            data={"arquivo": (BytesIO(b"para apagar"), "apagar.pdf")},
+            data={"arquivo": (BytesIO(b"%PDF-para apagar"), "apagar.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
@@ -1480,7 +1481,7 @@ def test_replace_arquivo_caso_not_found(
     )["id"]
     response = client.put(
         f"/api/caso/{caso_id}/arquivos/99999",
-        data={"arquivo": (BytesIO(b"pdf"), "doc.pdf")},
+        data={"arquivo": (BytesIO(b"%PDF-pdf"), "doc.pdf")},
         headers=auth_headers,
         content_type="multipart/form-data",
     )
@@ -1779,7 +1780,7 @@ def test_anexo_indisponivel_origem_pode_ser_recuperado_por_substituicao(app, cli
     from gestaolegal.database.tables import arquivos_caso
     caso_id = get_success_data(client.post("/api/caso/", json=sample_caso_data, headers=auth_headers))["id"]
     rota = f"/api/caso/{caso_id}/arquivos"
-    arquivo = get_success_data(client.post(rota, data={"arquivo": (BytesIO(b"pdf"), "original.pdf")},
+    arquivo = get_success_data(client.post(rota, data={"arquivo": (BytesIO(b"%PDF-pdf"), "original.pdf")},
                                           headers=auth_headers, content_type="multipart/form-data"))
     assert arquivo["indisponivel_origem"] is False
     os.remove(caminho_do_anexo(app, arquivo["link_arquivo"]))
@@ -1793,10 +1794,10 @@ def test_anexo_indisponivel_origem_pode_ser_recuperado_por_substituicao(app, cli
     response = client.get(f"{item}/download", headers=auth_headers)
     assert response.status_code >= 400
     assert response.json["error"]["message"] == "Arquivo indisponível no acervo original"
-    updated = get_success_data(client.put(item, data={"arquivo": (BytesIO(b"recuperado"), "recuperado.pdf")},
+    updated = get_success_data(client.put(item, data={"arquivo": (BytesIO(b"%PDF-recuperado"), "recuperado.pdf")},
                                          headers=auth_headers, content_type="multipart/form-data"))
     assert updated["indisponivel_origem"] is False
-    assert client.get(f"{item}/download", headers=auth_headers).data == b"recuperado"
+    assert client.get(f"{item}/download", headers=auth_headers).data == b"%PDF-recuperado"
 
 
 @pytest.fixture
@@ -1828,7 +1829,7 @@ def test_anexo_excluido_so_sai_do_disco_depois_do_commit(
     arquivo_id = get_success_data(
         client.post(
             f"/api/caso/{caso_id}/arquivos",
-            data={"arquivo": (BytesIO(b"x"), "apagar.pdf")},
+            data={"arquivo": (BytesIO(b"%PDF-x"), "apagar.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
@@ -1846,7 +1847,7 @@ def test_anexo_substituido_so_sai_do_disco_depois_do_commit(
     arquivo = get_success_data(
         client.post(
             f"/api/caso/{caso_id}/arquivos",
-            data={"arquivo": (BytesIO(b"v1"), "v1.pdf")},
+            data={"arquivo": (BytesIO(b"%PDF-v1"), "v1.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
@@ -1854,7 +1855,7 @@ def test_anexo_substituido_so_sai_do_disco_depois_do_commit(
     transacao_aberta = _espiar_remocao(monkeypatch)
     r = client.put(
         f"/api/caso/{caso_id}/arquivos/{arquivo['id']}",
-        data={"arquivo": (BytesIO(b"v2"), "v2.pdf")},
+        data={"arquivo": (BytesIO(b"%PDF-v2"), "v2.pdf")},
         headers=auth_headers,
         content_type="multipart/form-data",
     )

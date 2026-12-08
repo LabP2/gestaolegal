@@ -1,5 +1,8 @@
 import logging
 import os
+import tempfile
+import zipfile
+from typing import IO, Final
 
 from flask import current_app
 from werkzeug.datastructures import FileStorage
@@ -9,11 +12,12 @@ from gestaolegal.database.session import get_session, transaction
 from gestaolegal.exceptions import (
     DatabaseException,
     FileOperationException,
+    ForbiddenException,
     GestaoLegalException,
     NotFoundException,
     ValidationException,
 )
-from gestaolegal.models.arquivo_caso import ArquivoCaso
+from gestaolegal.models.arquivo_caso import AnexoEventoDoCaso, ArquivoCaso
 from gestaolegal.models.caso import SITUACOES_EM_ANDAMENTO, Caso
 from gestaolegal.models.caso_input import CasoCreateInput, CasoUpdateInput
 from gestaolegal.models.user import User
@@ -54,6 +58,48 @@ PAPEIS_NO_CASO = (
 )
 
 CASO_CATEGORIA = "casos"
+
+# Quem envia e quem gere (substitui, exclui, renomeia qualquer) anexo do caso (#159).
+PAPEIS_ANEXAM: Final = ("admin", "orient", "prof", "estag_direito", "colab_ext")
+PAPEIS_GEREM_ANEXOS: Final = ("admin", "orient", "prof")
+
+# Os mesmos tipos do anexo de evento. Cada extensão exige a assinatura do
+# conteúdo: um executável renomeado para .pdf não passa.
+ASSINATURAS_ANEXO: Final[dict[str, tuple[bytes, ...]]] = {
+    ".pdf": (b"%PDF-",),
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+    ".doc": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),
+    ".docx": (b"PK\x03\x04",),
+    ".odt": (b"PK\x03\x04",),
+    ".rtf": (b"{\\rtf",),
+    ".txt": (),
+}
+BOMS_UTF16: Final = (b"\xff\xfe", b"\xfe\xff")
+
+# Teto do zip montado no volume: o download em lote não pode virar cópia do acervo.
+ZIP_MAX_ARQUIVOS: Final = 100
+ZIP_MAX_BYTES: Final = 200 * 1024 * 1024
+
+
+def _conteudo_confere(extensao: str, inicio: bytes) -> bool:
+    if extensao == ".txt":
+        return inicio.startswith(BOMS_UTF16) or b"\x00" not in inicio
+    if extensao == ".pdf":
+        # Leitores de PDF aceitam lixo antes do cabeçalho no primeiro KB.
+        return b"%PDF-" in inicio[:1024]
+    return inicio.startswith(ASSINATURAS_ANEXO[extensao])
+
+
+def _sem_repetir(nome: str, usados: set[str]) -> str:
+    raiz, extensao = os.path.splitext(nome)
+    candidato, n = nome, 1
+    while candidato.casefold() in usados:
+        n += 1
+        candidato = f"{raiz} ({n}){extensao}"
+    usados.add(candidato.casefold())
+    return candidato
 
 
 def _max_arquivo_bytes() -> int:
@@ -359,9 +405,42 @@ class CasoService:
         logger.info(f"Finding arquivos for caso id: {caso_id}")
         if not self._caso_da_unidade_ativa(caso_id):
             raise NotFoundException(resource="Caso", resource_id=caso_id)
-        arquivos = self.arquivo_repository.find_by_caso_id(caso_id)
+        arquivos = self._completar(self.arquivo_repository.find_by_caso_id(caso_id))
         logger.info(f"Found {len(arquivos)} arquivos for caso id: {caso_id}")
         return arquivos
+
+    def _completar(self, arquivos: list[ArquivoCaso]) -> list[ArquivoCaso]:
+        """Nome de exibição (com fallback na referência) e autor resumido."""
+        autores: dict[int, dict | None] = {}
+        for arquivo in arquivos:
+            arquivo.nome = arquivo.nome or private_file_storage.nome_original(
+                arquivo.link_arquivo
+            )
+            uid = arquivo.id_criado_por
+            if uid is None:
+                continue
+            if uid not in autores:
+                user = self.user_repository.find_by_id(uid)
+                autores[uid] = {"id": uid, "nome": user.nome} if user else None
+            arquivo.criado_por = autores[uid]
+        return arquivos
+
+    def anexos_de_eventos(self, caso_id: int) -> list[AnexoEventoDoCaso]:
+        """Anexos dos eventos do caso, para a pasta virtual "Eventos" (somente leitura)."""
+        if not self._caso_da_unidade_ativa(caso_id):
+            raise NotFoundException(resource="Caso", resource_id=caso_id)
+        return [
+            AnexoEventoDoCaso(
+                id=row["id"],
+                id_evento=row["id_evento"],
+                nome=private_file_storage.nome_original(row["link_arquivo"]),
+                indisponivel_origem=row["indisponivel_origem"],
+                evento_tipo=row["evento_tipo"],
+                evento_descricao=row["evento_descricao"],
+                data_evento=row["data_evento"],
+            )
+            for row in self.arquivo_repository.anexos_de_eventos(caso_id)
+        ]
 
     def find_arquivo_by_id(self, arquivo_id: int, caso_id: int) -> ArquivoCaso | None:
         """Anexo pelo id, **sempre** dentro de um caso da unidade ativa.
@@ -434,7 +513,7 @@ class CasoService:
         logger.info(f"Arquivo {arquivo_id} ready for download: {arquivo.link_arquivo}")
         return (
             private_file_storage.resolve(CASO_CATEGORIA, arquivo.link_arquivo),
-            private_file_storage.nome_original(arquivo.link_arquivo),
+            arquivo.nome or private_file_storage.nome_original(arquivo.link_arquivo),
         )
 
     def upload_arquivo(self, caso_id: int, file: FileStorage) -> ArquivoCaso:
@@ -462,7 +541,9 @@ class CasoService:
             logger.error(f"Caso not found with id: {caso_id}")
             raise NotFoundException(resource="Caso", resource_id=caso_id)
 
-        self._validar_pdf(file)
+        tamanho = self._validar_anexo(file)
+        nome = private_file_storage.nome_exibicao(file.filename)
+        user_id = RequestContext.get_current_user().id
 
         ref = None
         try:
@@ -473,7 +554,14 @@ class CasoService:
                     {
                         "id_caso": caso_id,
                         "link_arquivo": ref,
+                        "nome": nome,
+                        "tamanho": tamanho,
+                        "criado_em": agora_utc(),
+                        "id_criado_por": user_id,
                     }
+                )
+                self.historico_service.registrar(
+                    caso_id, user_id, "arquivo_envio", f"Arquivo enviado: {nome}"[:500]
                 )
                 arquivo = self.arquivo_repository.find_by_id(arquivo_id)
                 if not arquivo:
@@ -493,24 +581,26 @@ class CasoService:
             )
 
         logger.info(f"Arquivo created successfully with id: {arquivo_id}")
-        return arquivo
+        return self._completar([arquivo])[0]
 
     @staticmethod
-    def _validar_pdf(file: FileStorage) -> None:
-        """Só PDFs de até 10 MB são aceitos como anexo de caso."""
+    def _validar_anexo(file: FileStorage) -> int:
+        """Tipo (extensão e conteúdo) e tamanho do anexo. Devolve o tamanho."""
         if not file or not file.filename:
             logger.warning("Invalid file provided for upload")
             raise ValidationException("Arquivo inválido", field="arquivo")
 
-        is_pdf = file.filename.lower().endswith(".pdf") or (
-            file.mimetype == "application/pdf"
-        )
-        if not is_pdf:
-            logger.warning(f"Rejected non-PDF upload: {file.filename}")
+        extensao = os.path.splitext(file.filename)[1].lower()
+        if extensao not in ASSINATURAS_ANEXO:
+            logger.warning(f"Rejected caso upload of type {extensao!r}")
+            permitidas = ", ".join(sorted(ASSINATURAS_ANEXO))
             raise ValidationException(
-                "Apenas arquivos PDF são permitidos", field="arquivo"
+                f"Tipo de arquivo não permitido. Aceitos: {permitidas}",
+                field="arquivo",
             )
 
+        file.stream.seek(0)
+        inicio = file.stream.read(8192)
         file.stream.seek(0, os.SEEK_END)
         size = file.stream.tell()
         file.stream.seek(0)
@@ -521,6 +611,13 @@ class CasoService:
                 f"O arquivo excede o tamanho máximo de {limite // (1024 * 1024)} MB",
                 field="arquivo",
             )
+        if not _conteudo_confere(extensao, inicio):
+            logger.warning(f"Rejected caso upload with mismatched content: {file.filename}")
+            raise ValidationException(
+                f"O conteúdo do arquivo não corresponde a um {extensao}",
+                field="arquivo",
+            )
+        return size
 
     def replace_arquivo(
         self, arquivo_id: int, caso_id: int, file: FileStorage
@@ -536,14 +633,28 @@ class CasoService:
         if not arquivo:
             raise NotFoundException(resource="Arquivo", resource_id=arquivo_id)
 
-        self._validar_pdf(file)
+        tamanho = self._validar_anexo(file)
+        nome = private_file_storage.nome_exibicao(file.filename)
+        anterior = arquivo.nome or private_file_storage.nome_original(arquivo.link_arquivo)
 
         nova_ref = None
         try:
             nova_ref = private_file_storage.save(CASO_CATEGORIA, file)
             with transaction():
                 self.arquivo_repository.update(
-                    arquivo_id, {"link_arquivo": nova_ref, "indisponivel_origem": False}
+                    arquivo_id,
+                    {
+                        "link_arquivo": nova_ref,
+                        "indisponivel_origem": False,
+                        "nome": nome,
+                        "tamanho": tamanho,
+                    },
+                )
+                self.historico_service.registrar(
+                    caso_id,
+                    RequestContext.get_current_user().id,
+                    "arquivo_substituicao",
+                    f"Arquivo substituído: {anterior} → {nome}"[:500],
                 )
         except Exception as e:
             # Nada confirmado: some com o novo e o anexo anterior segue de pé.
@@ -566,7 +677,123 @@ class CasoService:
         atualizado = self.arquivo_repository.find_by_id(arquivo_id)
         if not atualizado:
             raise DatabaseException("Falha ao atualizar arquivo no banco de dados")
-        return atualizado
+        return self._completar([atualizado])[0]
+
+    def rename_arquivo(self, arquivo_id: int, caso_id: int, nome: object) -> ArquivoCaso:
+        """Troca só o nome de exibição; o arquivo no volume fica intacto.
+
+        Renomeiam os gerentes de anexos e quem enviou o arquivo. Anexo sem
+        autor (anterior aos metadados) só pelos gerentes.
+        """
+        arquivo = self.validate_arquivo_for_caso(arquivo_id, caso_id)
+        if not arquivo:
+            raise NotFoundException(resource="Arquivo", resource_id=arquivo_id)
+
+        user = RequestContext.get_current_user()
+        autor = arquivo.id_criado_por is not None and arquivo.id_criado_por == user.id
+        if user.urole not in PAPEIS_GEREM_ANEXOS and not (
+            autor and user.urole in PAPEIS_ANEXAM
+        ):
+            raise ForbiddenException("Sem permissão para renomear este arquivo")
+
+        anterior = arquivo.nome or private_file_storage.nome_original(arquivo.link_arquivo)
+        novo = self._validar_novo_nome(nome, anterior)
+        if novo != anterior:
+            with transaction():
+                self.arquivo_repository.update(arquivo_id, {"nome": novo})
+                self.historico_service.registrar(
+                    caso_id,
+                    user.id,
+                    "arquivo_renomeado",
+                    f"Arquivo renomeado: {anterior} → {novo}"[:500],
+                )
+
+        atualizado = self.arquivo_repository.find_by_id(arquivo_id)
+        if not atualizado:
+            raise DatabaseException("Falha ao atualizar arquivo no banco de dados")
+        return self._completar([atualizado])[0]
+
+    @staticmethod
+    def _validar_novo_nome(nome: object, anterior: str) -> str:
+        if not isinstance(nome, str) or not nome.strip():
+            raise ValidationException("Informe o novo nome do arquivo", field="nome")
+        novo = " ".join(nome.split())
+        if any(c in novo for c in "/\\") or not novo.isprintable():
+            raise ValidationException(
+                "O nome não pode conter barras nem caracteres de controle", field="nome"
+            )
+        # A extensão é a do conteúdo; renomear não muda o tipo do arquivo.
+        extensao = os.path.splitext(anterior)[1]
+        so_extensao = novo.lower() == extensao.lower()
+        if extensao and os.path.splitext(novo)[1].lower() != extensao.lower():
+            novo += extensao
+        if len(novo) > private_file_storage.NAME_MAX or so_extensao:
+            raise ValidationException(
+                f"O nome deve ter entre 1 e {private_file_storage.NAME_MAX} caracteres",
+                field="nome",
+            )
+        return novo
+
+    def montar_zip(self, caso_id: int, ids: list[int] | None) -> IO[bytes]:
+        """Zip dos anexos pedidos (ou de todos), num temporário do volume.
+
+        O temporário não tem nome no disco e some ao ser fechado; quem envia a
+        resposta fecha. Indisponíveis e ausentes vão listados no LEIA-ME.txt.
+        """
+        arquivos = self.find_arquivos_by_caso_id(caso_id)
+        if ids is not None:
+            por_id = {a.id: a for a in arquivos}
+            faltando = [i for i in ids if i not in por_id]
+            if faltando:
+                raise NotFoundException(resource="Arquivo", resource_id=faltando[0])
+            arquivos = [por_id[i] for i in dict.fromkeys(ids)]
+        if not arquivos:
+            raise ValidationException("Nenhum arquivo para baixar", field="ids")
+        if len(arquivos) > ZIP_MAX_ARQUIVOS:
+            raise ValidationException(
+                f"Selecione no máximo {ZIP_MAX_ARQUIVOS} arquivos por download", field="ids"
+            )
+
+        presentes: list[tuple[str, str]] = []
+        ausentes: list[str] = []
+        total = 0
+        for arquivo in arquivos:
+            nome = arquivo.nome or private_file_storage.nome_original(arquivo.link_arquivo)
+            caminho = (
+                None
+                if arquivo.indisponivel_origem or not arquivo.link_arquivo
+                else private_file_storage.resolve(CASO_CATEGORIA, arquivo.link_arquivo)
+            )
+            if caminho is None or not os.path.isfile(caminho):
+                ausentes.append(nome)
+                continue
+            total += os.path.getsize(caminho)
+            presentes.append((caminho, nome))
+        if total > ZIP_MAX_BYTES:
+            raise ValidationException(
+                f"Os arquivos somam mais de {ZIP_MAX_BYTES // (1024 * 1024)} MB; "
+                "baixe em partes",
+                field="ids",
+            )
+
+        saida = tempfile.TemporaryFile(dir=private_file_storage.tenant_dir())
+        try:
+            usados: set[str] = set()
+            with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as zf:
+                for caminho, nome in presentes:
+                    zf.write(caminho, _sem_repetir(nome, usados))
+                if ausentes:
+                    zf.writestr(
+                        _sem_repetir("LEIA-ME.txt", usados),
+                        "Arquivos não incluídos (indisponíveis no acervo original "
+                        "ou ausentes no servidor):\n"
+                        + "".join(f"- {n}\n" for n in ausentes),
+                    )
+            saida.seek(0)
+        except Exception:
+            saida.close()
+            raise
+        return saida
 
     def delete_arquivo(self, arquivo_id: int, caso_id: int) -> None:
         """
@@ -595,6 +822,13 @@ class CasoService:
                 if not result:
                     logger.warning(f"Failed to delete arquivo with id: {arquivo_id}")
                     raise DatabaseException("Erro ao deletar arquivo do banco de dados")
+                nome = arquivo.nome or private_file_storage.nome_original(arquivo.link_arquivo)
+                self.historico_service.registrar(
+                    caso_id,
+                    RequestContext.get_current_user().id,
+                    "arquivo_exclusao",
+                    f"Arquivo excluído: {nome}"[:500],
+                )
                 logger.info(f"Arquivo deleted successfully with id: {arquivo_id}")
         except DatabaseException:
             raise
@@ -680,4 +914,4 @@ class CasoService:
                     )
             caso.processos = processos
 
-            caso.arquivos = self.arquivo_repository.find_by_caso_id(caso.id)
+            caso.arquivos = self._completar(self.arquivo_repository.find_by_caso_id(caso.id))
