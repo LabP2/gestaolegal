@@ -80,21 +80,19 @@ class UserRepository(BaseRepository):
         """Como `opcoes_ativos`, paginado e com busca só por nome (sem e-mail,
         para quem não é admin não sondar e-mails alheios)."""
         stmt = self.escopo(
-            select(
-                usuarios.c.id,
-                usuarios.c.nome,
-                usuarios.c.urole,
-                func.count().over().label("total_count"),
-            ),
-            usuarios,
+            select(usuarios.c.id, usuarios.c.nome, usuarios.c.urole), usuarios
         ).where(usuarios.c.status.is_(True))
         if search:
             stmt = stmt.where(usuarios.c.nome.ilike(f"%{search}%"))
+        # Contagem à parte: página além do fim não tem linhas, mas o total é real.
+        total = self.session.execute(
+            select(func.count()).select_from(stmt.subquery())
+        ).scalar_one()
         stmt = self._apply_pagination(stmt.order_by(usuarios.c.nome.asc()), page_params)
         rows = self.session.execute(stmt).mappings().all()
         return PaginatedResult(
-            items=[{k: row[k] for k in ("id", "nome", "urole")} for row in rows],
-            total=rows[0]["total_count"] if rows else 0,
+            items=[dict(row) for row in rows],
+            total=total,
             page=page_params["page"],
             per_page=page_params["per_page"],
         )

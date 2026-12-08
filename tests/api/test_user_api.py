@@ -942,5 +942,12 @@ class TestUserResponsaveis:
         assert len(data["items"]) == 1
         assert data["total"] >= 2 and data["page"] == 2
 
+    def test_pagina_alem_do_fim_mantem_o_total(self, client, cenario, estagiario_auth_headers):
+        data = get_success_data(
+            client.get("/api/user/responsaveis?search=Resp&page=5", headers=estagiario_auth_headers)
+        )
+        assert data["items"] == []
+        assert data["total"] == 1 and data["total_pages"] == 1 and data["page"] == 5
+
     def test_exige_autenticacao(self, client):
         assert client.get("/api/user/responsaveis").status_code == 401

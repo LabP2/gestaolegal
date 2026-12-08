@@ -3872,7 +3872,7 @@ for (const urole of ["prof", "orient", "estag_direito", "colab_proj", "colab_ext
     await page.goto("/casos/21/eventos/7/editar");
     await page.getByRole("button", { name: "Selecionar Usuário" }).click();
     const dialogo = page.getByRole("dialog");
-    await dialogo.getByPlaceholder("Buscar usuário por nome, email...").fill("Eduardo");
+    await dialogo.getByPlaceholder("Buscar por nome").fill("Eduardo");
     await dialogo.getByText("Eduardo Fictício", { exact: true }).click();
     await dialogo.getByRole("button", { name: "Confirmar Seleção" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
