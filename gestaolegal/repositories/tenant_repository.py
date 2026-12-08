@@ -21,10 +21,10 @@ class TenantRepository(BaseRepository):
         return bool(self.session.execute(stmt).scalar_one_or_none())
 
     def identificacao(self, tenant_id: int) -> dict[str, Any] | None:
-        """Nome, sigla e recursos do NPJ, para o cabeçalho e o menu do front."""
-        stmt = select(tenants.c.nome, tenants.c.sigla, tenants.c.djen_ativo).where(
-            tenants.c.id == tenant_id
-        )
+        """Nome, sigla, instituição e recursos do NPJ, para os textos e o menu do front."""
+        stmt = select(
+            tenants.c.nome, tenants.c.sigla, tenants.c.instituicao, tenants.c.djen_ativo
+        ).where(tenants.c.id == tenant_id)
         row = self.session.execute(stmt).mappings().one_or_none()
         if not row:
             return None

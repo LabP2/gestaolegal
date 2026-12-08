@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { siglaNpj } from '#lib/utils/npj.ts';
 	import { refreshAll } from '$app/navigation';
 	import { api } from '#lib/api-client.ts';
 	import ConfirmAction from '#lib/components/confirm-action.svelte';
@@ -14,7 +15,7 @@
 	let rodando = $state(false);
 
 	const explicacao = $derived(
-		`Consulta todos os itens ativos de OAB, parte e processo do NPJ nos últimos ${status.rotina.janela_dias} dias. ` +
+		`Consulta todos os itens ativos de OAB, parte e processo de ${siglaNpj()} nos últimos ${status.rotina.janela_dias} dias. ` +
 			`A rotina automática roda todos os dias às 04h, 10h e 16h, horário de Brasília. Pode levar alguns minutos.`
 	);
 
@@ -54,7 +55,7 @@
 			<span>— mais de 2 dias úteis sem sincronizar; a rotina pode ter parado.</span>
 		{/if}
 	{:else}
-		<span>A rotina do DJEN ainda não rodou para este NPJ.</span>
+		<span>A rotina do DJEN ainda não rodou para {siglaNpj()}.</span>
 	{/if}
 
 	{#if podeRodar}

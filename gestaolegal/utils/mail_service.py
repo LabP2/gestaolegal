@@ -78,6 +78,8 @@ class ConteudoEmail:
     paragrafos: list[str] = field(default_factory=list)
     botao: Botao | None = None
     nota: str | None = None
+    # (sigla, nome) do NPJ do destinatário, no cabeçalho e no rodapé de texto.
+    tenant: tuple[str, str] | None = None
 
 
 class _MensagemComImagens(Message):
@@ -127,8 +129,8 @@ def _imagem(arquivo: str) -> bytes:
     return (_PASTA_IMAGENS / arquivo).read_bytes()
 
 
-def _rodape_texto() -> str:
-    linhas = ["--", "Gestão Legal · Assistência Judiciária da Faculdade de Direito da UFMG"]
+def _rodape_texto(tenant: tuple[str, str] | None) -> str:
+    linhas = ["--", f"Gestão Legal · {tenant[0]} – {tenant[1]}" if tenant else "Gestão Legal"]
     linhas += [f"{inst.nome}: {inst.url}" for inst in INSTITUICOES]
     linhas.append("Mensagem automática. Não responda a este e-mail.")
     return "\n".join(linhas)
@@ -140,7 +142,7 @@ def renderizar_texto(conteudo: ConteudoEmail) -> str:
         partes.append(f"{conteudo.botao.texto}:\n{conteudo.botao.url}")
     if conteudo.nota:
         partes.append(conteudo.nota)
-    partes.append(_rodape_texto())
+    partes.append(_rodape_texto(conteudo.tenant))
     return "\n\n".join(partes) + "\n"
 
 
@@ -152,6 +154,7 @@ def renderizar_html(assunto: str, conteudo: ConteudoEmail) -> str:
         paragrafos=conteudo.paragrafos,
         botao=conteudo.botao,
         nota=conteudo.nota,
+        tenant=conteudo.tenant,
         cid_capivara=CID_CAPIVARA,
         instituicoes=INSTITUICOES,
     )
@@ -203,7 +206,9 @@ def enviar_email(
     return True
 
 
-def enviar_link_recuperacao(destinatario: str, nome: str, url: str) -> bool:
+def enviar_link_recuperacao(
+    destinatario: str, nome: str, url: str, tenant: tuple[str, str] | None = None
+) -> bool:
     validade = Config.PASSWORD_RESET_TOKEN_TTL_MINUTES
     conteudo = ConteudoEmail(
         titulo="Redefinição de senha",
@@ -217,5 +222,6 @@ def enviar_link_recuperacao(destinatario: str, nome: str, url: str) -> bool:
             f"O link vale por {validade} minutos e pode ser usado uma única vez. "
             "Se não foi você que pediu, ignore esta mensagem: sua senha continua a mesma."
         ),
+        tenant=tenant,
     )
     return enviar_email(destinatario, ASSUNTO_RECUPERACAO, conteudo)

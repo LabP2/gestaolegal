@@ -296,7 +296,7 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
         with self.djen.sincronizacoes.trava_da_rotina() as livre:
             if not livre:
                 raise BusinessLogicException(
-                    "Há uma consulta DJEN em execução neste NPJ. Tente novamente.",
+                    "Há uma consulta DJEN em execução. Tente novamente.",
                     "DJEN_EM_EXECUCAO",
                 )
             return [

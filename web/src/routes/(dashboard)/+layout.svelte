@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { siglaNpj } from '#lib/utils/npj.ts';
 	import AppFooter from '#lib/components/app-footer.svelte';
 	import AppSidebar from '#lib/components/app-sidebar.svelte';
 	import AvisoDemo from '#lib/components/aviso-demo.svelte';
@@ -92,9 +93,8 @@
 				class="border-b bg-muted px-6 py-1.5 text-center text-xs text-muted-foreground"
 			>
 				{#if isOnUsers}
-					Os usuários pertencem ao NPJ e podem ser gerenciados em “Todas as unidades”, conforme as
-					permissões do seu perfil. As alterações valem para o cadastro compartilhado entre as
-					unidades.
+					Os usuários pertencem a {siglaNpj()} e podem ser gerenciados em “Todas as unidades”, conforme
+					as permissões do seu perfil. As alterações valem para o cadastro compartilhado entre as unidades.
 				{:else}
 					{AVISO_SO_CONSULTA}
 				{/if}

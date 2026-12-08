@@ -456,12 +456,12 @@
 		</FormSection>
 	{/if}
 	<FormSection
-		title="Certificado de atuação no {siglaNpj()}"
+		title="Certificado de atuação em {siglaNpj()}"
 		description="Informações sobre certificação e observações"
 		columns="1"
 	>
 		<SimpleSelect
-			label="Usuário faz jus ao certificado de atuação no {siglaNpj()}?"
+			label="Usuário faz jus ao certificado de atuação em {siglaNpj()}?"
 			name="cert_atuacao_DAJ"
 			form={userForm}
 			bind:value={$formData.cert_atuacao_DAJ}

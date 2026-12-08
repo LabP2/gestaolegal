@@ -75,7 +75,7 @@ UFS = frozenset(
     "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split()
 )
 
-MSG_DESLIGADO = "A busca no DJEN não está habilitada para este NPJ."
+MSG_DESLIGADO = "A busca no DJEN não está habilitada."
 
 # Busca manual por parte (docs/plano-processos-avulsos.md, §3).
 BUSCA_PARTE_MAX_DIAS = 30
@@ -867,7 +867,7 @@ class DJENService:
         with self.sincronizacoes.trava_da_rotina() as livre:
             if not livre:
                 raise BusinessLogicException(
-                    "A rotina do DJEN já está rodando para este NPJ. Aguarde alguns minutos.",
+                    "A rotina do DJEN já está rodando. Aguarde alguns minutos.",
                     "DJEN_EM_EXECUCAO",
                 )
             from gestaolegal.services.djen_monitoramento_service import DjenMonitoramentoService

@@ -857,3 +857,35 @@ def test_admin_nao_troca_a_propria_senha_sem_a_atual(client, app):
     )
     assert r.status_code == 400
     headers_para(client, "pw_admin@gl.com", "senha12345")
+
+
+def test_me_informa_instituicao_do_npj(client, auth_headers) -> None:
+    """O front monta "Vínculo com {instituição}" a partir deste campo."""
+    from sqlalchemy import update
+
+    from gestaolegal.database import session as db_session_module
+    from gestaolegal.database.tables import tenants
+    from gestaolegal.utils.request_context import sem_tenant
+    from tests.api.conftest import TENANT_DAJ
+
+    def definir(valor):
+        session = db_session_module.get_session()
+        try:
+            with sem_tenant("teste: instituição do NPJ"):
+                session.execute(
+                    update(tenants).where(tenants.c.id == TENANT_DAJ).values(instituicao=valor)
+                )
+                session.commit()
+        finally:
+            session.close()
+
+    def instituicao():
+        me = get_success_data(client.get("/api/user/me", headers=auth_headers))
+        return me["tenant"]["instituicao"]
+
+    assert instituicao() is None
+    definir("Universidade Exemplo")
+    try:
+        assert instituicao() == "Universidade Exemplo"
+    finally:
+        definir(None)

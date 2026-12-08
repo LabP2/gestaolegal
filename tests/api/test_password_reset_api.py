@@ -62,6 +62,13 @@ class TestPedido:
             assert "Recuperação de senha" in mensagem.subject
             assert f"{Config.FRONTEND_URL}/redefinir-senha/" in mensagem.body
 
+    def test_email_leva_o_npj_do_usuario(self, client, usuario):
+        with mail.record_messages() as enviados:
+            assert _pedir(client, EMAIL).status_code == 200
+        mensagem = enviados[0]
+        assert "DAJ · Divisão de Assistência Judiciária" in mensagem.html
+        assert "Gestão Legal · DAJ – Divisão de Assistência Judiciária" in mensagem.body
+
     def test_email_sem_conta_responde_igual_e_nao_envia(self, client, usuario):
         with mail.record_messages() as enviados:
             response = _pedir(client, "ninguem@gl.com")

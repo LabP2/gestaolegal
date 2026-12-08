@@ -9,7 +9,7 @@
 	// Sem mensagem da API, o texto segue o status: um 404 não é "erro inesperado".
 	const fallback = $derived(
 		status === 404
-			? 'O endereço não existe ou o registro não pertence a este NPJ.'
+			? 'O endereço não existe ou o registro não está disponível para a sua conta.'
 			: status === 403
 				? 'Você não tem permissão para acessar esta página.'
 				: 'Ocorreu um erro inesperado'

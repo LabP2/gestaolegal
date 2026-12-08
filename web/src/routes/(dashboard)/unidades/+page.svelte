@@ -99,7 +99,7 @@
 		<div>
 			<h1 class="text-3xl font-bold tracking-tight">Unidades</h1>
 			<p class="mt-2 text-muted-foreground">
-				Locais de atendimento do {siglaNpj()}. Cada usuário enxerga apenas os dados da unidade
+				Locais de atendimento de {siglaNpj()}. Cada usuário enxerga apenas os dados da unidade
 				ativa. Unidades desativadas continuam listadas aqui, e só aqui, para poderem ser reativadas.
 			</p>
 		</div>
@@ -174,11 +174,11 @@
 		<div class="space-y-4">
 			<div class="space-y-1">
 				<Label for="unidade-nome">Nome</Label>
-				<Input id="unidade-nome" bind:value={nome} placeholder="Belo Horizonte" />
+				<Input id="unidade-nome" bind:value={nome} placeholder="Sede" />
 			</div>
 			<div class="space-y-1">
 				<Label for="unidade-sigla">Sigla</Label>
-				<Input id="unidade-sigla" bind:value={sigla} placeholder="BH" />
+				<Input id="unidade-sigla" bind:value={sigla} placeholder="SEDE" />
 			</div>
 			<label class="flex cursor-pointer items-center gap-2">
 				<Checkbox bind:checked={ativa} />
