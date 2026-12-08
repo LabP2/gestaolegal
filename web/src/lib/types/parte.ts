@@ -35,7 +35,7 @@ export interface ParteCandidata {
 	unidade?: string;
 }
 
-/** Aviso de `POST /api/partes` e `PUT /api/partes/<id>`. */
+/** Aviso de `POST /api/partes/conferir` e `PUT /api/partes/<id>`. */
 export interface AvisoParte {
 	codigo: 'documento_de_atendido' | 'parte_existente';
 	mensagem: string;
@@ -44,15 +44,23 @@ export interface AvisoParte {
 	unidade?: string;
 }
 
-export interface ParteGravada {
-	/** Nula quando o documento é de atendido que ainda não é parte. */
-	parte: Parte | null;
-	/** O que entra no formulário do processo. */
-	candidata: ParteCandidata;
+/** `POST /api/partes/conferir`: consulta, não grava. */
+export interface ParteConferida {
+	/** Parte ou atendido dono do documento; nula se ninguém tem o documento. */
+	candidata: ParteCandidata | null;
 	aviso: AvisoParte | null;
 }
 
-/** Corpo de `POST /api/partes` (parte sem atendido). */
+/** Parte sem atendido, gravada junto com o processo (`partes[].nova`). */
+export interface ParteNovaInput {
+	tipo: TipoParte;
+	nome: string;
+	cpf?: string | null;
+	cnpj?: string | null;
+	obs?: string | null;
+}
+
+/** Corpo de `POST /api/partes/conferir`. */
 export interface ParteCreateInput {
 	tipo: TipoParte;
 	nome: string;

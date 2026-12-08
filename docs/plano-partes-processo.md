@@ -308,11 +308,11 @@ O dump foi apagado ao fim.
 | Rota | Mudança |
 |---|---|
 | `GET /api/partes?q=&documento=` | nova: candidatas (partes + atendidos sem parte), §3.5 |
-| `POST /api/partes` | nova: parte sem atendido; pode responder ligada a atendido com aviso `documento_de_atendido` (§3.4) ou 409 com candidatos |
+| `POST /api/partes/conferir` | só consulta (substitui o `POST /api/partes`, removido): `{candidata, aviso}`; `candidata` é a parte ou o atendido dono do CPF/CNPJ (aviso `parte_existente` ou `documento_de_atendido`, §3.4) ou nula se o documento está livre; 409 com candidatos se houver mais de um atendido |
 | `GET/PUT /api/partes/<id>` | nova: projeção e edição transparente; `pode_editar` |
 | `GET/POST/DELETE /api/partes/<id>/nomes` | nova: variações em `parte_nomes` |
 | `GET/POST/DELETE /api/atendidos/<id>/nomes` | mesma URL; passa a ler e gravar `parte_nomes` |
-| `POST /api/processos`, `PUT /api/processos/<id>`, rotas de processo de caso | `partes: [{id_parte?, id_atendido?, polo, lado}]`; exige `lado` e um dos ids. `id_atendido` aceito durante a transição (cria parte sob demanda) |
+| `POST /api/processos`, `PUT /api/processos/<id>`, rotas de processo de caso | `partes: [{id_parte?, id_atendido?, nova?, polo, lado}]`; exige `lado` e exatamente um de `id_parte`, `id_atendido` (cria parte sob demanda) ou `nova` (`{tipo, nome, cpf?, cnpj?, obs?}`: parte sem atendido criada na mesma transação do processo). Documento de `nova` que ganhou dono depois da consulta: 409 com `details.field` |
 | `GET /api/processos`, `GET /api/processos/<id>` | `partes[]` com `id` (vínculo), `id_parte`, `id_atendido` (nullable), `nome`, `tipo`, `polo`, `lado`, `sem_triagem`, `pode_editar`; `origem` mantida e sempre `processo` na transição, removida na fase 5 |
 | `POST /api/djen/busca-parte/importar` | `id_parte` ou `id_atendido`, mais `lado` |
 | `POST /api/atendidos/simplificado` | continua (cliente sem triagem); o editor de partes deixa de usá-lo para adversário |

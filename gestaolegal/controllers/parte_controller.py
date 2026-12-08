@@ -39,13 +39,15 @@ def buscar():
     )
 
 
-@parte_controller.route("", methods=["POST"])
+@parte_controller.route("/conferir", methods=["POST"])
 @authorized(*PAPEIS_LEITURA)
-def criar():
-    resultado = ParteService().criar(
-        ParteCreateInput.model_validate(_corpo()), RequestContext.get_current_user()
+def conferir():
+    """Só consulta: a parte sem atendido é gravada com o processo (`partes[].nova`)."""
+    return success_response(
+        data=ParteService().conferir(
+            ParteCreateInput.model_validate(_corpo()), RequestContext.get_current_user()
+        )
     )
-    return success_response(data=resultado, message="Parte cadastrada", status_code=201)
 
 
 @parte_controller.route("/<int:id>", methods=["GET"])

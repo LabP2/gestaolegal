@@ -101,11 +101,21 @@ def atendido(client, h, **extra) -> dict:
     return get_success_data(r)
 
 
-def criar_parte(client, h, status=201, **corpo) -> dict:
+def conferir_parte(client, h, status=200, **corpo) -> dict:
+    """Consulta do diálogo "Cadastrar parte": não grava nada."""
     corpo = {"tipo": "fisica", "nome": _unico("Adversário Fictício"), **corpo}
-    r = client.post("/api/partes", json=corpo, headers=h)
+    r = client.post("/api/partes/conferir", json=corpo, headers=h)
     assert r.status_code == status, r.get_json()
-    return r.get_json()["data"] if status == 201 else r.get_json()
+    return r.get_json()["data"] if status == 200 else r.get_json()
+
+
+def criar_parte(client, h, **corpo) -> dict:
+    """Parte sem atendido: só nasce com um processo (`partes[].nova`)."""
+    nova = {"tipo": "fisica", "nome": _unico("Adversário Fictício"), **corpo}
+    proc = processo_sem_caso(client, h, [{"nova": nova, "lado": "adversario"}])
+    [vinculo] = proc["partes"]
+    return {"parte": get_success_data(client.get(f"/api/partes/{vinculo['id_parte']}", headers=h)),
+            "processo": proc}
 
 
 def processo_sem_caso(client, h, partes_: list[dict], status=201, **extra):
@@ -131,23 +141,129 @@ def _linhas(tabela, **filtro):
 def test_parte_sem_atendido_nao_cria_atendido_e_documento_e_unico(client, auth_headers):
     antes = len(_linhas(atendidos))
     cpf = cpf_novo()
-    criada = criar_parte(client, auth_headers, cpf=cpf, obs="contrária")
-    parte = criada["parte"]
-    assert criada["aviso"] is None
+    assert conferir_parte(client, auth_headers, cpf=cpf) == {"candidata": None, "aviso": None}
+    parte = criar_parte(client, auth_headers, cpf=cpf, obs="contrária")["parte"]
     assert parte["id_atendido"] is None and parte["cpf"] == cpf and parte["pode_editar"]
     assert len(_linhas(atendidos)) == antes  # adversário nunca vira atendido
 
-    # Mesmo CPF (com máscara): reaproveita a parte, não duplica.
+    # Mesmo CPF (com máscara): a consulta devolve a parte existente, para reaproveitar.
     mascarado = f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
-    de_novo = criar_parte(client, auth_headers, cpf=mascarado)
-    assert de_novo["parte"]["id"] == parte["id"]
+    de_novo = conferir_parte(client, auth_headers, cpf=mascarado)
+    assert de_novo["candidata"]["id_parte"] == parte["id"]
+    assert de_novo["candidata"]["nome"] == parte["nome"]
     assert de_novo["aviso"]["codigo"] == "parte_existente"
     assert len(_linhas(partes, cpf=cpf)) == 1
 
 
+def test_conferir_nao_grava_e_cancelar_nao_deixa_parte(client, auth_headers):
+    """O diálogo só consulta; sem salvar o processo, nada fica no catálogo."""
+    antes = len(_linhas(partes))
+    nome = _unico("Adversário Cancelado")
+    assert conferir_parte(client, auth_headers, nome=nome, cpf=cpf_novo())["candidata"] is None
+    assert len(_linhas(partes)) == antes
+    assert get_success_data(
+        client.get("/api/partes", query_string={"q": nome}, headers=auth_headers)
+    ) == []
+    # A rota que gravava a parte avulsa sozinha não existe mais.
+    r = client.post("/api/partes", json={"tipo": "fisica", "nome": nome}, headers=auth_headers)
+    assert r.status_code == 405
+    assert len(_linhas(partes)) == antes
+
+
+def test_salvar_processo_cria_parte_nova_e_vinculo_com_auditoria(client, auth_headers):
+    cnpj = cnpj_novo()
+    nome = _unico("Empresa Fictícia")
+    criada = criar_parte(client, auth_headers, tipo="juridica", nome=nome, cnpj=cnpj)
+    parte, proc = criada["parte"], criada["processo"]
+    assert (parte["nome"], parte["tipo"], parte["cnpj"]) == (nome, "juridica", cnpj)
+    [vinculo] = _linhas(processo_partes, id_processo=proc["id"])
+    assert (vinculo["id_parte"], vinculo["lado"]) == (parte["id"], "adversario")
+    acoes = [(a["entidade"], a["acao"]) for a in _linhas(auditoria_cadastro, id_parte=parte["id"])]
+    assert ("parte", "criar") in acoes
+
+
+def test_falha_ao_salvar_processo_nao_deixa_parte_nova(client, auth_headers, auth_headers_nl):
+    antes = len(_linhas(partes))
+    cpf = cpf_novo()
+    outra_unidade = atendido(client, auth_headers_nl)
+    # A parte nova é gravada antes da recusa do segundo vínculo: tudo volta.
+    erro = processo_sem_caso(client, auth_headers, [
+        {"nova": {"tipo": "fisica", "nome": _unico("Adversário"), "cpf": cpf}, "lado": "adversario"},
+        {"id_atendido": outra_unidade["id"], "lado": "representado"},
+    ], status=400)
+    assert erro["success"] is False
+    assert _linhas(partes, cpf=cpf) == []
+    assert len(_linhas(partes)) == antes
+    # Regras do cadastro valem no salvamento: documento inválido, CPF com CNPJ, tipo.
+    for nova in (
+        {"tipo": "fisica", "nome": "X", "cpf": "111.111.111-11"},
+        {"tipo": "fisica", "nome": "X", "cpf": cpf_novo(), "cnpj": cnpj_novo()},
+        {"tipo": "outro", "nome": "X"},
+        {"tipo": "fisica", "nome": ""},
+    ):
+        processo_sem_caso(client, auth_headers, [{"nova": nova, "lado": "adversario"}], status=400)
+    # Exatamente uma origem por vínculo.
+    processo_sem_caso(client, auth_headers, [
+        {"nova": {"tipo": "fisica", "nome": "X"}, "id_atendido": outra_unidade["id"], "lado": "adversario"}
+    ], status=400)
+    assert len(_linhas(partes)) == antes
+
+
+def test_documento_cadastrado_no_meio_tempo_da_409_no_salvamento(client, auth_headers):
+    """Conferido livre no diálogo; outra pessoa cadastra antes do salvamento."""
+    cpf = cpf_novo()
+    assert conferir_parte(client, auth_headers, cpf=cpf)["candidata"] is None
+    criar_parte(client, auth_headers, cpf=cpf)  # a outra pessoa
+    nova = {"tipo": "fisica", "nome": _unico("Adversário Atrasado"), "cpf": cpf}
+    erro = processo_sem_caso(client, auth_headers, [{"nova": nova, "lado": "adversario"}], status=409)
+    assert "CPF" in erro["error"]["message"] and nova["nome"] in erro["error"]["message"]
+    assert erro["error"]["details"]["field"] == "cpf"
+    assert len(_linhas(partes, cpf=cpf)) == 1
+    # Documento de atendido também conta.
+    cpf_atendido = cpf_novo()
+    atendido(client, auth_headers, cpf=cpf_atendido)
+    nova = {"tipo": "fisica", "nome": _unico("Adversário"), "cpf": cpf_atendido}
+    processo_sem_caso(client, auth_headers, [{"nova": nova, "lado": "adversario"}], status=409)
+
+
+def test_processo_de_caso_cria_parte_nova_so_ao_salvar(client, auth_headers, auth_headers_nl):
+    a = atendido(client, auth_headers)
+    # Atendido de outra unidade sem documento: recusado depois da parte nova.
+    recusado = {"id_atendido": atendido(client, auth_headers_nl)["id"], "lado": "representado"}
+    caso = criar_caso(client, auth_headers, ids_clientes=[a["id"]])
+    cpf = cpf_novo()
+    nova = {"tipo": "fisica", "nome": _unico("Adversário do Caso"), "cpf": cpf}
+    # Falha no salvamento: a parte nova não fica.
+    r = client.post(f"/api/caso/{caso}/processos", headers=auth_headers, json={
+        "especie": "Ação", "partes": [{"nova": nova, "lado": "adversario"}, recusado]})
+    assert r.status_code == 400, r.get_json()
+    assert _linhas(partes, cpf=cpf) == []
+    # Salvar cria a parte e o vínculo.
+    r = client.post(f"/api/caso/{caso}/processos", headers=auth_headers, json={
+        "especie": "Ação", "partes": [{"id_atendido": a["id"], "lado": "representado"},
+                                      {"nova": nova, "lado": "adversario"}]})
+    assert r.status_code == 201, r.get_json()
+    pid = get_success_data(r)["id"]
+    [parte] = _linhas(partes, cpf=cpf)
+    assert {v["id_parte"] for v in _linhas(processo_partes, id_processo=pid)} >= {parte["id"]}
+    # Edição (PUT) de processo de caso com outra parte nova; recusada não grava.
+    cpf2 = cpf_novo()
+    nova2 = {"tipo": "fisica", "nome": _unico("Outro Adversário"), "cpf": cpf2}
+    r = client.put(f"/api/processos/{pid}", headers=auth_headers, json={
+        "partes": [{"nova": nova2, "lado": "adversario"}, recusado]})
+    assert r.status_code == 400
+    assert _linhas(partes, cpf=cpf2) == []
+    r = client.put(f"/api/processos/{pid}", headers=auth_headers, json={
+        "partes": [{"id_parte": parte["id"], "lado": "adversario"},
+                   {"nova": nova2, "lado": "interessado"}]})
+    assert r.status_code == 200, r.get_json()
+    assert {p["lado"] for p in get_success_data(r)["partes"]} == {"adversario", "interessado"}
+    assert len(_linhas(partes, cpf=cpf2)) == 1
+
+
 def test_cpf_invalido_e_cpf_com_cnpj_recusados(client, auth_headers):
-    assert criar_parte(client, auth_headers, status=400, cpf="111.111.111-11")["error"]
-    assert criar_parte(client, auth_headers, status=400, cpf=cpf_novo(), cnpj=cnpj_novo())
+    assert conferir_parte(client, auth_headers, status=400, cpf="111.111.111-11")["error"]
+    assert conferir_parte(client, auth_headers, status=400, cpf=cpf_novo(), cnpj=cnpj_novo())
 
 
 def test_documento_de_atendido_de_outra_unidade_liga_e_avisa(
@@ -155,13 +271,12 @@ def test_documento_de_atendido_de_outra_unidade_liga_e_avisa(
 ):
     cpf = cpf_novo()
     a = atendido(client, auth_headers_nl, cpf=cpf)  # atendido de Nova Lima
-    criada = criar_parte(client, auth_headers, cpf=cpf, lado="adversario")
+    criada = conferir_parte(client, auth_headers, cpf=cpf, lado="adversario")
     aviso = criada["aviso"]
     assert aviso["codigo"] == "documento_de_atendido" and aviso["id_atendido"] == a["id"]
     assert "adversário" in aviso["mensagem"]
     # O atendido só vira parte quando entra num processo: cancelar o
     # formulário depois do cadastro não deixa parte gravada (F1).
-    assert criada["parte"] is None
     assert criada["candidata"] == {
         "id_parte": None, "id_atendido": a["id"], "nome": a["nome"],
         "tipo": "fisica", "sem_triagem": a["sem_triagem"],
@@ -184,8 +299,8 @@ def test_documento_de_atendido_de_outra_unidade_liga_e_avisa(
     # Unidade BH não vê a ficha de Nova Lima.
     assert vinculada["ficha_visivel"] is False
     # Agora que é parte, o mesmo documento devolve a parte existente.
-    de_novo = criar_parte(client, auth_headers, cpf=cpf, lado="adversario")
-    assert de_novo["parte"]["id"] == linha["id"] == de_novo["candidata"]["id_parte"]
+    de_novo = conferir_parte(client, auth_headers, cpf=cpf, lado="adversario")
+    assert de_novo["candidata"]["id_parte"] == linha["id"]
 
 
 def test_cadastro_por_documento_cancelado_nao_grava_parte(client, auth_headers):
@@ -193,8 +308,9 @@ def test_cadastro_por_documento_cancelado_nao_grava_parte(client, auth_headers):
     cpf = cpf_novo()
     a = atendido(client, auth_headers, cpf=cpf)
     antes = len(_linhas(partes))
-    criada = criar_parte(client, auth_headers, cpf=cpf, lado="representado")
-    assert criada["parte"] is None and criada["candidata"]["id_atendido"] == a["id"]
+    criada = conferir_parte(client, auth_headers, cpf=cpf, lado="representado")
+    assert criada["candidata"]["id_atendido"] == a["id"]
+    assert criada["candidata"]["id_parte"] is None
     assert len(_linhas(partes)) == antes
 
 
@@ -204,7 +320,7 @@ def test_dois_atendidos_com_o_mesmo_cpf_dao_409_com_candidatos(
     cpf = cpf_novo()
     a1 = atendido(client, auth_headers, cpf=cpf)
     a2 = atendido(client, auth_headers_nl, cpf=cpf)  # legado: CPF repetido entre unidades
-    erro = criar_parte(client, auth_headers, status=409, cpf=cpf)
+    erro = conferir_parte(client, auth_headers, status=409, cpf=cpf)
     candidatos = {c["id_atendido"] for c in erro["error"]["details"]["candidatos"]}
     assert candidatos == {a1["id"], a2["id"]}
 
@@ -234,7 +350,8 @@ def test_busca_por_nome_e_variacao_sem_duplicar(client, auth_headers):
 
 def test_processo_exige_lado_e_cria_parte_do_atendido_sob_demanda(client, auth_headers):
     a = atendido(client, auth_headers)
-    adv = criar_parte(client, auth_headers)["parte"]
+    criada = criar_parte(client, auth_headers)
+    adv = criada["parte"]
     sem_lado = processo_sem_caso(client, auth_headers, [{"id_atendido": a["id"]}], status=400)
     assert sem_lado["success"] is False
     proc = processo_sem_caso(client, auth_headers, [
@@ -255,7 +372,8 @@ def test_processo_exige_lado_e_cria_parte_do_atendido_sob_demanda(client, auth_h
     lista = get_success_data(client.get(
         "/api/processos", query_string={"parte": adv["nome"], "per_page": 100}, headers=auth_headers
     ))
-    assert [p["id"] for p in lista["items"]] == [proc["id"]]
+    # A parte nova nasceu com o seu próprio processo (`criada`).
+    assert [p["id"] for p in lista["items"]] == [proc["id"], criada["processo"]["id"]]
     assert set(lista["items"][0]["partes"]) == {a["nome"], adv["nome"]}
 
 
@@ -314,7 +432,7 @@ def test_orientador_edita_atendido_de_outra_unidade_com_auditoria(
     a = atendido(client, auth_headers_nl, cpf=cpf, obs="Obs inicial")
     h = papeis["orient"]["h"]  # orientador de BH
     # O atendido vira parte ao entrar num processo, achado pelo documento.
-    candidata = criar_parte(client, h, cpf=cpf)["candidata"]
+    candidata = conferir_parte(client, h, cpf=cpf)["candidata"]
     proc = processo_sem_caso(client, h, [
         {"id_atendido": candidata["id_atendido"], "lado": "adversario", "documento": cpf}])
     parte = {"id": proc["partes"][0]["id_parte"]}

@@ -1,9 +1,9 @@
 <script lang="ts" module>
-	import type { LadoParte, PoloParte, TipoParte } from '#lib/types/index.ts';
+	import type { LadoParte, ParteNovaInput, PoloParte, TipoParte } from '#lib/types/index.ts';
 
 	/** Parte escolhida no formulário do processo (com ou sem caso). */
 	export type ParteEditavel = {
-		/** Nulo para atendido que ainda não é parte: a API cria sob demanda. */
+		/** Nulo para atendido que ainda não é parte e para parte nova: a API cria ao salvar. */
 		id_parte: number | null;
 		id_atendido: number | null;
 		nome: string;
@@ -13,9 +13,12 @@
 		sem_triagem?: boolean;
 		/** CPF/CNPJ do cadastro: inclui atendido de outra unidade achado pelo documento. */
 		documento?: string;
+		/** Parte sem atendido ainda não gravada: nasce na transação do processo. */
+		nova?: ParteNovaInput;
 	};
 
-	export function chaveParte(p: Pick<ParteEditavel, 'id_parte' | 'id_atendido'>): string {
+	export function chaveParte(p: ParteEditavel): string {
+		if (p.nova) return `n${p.nova.cpf ?? p.nova.cnpj ?? ''}:${p.nova.nome}`;
 		return p.id_parte !== null ? `p${p.id_parte}` : `a${p.id_atendido}`;
 	}
 
@@ -26,9 +29,11 @@
 		if (semLado) return { erro: `Escolha o lado de ${semLado.nome}` };
 		return {
 			partes: partes.map((p) => ({
-				...(p.id_parte !== null
-					? { id_parte: p.id_parte }
-					: { id_atendido: p.id_atendido, documento: p.documento }),
+				...(p.nova
+					? { nova: p.nova }
+					: p.id_parte !== null
+						? { id_parte: p.id_parte }
+						: { id_atendido: p.id_atendido, documento: p.documento }),
 				polo: p.polo,
 				lado: p.lado as LadoParte
 			}))
@@ -52,7 +57,7 @@
 		POLO_PARTE_LABEL,
 		TIPO_PARTE_LABEL,
 		type ParteCandidata,
-		type ParteGravada
+		type ParteConferida
 	} from '#lib/types/index.ts';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
@@ -64,8 +69,14 @@
 	const LADOS = Object.entries(LADO_PARTE_LABEL) as [LadoParte, string][];
 	const TIPOS = Object.entries(TIPO_PARTE_LABEL) as [TipoParte, string][];
 
-	function incluir(c: ParteCandidata, lado: LadoParte | null = null, documento?: string) {
+	function incluir(
+		c: ParteCandidata,
+		lado: LadoParte | null = null,
+		documento?: string,
+		pendente?: ParteNovaInput
+	) {
 		const nova: ParteEditavel = {
+			nova: pendente,
 			documento,
 			id_parte: c.id_parte,
 			id_atendido: c.id_atendido,
@@ -77,14 +88,21 @@
 		};
 		const ja = partes.some(
 			(p) =>
+				chaveParte(p) === chaveParte(nova) ||
 				(nova.id_parte !== null && p.id_parte === nova.id_parte) ||
-				(nova.id_atendido !== null && p.id_atendido === nova.id_atendido)
+				(nova.id_atendido !== null && p.id_atendido === nova.id_atendido) ||
+				(documento !== undefined && documentoDe(p) === documento)
 		);
 		if (ja) {
 			toast.info(`${c.nome} já está entre as partes`);
-			return;
+			return false;
 		}
 		partes = [...partes, nova];
+		return true;
+	}
+
+	function documentoDe(p: ParteEditavel): string | undefined {
+		return p.nova ? (p.nova.cpf ?? p.nova.cnpj ?? undefined) : p.documento;
 	}
 
 	function remover(chave: string) {
@@ -172,18 +190,38 @@
 		}
 		enviando = true;
 		try {
-			// Atendido que ainda não é parte volta só como candidata: vira parte ao salvar o processo.
-			const { candidata, aviso } = await api.post<ParteGravada>('partes', {
+			// Só consulta: nada é gravado até salvar o processo. Documento com dono
+			// (parte ou atendido) reaproveita o cadastro existente.
+			const dados = {
 				tipo: nova.tipo,
-				nome: nova.nome,
-				cpf: nova.cpf || null,
-				cnpj: nova.cnpj || null,
-				obs: nova.obs || null,
+				nome: nova.nome.trim(),
+				cpf: nova.cpf.replace(/\D/g, '') || null,
+				cnpj: nova.cnpj.replace(/\D/g, '') || null,
+				obs: nova.obs.trim() || null
+			};
+			const { candidata, aviso } = await api.post<ParteConferida>('partes/conferir', {
+				...dados,
 				lado: nova.lado
 			});
-			incluir(candidata, nova.lado, documentoDigitado());
-			if (aviso) toast.warning(aviso.mensagem, { duration: 10000 });
-			else toast.success('Parte cadastrada');
+			const documento = documentoDigitado();
+			const incluida = candidata
+				? incluir(candidata, nova.lado, documento)
+				: incluir(
+						{
+							id_parte: null,
+							id_atendido: null,
+							nome: dados.nome,
+							tipo: dados.tipo,
+							sem_triagem: false
+						},
+						nova.lado,
+						documento,
+						dados
+					);
+			if (incluida) {
+				if (aviso) toast.warning(aviso.mensagem, { duration: 10000 });
+				else toast.success('Parte incluída. Ela será cadastrada ao salvar o processo.');
+			}
 			aberto = false;
 		} catch (err) {
 			// 409: mais de um atendido com o documento; o usuário escolhe.
@@ -282,6 +320,11 @@
 						{#if parte.id_atendido}
 							<Badge variant="outline" class="ml-2">Atendido</Badge>
 						{/if}
+						{#if parte.nova}
+							<Badge variant="secondary" class="ml-2" title="Cadastrada ao salvar o processo">
+								Nova
+							</Badge>
+						{/if}
 						{#if parte.sem_triagem}
 							<Badge variant="secondary" class="ml-2">Sem triagem</Badge>
 						{/if}
@@ -340,7 +383,8 @@
 			<Dialog.Title>Cadastrar parte</Dialog.Title>
 			<Dialog.Description>
 				Parte que não é atendida pela DAJ (adversário, órgão público, empresa). Não vira atendido.
-				Se o CPF ou CNPJ for de um atendido, a parte é ligada a ele.
+				Se o CPF ou CNPJ for de um atendido ou de outra parte, o cadastro existente é usado. A parte
+				nova só é gravada ao salvar o processo.
 			</Dialog.Description>
 		</Dialog.Header>
 		<form class="space-y-4" onsubmit={cadastrar}>
@@ -431,7 +475,7 @@
 			</div>
 			<Dialog.Footer>
 				<Button type="button" variant="outline" onclick={() => (aberto = false)}>Cancelar</Button>
-				<Button type="submit" disabled={enviando}>Cadastrar</Button>
+				<Button type="submit" disabled={enviando}>Incluir</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

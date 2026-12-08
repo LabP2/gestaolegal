@@ -59,6 +59,8 @@ ID_INEXISTENTE = 987654
 # Processo sem caso da DAJ e a publicação que o transporte falso devolve na
 # busca por parte, com esse número e o id_djen da publicação da DAJ.
 NUMERO_DAJ = "9999999-99.2026.8.13.0001"
+# Documento da parte sem atendido da DAJ: o outro NPJ não pode achá-la por ele.
+CPF_PARTE_DAJ = cpf_novo()
 ID_DJEN_DAJ = 424242
 # Nome que o transporte falso responde só com a publicação da DAJ: o outro NPJ
 # a marca como não pertinente no próprio banco de exemplos.
@@ -432,7 +434,7 @@ ROTAS: dict[tuple[str, str], Rota] = {
     # --- processos: lista geral e sem caso ---
     # --- catálogo de partes (docs/plano-partes-processo.md) ---
     ("GET", "/api/partes"): Rota("colecao", query=f"q={BUSCA}"),
-    ("POST", "/api/partes"): Rota("escrita", json=lambda _: {"tipo": "fisica", "nome": "Outro"}),
+    ("POST", "/api/partes/conferir"): Rota("escrita", status=(200,), json=lambda _: {"tipo": "fisica", "nome": "Outro", "cpf": CPF_PARTE_DAJ}),
     ("GET", "/api/partes/<int:id>"): Rota("id", {"id": "parte_catalogo"}),
     ("PUT", "/api/partes/<int:id>"): Rota("id", {"id": "parte_catalogo"}, json=lambda _: {"obs": "Outro"}),
     ("POST", "/api/partes/<int:id>/ligar"): Rota(
@@ -629,11 +631,18 @@ def _criar_dados_da_daj(client: FlaskClient, h: dict[str, str]) -> Ids:
     # Parte sem atendido (adversário) no catálogo, com uma variação do nome.
     ids["parte_catalogo"] = _ok(
         client.post(
-            "/api/partes",
-            json={"tipo": "fisica", "nome": f"{MARCA} Adversário", "cpf": cpf_novo()},
+            "/api/processos",
+            json={
+                "especie": "Ação",
+                "identificacao": f"{MARCA} processo da parte do catálogo",
+                "partes": [{
+                    "nova": {"tipo": "fisica", "nome": f"{MARCA} Adversário", "cpf": CPF_PARTE_DAJ},
+                    "lado": "adversario",
+                }],
+            },
             headers=h,
         )
-    )["parte"]["id"]
+    )["partes"][0]["id_parte"]
     ids["parte_nome"] = _ok(
         client.post(
             f"/api/partes/{ids['parte_catalogo']}/nomes", json={"nome": f"{MARCA} apelido"}, headers=h

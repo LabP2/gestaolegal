@@ -834,9 +834,8 @@ async function processoComPartes(page, overrides = {}) {
 test("partes: cadastro por documento de atendido não grava parte e leva o documento ao processo", async ({ page }) => {
   const { errors } = await setup(page);
   let processoEnviado;
-  await page.route("**/api/partes", (route) =>
-    route.fulfill({ status: 201, json: { success: true, data: {
-      parte: null,
+  await page.route("**/api/partes/conferir", (route) =>
+    route.fulfill({ json: { success: true, data: {
       candidata: { id_parte: null, id_atendido: 11, nome: "Pessoa Teste", tipo: "fisica", sem_triagem: false },
       aviso: { codigo: "documento_de_atendido", id_atendido: 11, nome: "Pessoa Teste",
         unidade: "Belo Horizonte", mensagem: "O documento é de Pessoa Teste: a parte é esse cadastro." },
@@ -851,13 +850,134 @@ test("partes: cadastro por documento de atendido não grava parte e leva o docum
   await page.getByRole("button", { name: "Cadastrar parte" }).click();
   await page.locator("#parte-nome").fill("Nome digitado");
   await page.locator("#parte-cpf").fill("529.982.247-25");
-  await page.getByRole("button", { name: "Cadastrar", exact: true }).click();
+  await page.getByRole("button", { name: "Incluir", exact: true }).click();
   await expect(page.getByLabel("Lado de Pessoa Teste")).toHaveText(/Adversário/);
   await page.getByRole("button", { name: "Criar Processo" }).click();
   await expect.poll(() => processoEnviado).toBeTruthy();
   expect(processoEnviado.partes).toEqual([
     { id_atendido: 11, documento: "52998224725", polo: null, lado: "adversario" },
   ]);
+  expect(errors).toEqual([]);
+});
+
+// Parte sem atendido: o diálogo só consulta; a parte nasce com o processo.
+async function rotasParteNova(page, urlProcesso, { falhar = false } = {}) {
+  const chamadas = { conferir: [], gravacoes: [], processo: [] };
+  await page.route("**/api/partes/conferir", async (route) => {
+    chamadas.conferir.push(route.request().postDataJSON());
+    await route.fulfill({ json: { success: true, data: { candidata: null, aviso: null } } });
+  });
+  // Qualquer outra escrita em /api/partes seria a parte gravada antes da hora.
+  await page.route(/\/api\/partes(\/\d+.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") chamadas.gravacoes.push(route.request().url());
+    await route.fulfill({ json: { success: true, data: [] } });
+  });
+  // Detalhe aberto depois de criar.
+  await page.route("**/api/processos/92", (route) => route.fulfill({ json: { success: true, data: {
+    id: 92, especie: "Ação", numero: null, id_caso: null, unidade_id: 1, status: true, id_criado_por: 1,
+    partes: [], atendidos_do_caso_fora: [], etiquetas: [], total_publicacoes: 0,
+  } } }));
+  await page.route(urlProcesso, async (route) => {
+    if (route.request().method() === "GET") return route.fallback();
+    chamadas.processo.push(route.request().postDataJSON());
+    if (falhar)
+      return route.fulfill({ status: 409, json: { success: false, error: {
+        code: "CONFLICT", details: { field: "cpf" },
+        message: "O CPF de Empresa Nova Fictícia foi cadastrado por outra pessoa enquanto o processo era preenchido.",
+      } } });
+    await route.fulfill({ status: 201, json: { success: true, data: { id: 92, especie: "Ação", id_caso: 21 } } });
+  });
+  return chamadas;
+}
+
+async function incluirParteNova(page, escopo = page) {
+  await escopo.getByRole("button", { name: "Cadastrar parte" }).click();
+  await page.locator("#parte-nome").fill("Empresa Nova Fictícia");
+  await page.locator("#parte-cnpj").fill("11.222.333/0001-81");
+  await page.getByRole("button", { name: "Incluir", exact: true }).click();
+  await expect(page.locator("#parte-nome")).toHaveCount(0);
+  await expect(escopo.getByLabel("Lado de Empresa Nova Fictícia")).toHaveText(/Adversário/);
+}
+
+const parteNovaEnviada = {
+  nova: { tipo: "fisica", nome: "Empresa Nova Fictícia", cpf: null, cnpj: "11222333000181", obs: null },
+  polo: null,
+  lado: "adversario",
+};
+
+test("partes: parte nova sem caso só é enviada ao salvar o processo; cancelar não grava", async ({ page }) => {
+  const { errors } = await setup(page);
+  const chamadas = await rotasParteNova(page, "**/api/processos");
+  // Cancelar leva à lista de processos.
+  await page.route("**/api/etiquetas", (r) => r.fulfill({ json: { success: true, data: [] } }));
+  await page.route("**/api/processos?*", (r) => r.fulfill({ json: { success: true, data: empty } }));
+  await page.goto("/processos/novo");
+  await incluirParteNova(page);
+  await expect(page.getByText("Nova", { exact: true })).toBeVisible();
+  expect(chamadas.conferir).toHaveLength(1);
+  expect(chamadas.conferir[0]).toMatchObject({ nome: "Empresa Nova Fictícia", cnpj: "11222333000181" });
+  // Cancelar o formulário: nada gravado.
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page).not.toHaveURL(/\/processos\/novo$/);
+  expect(chamadas.gravacoes).toEqual([]);
+  expect(chamadas.processo).toEqual([]);
+
+  // Salvar: a parte nova vai no corpo do processo.
+  await page.goto("/processos/novo");
+  await page.getByRole("combobox").filter({ hasText: "Espécie" }).click();
+  await page.getByRole("option").first().click();
+  await incluirParteNova(page);
+  await page.getByRole("button", { name: "Criar Processo" }).click();
+  await expect.poll(() => chamadas.processo.length).toBe(1);
+  expect(chamadas.processo[0].partes).toEqual([parteNovaEnviada]);
+  expect(chamadas.gravacoes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("partes: falha ao salvar o processo mantém a parte nova pendente e mostra o erro", async ({ page }) => {
+  const { errors } = await setup(page);
+  const chamadas = await rotasParteNova(page, "**/api/processos", { falhar: true });
+  await page.goto("/processos/novo");
+  await page.getByRole("combobox").filter({ hasText: "Espécie" }).click();
+  await page.getByRole("option").first().click();
+  await incluirParteNova(page);
+  await page.getByRole("button", { name: "Criar Processo" }).click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "foi cadastrado por outra pessoa" })).toBeVisible();
+  await expect(page).toHaveURL(/\/processos\/novo$/);
+  await expect(page.getByLabel("Lado de Empresa Nova Fictícia")).toBeVisible();
+  expect(chamadas.processo).toHaveLength(1);
+  expect(chamadas.gravacoes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("partes: diálogo do caso inclui parte nova só ao salvar; fechar não grava", async ({ page }) => {
+  const { errors } = await setup(page, {
+    caso: { ...caso, clientes: [atendido], pode_editar_processos: true },
+  });
+  const chamadas = await rotasParteNova(page, "**/api/caso/21/processos");
+  await page.goto("/casos/21");
+  const abrir = async () => {
+    await page.getByRole("button", { name: /Novo Processo/i }).first().click();
+    return page.getByRole("dialog");
+  };
+  let dialogo = await abrir();
+  await incluirParteNova(page, dialogo);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(chamadas.gravacoes).toEqual([]);
+  expect(chamadas.processo).toEqual([]);
+
+  dialogo = await abrir();
+  await dialogo.getByRole("combobox").filter({ hasText: "Espécie" }).click();
+  await page.getByRole("option").first().click();
+  await incluirParteNova(page, dialogo);
+  await dialogo.getByRole("button", { name: /Criar Processo/i }).click();
+  await expect.poll(() => chamadas.processo.length).toBe(1);
+  expect(chamadas.processo[0].partes).toEqual([
+    { id_atendido: 11, polo: null, lado: "representado" },
+    parteNovaEnviada,
+  ]);
+  expect(chamadas.gravacoes).toEqual([]);
   expect(errors).toEqual([]);
 });
 
