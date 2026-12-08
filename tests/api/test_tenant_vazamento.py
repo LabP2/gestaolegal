@@ -537,6 +537,7 @@ ROTAS: dict[tuple[str, str], Rota] = {
     # --- usuários ---
     ("GET", "/api/user/"): Rota("colecao", query="show_inactive=true"),
     ("GET", "/api/user/opcoes"): Rota("colecao"),
+    ("GET", "/api/user/responsaveis"): Rota("colecao"),
     ("GET", "/api/user/me"): Rota("colecao"),
     ("POST", "/api/user/"): Rota("escrita", json=_usuario, motivos=frozenset({MOTIVO_EMAIL_UNICO})),
     ("PUT", "/api/user/me"): Rota(

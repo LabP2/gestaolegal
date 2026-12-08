@@ -1,6 +1,8 @@
 import random
 from typing import Any
 
+import pytest
+
 from flask.testing import FlaskClient
 
 from tests.api.conftest import assert_success_response, cpf_novo, get_success_data
@@ -960,3 +962,63 @@ def test_me_informa_instituicao_do_npj(client, auth_headers) -> None:
         assert instituicao() == "Universidade Exemplo"
     finally:
         definir(None)
+
+
+class TestUserResponsaveis:
+    """Seletor de responsável do evento: qualquer papel lista, sem /api/user."""
+
+    @pytest.fixture
+    def cenario(self, app):
+        from tests.api.conftest import TENANT_OUTRO
+
+        with app.app_context():
+            criar_usuario("resp_ativo@gl.com", "senha12345", "orient", "Resp Ativo")
+            criar_usuario(
+                "resp_inativo@gl.com", "senha12345", "orient", "Resp Inativo", status=False
+            )
+            criar_usuario(
+                "resp_outro@gl.com", "senha12345", "orient", "Resp Outro NPJ",
+                tenant_id=TENANT_OUTRO,
+            )
+
+    @pytest.mark.parametrize(
+        "urole", ["admin", "prof", "orient", "estag_direito", "colab_proj", "colab_ext"]
+    )
+    def test_cada_papel_lista_so_ativos_do_tenant(self, client, app, cenario, urole):
+        email = f"papel_{urole}@gl.com"
+        with app.app_context():
+            criar_usuario(email, "senha12345", urole, f"Papel {urole}")
+        h = headers_para(client, email, "senha12345")
+
+        data = get_success_data(
+            client.get("/api/user/responsaveis?search=Resp&per_page=100", headers=h)
+        )
+        assert [u["nome"] for u in data["items"]] == ["Resp Ativo"]
+        assert set(data["items"][0]) == {"id", "nome", "urole"}
+        assert data["total"] == 1 and data["total_pages"] == 1
+        # A listagem completa continua só do admin.
+        esperado = 200 if urole == "admin" else 403
+        assert client.get("/api/user/", headers=h).status_code == esperado
+
+    def test_busca_nao_casa_por_email(self, client, cenario, estagiario_auth_headers):
+        data = get_success_data(
+            client.get("/api/user/responsaveis?search=resp_ativo@", headers=estagiario_auth_headers)
+        )
+        assert data["items"] == []
+
+    def test_pagina(self, client, cenario, estagiario_auth_headers):
+        data = get_success_data(
+            client.get("/api/user/responsaveis?per_page=1&page=2", headers=estagiario_auth_headers)
+        )
+        assert len(data["items"]) == 1
+        assert data["total"] >= 2 and data["page"] == 2
+
+    def test_pagina_alem_do_fim_mantem_o_total(self, client, cenario, estagiario_auth_headers):
+        data = get_success_data(
+            client.get("/api/user/responsaveis?search=Resp&page=5", headers=estagiario_auth_headers)
+        )
+        assert data["items"] == []
+        assert data["total"] == 1 and data["total_pages"] == 1 and data["page"] == 5
+
+    def test_exige_autenticacao(self, client):
+        assert client.get("/api/user/responsaveis").status_code == 401

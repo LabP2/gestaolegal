@@ -3872,3 +3872,49 @@ for (const [tela, [url, rota, data]] of Object.entries(telasLargura))
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(largura);
       expect(errors).toEqual([]);
     });
+
+// Seletor de responsável do evento: /api/user/ é só do admin; os demais papéis
+// usam /api/user/responsaveis (id, nome, urole).
+for (const urole of ["prof", "orient", "estag_direito", "colab_proj", "colab_ext"]) {
+  test(`evento: ${urole} escolhe o responsável sem chamar /api/user/`, async ({ page }) => {
+    const { errors } = await setup(page, { user: { ...user, urole } });
+    const evento = {
+      id: 7, id_caso: 21, tipo: "reuniao", descricao: "Reunião", arquivos: [],
+      data_evento: "2026-12-10", data_criacao: "2026-12-01", id_criado_por: 1,
+      status: true, origem: "manual",
+    };
+    const listagemAdmin = [];
+    const enviados = [];
+    await page.route("**/api/user/?**", (route) => {
+      listagemAdmin.push(route.request().url());
+      return route.fulfill({ status: 403, json: { success: false, error: { message: "Proibido" } } });
+    });
+    await page.route("**/api/user/responsaveis?**", (route) => {
+      const busca = new URL(route.request().url()).searchParams.get("search");
+      const items = [{ id: 9, nome: "Eduardo Fictício", urole: "orient" }].filter(
+        (u) => !busca || u.nome.includes(busca),
+      );
+      return route.fulfill({ json: { success: true, data: { items, total: items.length, page: 1, per_page: 50, total_pages: 1 } } });
+    });
+    await page.route("**/api/caso/21/eventos/7", (route) => {
+      if (route.request().method() === "PUT") {
+        enviados.push(route.request().postData());
+        return route.fulfill({ json: { success: true, data: evento } });
+      }
+      return route.fulfill({ json: { success: true, data: evento } });
+    });
+    await page.goto("/casos/21/eventos/7/editar");
+    await page.getByRole("button", { name: "Selecionar Usuário" }).click();
+    const dialogo = page.getByRole("dialog");
+    await dialogo.getByPlaceholder("Buscar por nome").fill("Eduardo");
+    await dialogo.getByText("Eduardo Fictício", { exact: true }).click();
+    await dialogo.getByRole("button", { name: "Confirmar Seleção" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText("Eduardo Fictício")).toBeVisible();
+    await page.getByRole("button", { name: /Salvar/ }).click();
+    await expect.poll(() => enviados.length).toBe(1);
+    expect(enviados[0]).toMatch(/name="id_usuario_responsavel"\r\n\r\n9\r\n/);
+    expect(listagemAdmin).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
