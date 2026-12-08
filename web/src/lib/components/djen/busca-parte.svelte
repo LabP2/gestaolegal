@@ -10,6 +10,7 @@
 	import Checkbox from '#lib/components/ui/checkbox/checkbox.svelte';
 	import AtendidoSelectorDialog from '#lib/components/atendido-selector-dialog.svelte';
 	import FiltrosBusca from '#lib/components/djen/filtros-busca.svelte';
+	import AjudaBotao from '#lib/components/djen/ajuda-botao.svelte';
 	import { unidadeAtiva } from '#lib/stores/unidade.ts';
 	import { api } from '#lib/api-client.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
@@ -35,15 +36,11 @@
 		data,
 		monitoramento = false,
 		onFiltros,
-		buscarTodos,
-		semItensAtivos = true,
 		ocupadoExterno = false,
 		onOcupado
 	}: {
 		data: { me: Me };
 		monitoramento?: boolean;
-		buscarTodos?: () => Promise<void>;
-		semItensAtivos?: boolean;
 		ocupadoExterno?: boolean;
 		onOcupado?: (valor: boolean) => void;
 		onFiltros?: (filtros: { de: string; ate: string; tribunais: string[] }) => void;
@@ -356,9 +353,10 @@
 			<div class="flex flex-wrap items-end gap-3">
 				<div class="w-full min-w-0 flex-1 sm:min-w-72">
 					<label for="busca-nome" class="mb-1 block text-sm font-medium">Nome da parte</label>
-					<div class="flex gap-2">
+					<div class="flex flex-wrap items-center gap-2">
 						<Input
 							id="busca-nome"
+							class="min-w-0 flex-1 basis-60"
 							bind:value={novoNome}
 							placeholder="Nome completo ou variação (mín. 3 letras)"
 							onkeydown={(e) => {
@@ -378,8 +376,16 @@
 								novoNome = '';
 							}}
 						>
-							Adicionar
+							Incluir variação
 						</Button>
+						<Button type="submit" disabled={buscando || ocupadoExterno}>
+							<Search class="mr-2 h-4 w-4" />
+							{buscando ? 'Consultando…' : monitoramento ? 'Buscar agora' : 'Buscar no DJEN'}
+						</Button>
+						{#if monitoramento}<AjudaBotao
+								acao="Buscar agora"
+								texto={`Consulta só os nomes informados (o digitado e as variações incluídas), no período (máximo de ${BUSCA_PARTE_MAX_DIAS} dias) e nos tribunais escolhidos.`}
+							/>{/if}
 					</div>
 				</div>
 				<div>
@@ -427,24 +433,11 @@
 					>
 						Adicionar nomes ao monitoramento
 					</Button>{/if}
-				<Button type="submit" disabled={buscando || ocupadoExterno}>
-					<Search class="mr-2 h-4 w-4" />
-					{buscando ? 'Consultando…' : monitoramento ? 'Buscar agora' : 'Buscar no DJEN'}
-				</Button>
-				{#if monitoramento && buscarTodos}
-					<Button
-						type="button"
-						variant="outline"
-						disabled={buscando || cadastrando || ocupadoExterno || semItensAtivos}
-						onclick={buscarTodos}
-					>
-						Buscar todos
-					</Button>
-				{/if}
 			</div>
 			<p class="text-xs text-muted-foreground">
 				Período de até {BUSCA_PARTE_MAX_DIAS} dias, até {MAX_NOMES} nomes e até {MAX_TRIBUNAIS}
-				tribunais por busca. Na busca manual, sem tribunal marcado, busca em todos.
+				tribunais por busca. Na busca manual, sem tribunal marcado, busca em todos. Enter inclui a variação
+				digitada; “{monitoramento ? 'Buscar agora' : 'Buscar no DJEN'}” consulta todos os nomes.
 			</p>
 		</form>
 

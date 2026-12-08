@@ -32,6 +32,8 @@ USER_AGENT = "GestaoLegal/3.0 (+integracao DJEN)"
 TIMEOUT_S = 30.0
 ITENS_POR_PAGINA = 100
 MAX_PAGINAS = 50
+# Teto da API (swagger do DJEN): uma consulta devolve no máximo 10 mil itens.
+TETO_RESULTADOS = 10_000
 MAX_TENTATIVAS = 4
 # O contador do limite voltou ao máximo em menos de um minuto (plano, §1).
 ESPERA_LIMITE_S = 60.0
@@ -196,6 +198,7 @@ class DJENClient:
         self.requisicoes = 0
         self.ao_receber_pagina = None
         self.truncado = False
+        self.teto_atingido = False
 
     # --- consultas -----------------------------------------------------------
 
@@ -235,6 +238,7 @@ class DJENClient:
 
     def _paginar(self, filtros: dict[str, str]) -> list[Comunicacao]:
         self.truncado = False
+        self.teto_atingido = False
         itens: list[Comunicacao] = []
         vistos: set[int] = set()
         from itertools import count
@@ -257,6 +261,8 @@ class DJENClient:
             if self.ao_receber_pagina:
                 self.ao_receber_pagina(recebidos)
             total = corpo.get("count")
+            if isinstance(total, int) and total >= TETO_RESULTADOS:
+                self.teto_atingido = True
             if len(brutos) < self.itens_por_pagina:
                 break
             if isinstance(total, int) and pagina * self.itens_por_pagina >= total:

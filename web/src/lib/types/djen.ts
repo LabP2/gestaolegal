@@ -317,6 +317,15 @@ export type Monitoramento = {
 	unidade_id: number;
 	ultimo_sucesso: string | null;
 };
+type ContagemPorTipo = Record<Monitoramento['tipo'], number>;
+export type PaginaMonitoramentos = {
+	items: Monitoramento[];
+	total: number;
+	page: number;
+	per_page: number;
+	totais: ContagemPorTipo;
+	ativos: ContagemPorTipo;
+};
 export type LogMonitoramento = {
 	duracao_segundos: number | null;
 	id: number;

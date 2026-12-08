@@ -29,11 +29,24 @@ pytestmark = pytest.mark.usefixtures("djen")
 BASE = "/api/djen/monitoramentos"
 
 
+def todos(client, h, **filtros):
+    """Junta todas as páginas: a suíte completa cria mais monitores que uma página."""
+    itens, page = [], 1
+    while True:
+        dados = client.get(
+            BASE, headers=h, query_string=dict(filtros, page=page, per_page=100)
+        ).json["data"]
+        itens += dados["items"]
+        if page * dados["per_page"] >= dados["total"]:
+            return itens
+        page += 1
+
+
 def cadastrar(client, h, tipo="oab", valor="123456/MG", **extra):
     res = client.post(BASE, headers=h, json=dict(tipo=tipo, valor=valor, **extra))
     assert res.status_code == 201, res.json
     return next(
-        i for i in res.json["data"] if i["tipo"] == tipo and i["valor"] == valor
+        i for i in todos(client, h, tipo=tipo) if i["valor"] == valor
     )
 
 
@@ -48,7 +61,7 @@ def test_cadastro_pausa_remocao_preservam_acervo(client, auth_headers, transport
     assert (
         next(
             i
-            for i in client.get(BASE, headers=auth_headers).json["data"]
+            for i in todos(client, auth_headers)
             if i["id"] == item["id"]
         )["ativo"]
         is False
@@ -57,7 +70,7 @@ def test_cadastro_pausa_remocao_preservam_acervo(client, auth_headers, transport
         client.delete(f"{BASE}/{item['id']}", headers=auth_headers).status_code == 200
     )
     assert item["id"] not in [
-        i["id"] for i in client.get(BASE, headers=auth_headers).json["data"]
+        i["id"] for i in todos(client, auth_headers)
     ]
 
 
@@ -74,20 +87,20 @@ def test_parte_exige_tribunal_e_normaliza(client, auth_headers):
     assert res.status_code == 201
     assert any(
         i["valor"] == "MARIA TESTE" and i["tribunais"] == ["TJMG"]
-        for i in res.json["data"]
+        for i in res.json["data"]["items"]
     )
 
 
 def test_processo_automatico_pausa_persistente(client, auth_headers):
     numero = numero_cnj_novo()
     criar_processo(client, auth_headers, criar_caso(client, auth_headers), numero)
-    items = client.get(BASE, headers=auth_headers).json["data"]
+    items = todos(client, auth_headers)
     monitor = next(i for i in items if i["valor"] == numero)
     assert monitor["automatico"]
     client.patch(f"{BASE}/{monitor['id']}", headers=auth_headers, json={"ativo": False})
     assert not next(
         i
-        for i in client.get(BASE, headers=auth_headers).json["data"]
+        for i in todos(client, auth_headers)
         if i["id"] == monitor["id"]
     )["ativo"]
 
@@ -274,7 +287,7 @@ def test_gestor_ve_apenas_suas_unidades(client, auth_headers, app, transporte):
             "prof.monitor@teste.br", "senha12345", "prof", "Professor monitor"
         )
     h = headers_para(client, "prof.monitor@teste.br", "senha12345")
-    assert all(i["unidade_id"] == 1 for i in client.get(BASE, headers=h).json["data"])
+    assert all(i["unidade_id"] == 1 for i in todos(client, h))
     assert (
         client.patch(
             f"{BASE}/{item['id']}", headers=h, json={"ativo": False}
@@ -372,7 +385,7 @@ def test_link_processo_mesmo_tenant_e_unidade(app, client, auth_headers, headers
         ligar_djen(TENANT_OUTRO)
     numero = numero_cnj_novo()
     processo = criar_processo(client, auth_headers, criar_caso(client, auth_headers), numero)
-    items = client.get(BASE, headers=auth_headers).json["data"]
+    items = todos(client, auth_headers)
     assert next(i for i in items if i["valor"] == numero)["processo_id"] == processo["id"]
     outro = cadastrar(client, headers_outro, "processo", numero)
     assert outro["processo_id"] is None
@@ -505,3 +518,102 @@ def test_consulta_manual_antiga_e_interrompida(app):
             ).all()
         )
     assert status == {ids[0]: "interrompida", ids[1]: "executando"}
+
+
+def test_listagem_paginada_por_tipo_com_totais(client, auth_headers):
+    oabs = [f"{n}/MG" for n in range(100001, 100006)]
+    pausada = [cadastrar(client, auth_headers, "oab", valor) for valor in oabs][0]
+    cadastrar(client, auth_headers, "parte", "PARTE PAGINADA", tribunais=["TJMG"])
+    client.patch(f"{BASE}/{pausada['id']}", headers=auth_headers, json={"ativo": False})
+
+    def pagina(**args):
+        res = client.get(BASE, headers=auth_headers, query_string=args)
+        assert res.status_code == 200, res.json
+        return res.json["data"]
+
+    p1, p3 = pagina(tipo="oab", per_page=2), pagina(tipo="oab", per_page=2, page=3)
+    assert (p1["total"], p1["page"], p1["per_page"]) == (5, 1, 2)
+    assert [i["valor"] for i in p1["items"]] == oabs[:2]
+    assert [i["valor"] for i in p3["items"]] == oabs[4:]
+    # "processo" recebe os processos automáticos de outros testes; não entra aqui.
+    assert (p1["totais"]["oab"], p1["totais"]["parte"]) == (5, 1)
+    assert (p1["ativos"]["oab"], p1["ativos"]["parte"]) == (4, 1)
+    assert pagina(tipo="parte")["total"] == 1
+    ativos = pagina(tipo="oab", ativo="true", per_page=100)
+    assert ativos["total"] == 4 and all(i["ativo"] for i in ativos["items"])
+    assert pagina(per_page=500)["per_page"] == 100
+    for args in ({"tipo": "x"}, {"page": "a"}):
+        assert client.get(BASE, headers=auth_headers, query_string=args).status_code == 400
+
+
+def test_listagem_paginada_respeita_unidade_do_gestor(client, auth_headers, app):
+    from .conftest import criar_usuario, headers_para
+
+    cadastrar(client, auth_headers, "oab", "200001/MG", unidade_id=2)
+    cadastrar(client, auth_headers, "oab", "200002/MG")
+    with app.app_context():
+        criar_usuario("prof.pagina@teste.br", "senha12345", "prof", "Professor página")
+    h = headers_para(client, "prof.pagina@teste.br", "senha12345")
+    dados = client.get(BASE, headers=h, query_string={"tipo": "oab"}).json["data"]
+    assert [i["valor"] for i in dados["items"]] == ["200002/MG"]
+    assert dados["total"] == 1 and dados["totais"]["oab"] == 1
+
+
+def test_busca_avisa_teto_de_10_mil_resultados(client, auth_headers, transporte):
+    from .djen_fixtures import resposta
+
+    numero = numero_cnj_novo()
+    transporte.extra = lambda params: (
+        resposta([item_djen(990401, numero)], count=10_000)
+        if params.get("numeroProcesso") == numero
+        else None
+    )
+    res = client.post(
+        BASE + "/buscar",
+        headers=auth_headers,
+        json=dict(tipo="processo", valor=numero, historico_completo=True),
+    )
+    assert res.status_code == 200
+    [resultado] = res.json["data"]
+    assert resultado["teto_atingido"] is True and resultado["status"] == "parcial"
+    assert "10 mil" in resultado["mensagem"]
+    log = next(r for r in _linhas(q) if r["parametros"].get("valor") == numero)
+    assert log["status"] == "parcial" and "10 mil" in log["mensagem"]
+
+
+def test_logs_filtram_pelo_dia_de_brasilia(client, auth_headers, app):
+    from gestaolegal.database.tables import djen_consultas
+
+    # 02h UTC de 02/12 ainda é 01/12 em Brasília (23h).
+    with app.app_context(), contexto_tenant(TENANT_DAJ):
+        sessao = db.get_session()
+        sessao.execute(
+            djen_consultas.insert().values(
+                tenant_id=TENANT_DAJ, unidade_id=1, origem="oab", modo="manual",
+                status="ok", parametros={"valor": "fuso"},
+                inicio=datetime(2026, 12, 2, 2, 0), encontradas=0, novas=0,
+            )
+        )
+        sessao.commit()
+
+    def valores(dia):
+        dados = client.get(
+            BASE + "/logs", headers=auth_headers, query_string=dict(de=dia, ate=dia)
+        ).json["data"]
+        return [i["parametros"].get("valor") for i in dados["items"]]
+
+    assert "fuso" in valores("2026-12-01")
+    assert "fuso" not in valores("2026-12-02")
+
+
+def test_busca_por_processo_ignora_tribunal(client, auth_headers, transporte):
+    numero = numero_cnj_novo()
+    res = client.post(
+        BASE + "/buscar",
+        headers=auth_headers,
+        json=dict(tipo="processo", valor=numero, tribunais=["TJMG", "TRT3"],
+                  de="2026-11-01", ate="2026-11-07"),
+    )
+    assert res.status_code == 200 and len(res.json["data"]) == 1
+    chamadas = [c for c in transporte.chamadas if c.get("numeroProcesso") == numero]
+    assert chamadas and all("siglaTribunal" not in c for c in chamadas)

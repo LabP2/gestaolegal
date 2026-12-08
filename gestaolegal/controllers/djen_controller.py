@@ -401,7 +401,7 @@ def monitoramentos():
     user = RequestContext.get_current_user()
     if request.method == "POST":
         return success_response(data=service.criar(_corpo(), user, RequestContext.get_unidade_ativa()), status_code=201)
-    return success_response(data=service.listar(user))
+    return success_response(data=service.listar(user, request.args))
 
 
 @djen_controller.route("/djen/monitoramentos/<int:id>", methods=["PATCH", "DELETE"])

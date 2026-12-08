@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import timedelta
 
 from gestaolegal.config import Config
+from gestaolegal.integrations.djen_client import TETO_RESULTADOS
 from gestaolegal.repositories.djen_monitoramento_repository import (
     DjenMonitoramentoRepository,
 )
@@ -14,6 +15,11 @@ from gestaolegal.exceptions import (
 )
 from gestaolegal.utils.cnj import normalizar_cnj
 from gestaolegal.utils.tempo import agora_utc, hoje_brasilia, utc_para_brasilia
+
+MENSAGEM_TETO = (
+    f"O DJEN devolve no máximo {TETO_RESULTADOS // 1000} mil resultados por consulta e "
+    "esse teto foi atingido: parte das publicações pode ter ficado de fora. Reduza o período."
+)
 
 
 class DjenMonitoramentoService(DjenMonitoramentoRepository):
@@ -53,10 +59,25 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
                 )
         self.session.commit()
 
-    def listar(self, user):
+    def listar(self, user, filtros=None):
+        filtros = filtros or {}
+        tipo = filtros.get("tipo") or None
+        if tipo not in (None, "oab", "parte", "processo"):
+            raise ValidationException("Tipo de monitoramento inválido")
+        ativo = {None: None, "": None, "true": True, "false": False}.get(
+            filtros.get("ativo")
+        )
+        try:
+            page = max(1, int(filtros.get("page", 1)))
+            per_page = min(100, max(1, int(filtros.get("per_page", 20))))
+        except (ValueError, TypeError):
+            raise ValidationException("Página inválida")
         self.reconciliar_processos()
-        rows = self.monitores_visiveis(user)
+        rows, total, contagem = self.monitores_visiveis(
+            user, tipo, ativo, page, per_page
+        )
         resultado = []
+        tipos = ("oab", "parte", "processo")
         for row in rows:
             item = dict(row)
             item["criado_em"] = row["criado_em"].isoformat()
@@ -64,7 +85,14 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
                 row["ultimo_sucesso"].isoformat() if row["ultimo_sucesso"] else None
             )
             resultado.append(item)
-        return resultado
+        return dict(
+            items=resultado,
+            total=total,
+            page=page,
+            per_page=per_page,
+            totais={t: sum(n for k, _, n in contagem if k == t) for t in tipos},
+            ativos={t: sum(n for k, a, n in contagem if k == t and a) for t in tipos},
+        )
 
     def normalizar(self, corpo):
         tipo = corpo.get("tipo")
@@ -120,7 +148,7 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
         )
         self.reativar(tipo, valor, unidade, tribunais)
         self.session.commit()
-        return self.listar(user)
+        return self.listar(user, dict(tipo=tipo))
 
     def alterar(self, id, corpo, user, remover=False):
         row = self.monitor_visivel(id, user)
@@ -247,7 +275,9 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             else:
                 filtros["numeroProcesso"] = valor
             cliente._paginar(filtros)
-            if cliente.truncado:
+            if cliente.teto_atingido:
+                status, mensagem = "parcial", MENSAGEM_TETO
+            elif cliente.truncado:
                 status, mensagem = (
                     "parcial",
                     "Limite de páginas atingido; o período será repetido.",
@@ -271,6 +301,7 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             vinculadas=operacional.vinculadas,
             atualizadas=operacional.atualizadas,
             mensagem=mensagem,
+            teto_atingido=cliente.teto_atingido,
         )
 
     def buscar(self, corpo, user, unidade):
@@ -285,6 +316,9 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             _, inicio, fim, tribunais = self.djen._parametros_busca(
                 ["validar"], corpo.get("de"), corpo.get("ate"), corpo.get("tribunais")
             )
+            if tipo == "processo":
+                # O CNJ não limita quais tribunais publicam sobre o processo.
+                tribunais = []
         unidade = corpo.get("unidade_id", unidade)
         if not isinstance(unidade, int) or isinstance(unidade, bool):
             raise ValidationException("Unidade inválida")

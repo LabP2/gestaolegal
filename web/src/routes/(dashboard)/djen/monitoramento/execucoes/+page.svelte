@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatInstanteBrasilia } from '#lib/utils/date.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { api } from '#lib/api-client.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -54,9 +55,6 @@
 	}
 	function variante(s: string): BadgeVariant {
 		return STATUS[s]?.variante ?? 'outline';
-	}
-	function horario(s: string | null) {
-		return s ? s.replace('T', ' ').slice(0, 16) : '—';
 	}
 	function duracao(segundos: number | null) {
 		if (segundos === null) return 'Em andamento';
@@ -155,7 +153,7 @@
 			<details class="rounded border p-3" ontoggle={(e) => alternar(e, execucao.id)}>
 				<summary class="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
 					<Badge variant={variante(execucao.status)}>{rotulo(execucao.status)}</Badge>
-					<span class="font-medium">{horario(execucao.inicio)}</span>
+					<span class="font-medium">{formatInstanteBrasilia(execucao.inicio)}</span>
 					<span class="text-sm text-muted-foreground">
 						Execução {execucao.id} · {duracao(execucao.duracao_segundos)}
 						{#if execucao.janela_dias}· janela de {execucao.janela_dias} dias{/if}
