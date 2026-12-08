@@ -41,7 +41,7 @@ não são removidos, embora seus registros sejam apagados.
 ## Verificação das alterações
 
 ```bash
-uv run pytest tests/
+make verify   # o mesmo portão de testes do CI: uv run --locked --extra extra pytest tests/
 uv run pytest tests/scripts/test_seed_database.py tests/scripts/test_reset_demo_database.py -q
 cd web && npm run check && npm run lint
 ```
@@ -50,6 +50,40 @@ Os testes dos scripts verificam o seed em SQLite e simulam a orquestração do
 reset, sem apagar um banco MySQL real. Alterações em migrations também exigem
 conferir que há um único head (`uv run alembic -c migrations/alembic.ini heads`)
 e validar a execução em um MySQL descartável antes de usar o reset na demo.
+
+### Pular os testes no GitHub: `[ci-local]`
+
+O marcador `[ci-local]` no **título** (primeira linha) do commit do topo faz o
+GitHub Actions pular o job `test` (7 a 10 minutos); `ci-local` e os builds das
+imagens rodam sempre. Mecânica em `.github/workflows/build_image.yml`.
+
+- **Regra fixa:** `make verify` (o mesmo `pytest tests/` do CI, com
+  `uv.lock` travado, sem alterar arquivo) roda **sempre**, inteiro, antes do
+  push, com ou sem marcador. O relatório do PR diz o comando e o resultado
+  (por exemplo, `make verify` → `1838 passed, 11 skipped`). Sem `make verify` verde naquela
+  máquina, não há marcador. `make test` (só `tests/api/`) não basta.
+- **Quem decide é o agente**, por estes critérios. Commit **sem** marcador (os
+  testes rodam também no GitHub) quando o PR tiver qualquer um destes:
+  1. migrations;
+  2. dependências ou ambiente: `pyproject.toml`/`uv.lock`, `package.json`/lock,
+     Dockerfile, `docker-compose*.yml` ou os próprios workflows;
+  3. contrato da API: rota, formato de resposta ou schema;
+  4. permissões e isolamento: regras por `urole`, filtro por `unidade_id`,
+     separação entre tenants;
+  5. mudança grande: mais de ~400 linhas, ou várias áreas juntas (back e front);
+  6. testes novos de navegador (Playwright), que oscilam por tempo e carga.
+- **Pode usar o marcador:** textos de tela, estilo, ajustes pequenos de tela
+  sem teste de navegador novo, documentação, testes novos só de API/unidade
+  junto de mudança pequena.
+- **Na master** (squash merge), vale o título do commit gerado: o título do PR,
+  ou o do commit quando o PR tem um só. Para a master também pular os testes, o
+  marcador vai no título do PR. Merge commit nunca pula. Tag `v*` e execução
+  manual (`workflow_dispatch`) ignoram o marcador.
+- **Rede de segurança:** antes de cada deploy, rodar a suíte inteira no GitHub
+  sobre a master: `gh workflow run build_image.yml --ref master` e esperar o
+  verde (ver README, "Releases").
+- Não há check obrigatório no ruleset da master; o job pulado aparece como
+  *skipped* e não trava o merge.
 
 ## Relatar problemas
 

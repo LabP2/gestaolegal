@@ -1,6 +1,6 @@
 COMPOSE_DEV = docker compose -f docker-compose.dev.yml
 
-.PHONY: up test test-cov test-watch seed
+.PHONY: up test test-cov test-watch seed verify
 
 seed:
 	uv run python scripts/seed_database.py $(ARGS)
@@ -10,6 +10,12 @@ up:
 
 test:
 	uv run pytest tests/api/ -v
+
+# O mesmo escopo do job `test` do CI (build_image.yml), sem alterar arquivo:
+# `--locked` reprova uv.lock defasado, como o `uv sync --locked` de lá.
+# É o que precisa passar antes de usar `[ci-local]` (ver CLAUDE.md).
+verify:
+	uv run --locked --extra extra pytest tests/ -v
 
 test-cov:
 	uv run pytest tests/api/ --cov=gestaolegal --cov-report=html --cov-report=term
@@ -27,5 +33,6 @@ help:
 	@echo "  up                  Start containers in detached mode"
 	@echo "  seed                Seed development database (ARGS='--dry-run' to preview)"
 	@echo "  test                Run API tests"
+	@echo "  verify              Run the CI test gate locally (required before [ci-local])"
 	@echo "  test-cov            Run API tests with coverage report"
 	@echo "  test-watch          Run tests in watch mode"
