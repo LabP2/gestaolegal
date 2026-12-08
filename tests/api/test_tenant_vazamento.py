@@ -366,6 +366,10 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("DELETE", "/api/caso/<int:caso_id>/eventos/<int:evento_id>/arquivos/<int:arquivo_id>"): Rota(
         "id", {**_CASO, "evento_id": "evento", "arquivo_id": "anexo_evento"}
     ),
+    # O usuário da DAJ é o responsável do caso: vínculo real, mas de outro NPJ.
+    ("GET", "/api/caso/<int:caso_id>/responsaveis/<int:usuario_id>"): Rota(
+        "id", {**_CASO, "usuario_id": "usuario"}
+    ),
     ("GET", "/api/caso/<int:caso_id>/lembretes"): Rota("id", _CASO),
     ("POST", "/api/caso/<int:caso_id>/lembretes"): Rota("id", _CASO, json=_lembrete),
     ("GET", "/api/caso/<int:caso_id>/lembretes/<int:lembrete_id>"): Rota(

@@ -60,3 +60,16 @@ export type TenantIdentificacao = {
 export type Me = User & {
 	tenant: TenantIdentificacao | null;
 };
+
+/** Contato de um responsável do caso (GET /caso/:id/responsaveis/:usuarioId, #324). */
+export interface ContatoResponsavel {
+	id: number;
+	nome: string;
+	urole: string;
+	email: string;
+	telefone: string | null;
+	celular: string | null;
+	oab: string | null;
+	/** Posições que a pessoa ocupa no caso (Orientador, Estagiário...). */
+	posicoes: string[];
+}

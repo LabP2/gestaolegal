@@ -1058,7 +1058,7 @@ test("partes: diálogo do caso inclui parte nova só ao salvar; fechar não grav
     caso: { ...caso, clientes: [atendido], pode_editar_processos: true },
   });
   const chamadas = await rotasParteNova(page, "**/api/caso/21/processos");
-  await page.goto("/casos/21");
+  await page.goto("/casos/21?aba=processos");
   const abrir = async () => {
     await page.getByRole("button", { name: /Novo Processo/i }).first().click();
     return page.getByRole("dialog");
@@ -2529,7 +2529,7 @@ for (const pode of [true, false]) {
     const { errors } = await setup(page, {
       caso: { ...caso, pode_editar_processos: pode, processos: [{ id: 51, especie: "Ação", numero: null, status: true, id_caso: 21 }] },
     });
-    await page.goto("/casos/21");
+    await page.goto("/casos/21?aba=processos");
     await expect(page.getByRole("link", { name: "Ação", exact: true })).toBeVisible();
     await expect(page.locator('button[title="Editar"]')).toHaveCount(pode ? 1 : 0);
     expect(errors).toEqual([]);
@@ -2564,7 +2564,7 @@ test("processo de caso: diálogo do caso carrega e grava as partes (F3)", async 
     if (route.request().method() === "PUT") enviado = route.request().postDataJSON();
     await route.fulfill({ json: { success: true, data: detalhe } });
   });
-  await page.goto("/casos/21");
+  await page.goto("/casos/21?aba=processos");
   await page.locator('button[title="Editar"]').click();
   const dialogo = page.getByRole("dialog");
   await expect(dialogo.getByLabel("Lado de Pessoa Teste")).toHaveText(/Representado/);
@@ -3030,6 +3030,14 @@ async function setupTodas(page, overrides = {}) {
   return contexto;
 }
 
+// Detalhe do caso: seções em abas (?aba=); a ativa leva aria-current="page".
+async function abrirAbaCaso(page, nome) {
+  const nav = page.getByRole("navigation", { name: "Seções do caso" });
+  const link = nav.getByRole("link", { name: new RegExp(`^${nome}\\b`) });
+  await link.click();
+  await expect(link).toHaveAttribute("aria-current", "page");
+}
+
 async function escolherUnidade(page, nome) {
   await page.getByLabel("Unidade ativa").click();
   await page.getByRole("option", { name: nome }).click();
@@ -3054,22 +3062,26 @@ test("todas: detalhe do caso desativa e explica os controles de gravação", asy
   await expect(editar).toHaveAttribute("aria-disabled", "true");
   await expect(editar).not.toHaveAttribute("href");
   await expect(editar).toHaveAttribute("title", AVISO_TODAS);
-  for (const nome of ["Novo Processo", "Upload", "Novo Evento", "Novo Lembrete"]) {
+  // Cada seção fica numa aba: percorre todas, somando os controles bloqueados.
+  // Editar/inativar processo, substituir/excluir arquivo, editar/excluir lembrete.
+  const bloqueados = { Processos: 0, Arquivos: 0, Lembretes: 0, Eventos: 0 };
+  for (const [secao, nome] of [["Processos", "Novo Processo"], ["Arquivos", "Upload"], ["Lembretes", "Novo Lembrete"], ["Eventos", "Novo Evento"]]) {
+    await abrirAbaCaso(page, secao);
     const botao = page.getByRole("button", { name: nome });
     await expect(botao, nome).toBeDisabled();
     await expect(botao, nome).toHaveAttribute("title", AVISO_TODAS);
+    bloqueados[secao] = await page.locator(`main button[title*="só para consulta"]`).count();
+    // Consultar continua liberado.
+    if (secao === "Arquivos") await expect(page.getByRole("button", { name: "Baixar" })).toBeEnabled();
   }
-  // Editar/inativar processo, substituir/excluir arquivo, editar/excluir lembrete.
-  await expect(page.locator(`main button[title*="só para consulta"]`)).toHaveCount(10);
+  expect(Object.values(bloqueados).reduce((a, b) => a + b, 0)).toBe(10);
   // O motivo aparece ao passar o mouse, e o clique não faz nada.
   await expect(editar).toHaveCSS("pointer-events", "auto");
   await expect(page.getByRole("button", { name: "Novo Evento" })).toHaveCSS("pointer-events", "auto");
   await editar.click({ force: true });
   await page.getByRole("button", { name: "Novo Evento" }).click({ force: true });
-  await expect(page).toHaveURL(/\/casos\/21$/);
+  await expect(page).toHaveURL(/\/casos\/21\?aba=eventos$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  // Consultar continua liberado.
-  await expect(page.getByRole("button", { name: "Baixar" })).toBeEnabled();
   await expect(page.getByRole("link", { name: "Voltar" })).toHaveAttribute("href", "/casos");
 
   // Sair de "todas" numa tela de detalhe leva à lista, como toda troca de unidade.
@@ -3079,9 +3091,13 @@ test("todas: detalhe do caso desativa e explica os controles de gravação", asy
   await expect(page.getByRole("link", { name: "Novo Caso" })).toHaveAttribute("href", "/casos/cadastrar-novo-caso");
   // Reaberto com a unidade escolhida, o caso volta a aceitar gravação.
   await page.goBack();
-  await expect(page.getByRole("link", { name: "Editar" })).toHaveAttribute("href", "/casos/21/editar");
+  await expect(page.getByRole("link", { name: "Editar" })).toHaveAttribute("href", "/casos/21/editar?aba=eventos");
   await expect(page.getByRole("button", { name: "Novo Evento" })).toBeEnabled();
-  await expect(page.locator(`main [title*="só para consulta"]`)).toHaveCount(0);
+  for (const secao of ["Eventos", "Processos", "Arquivos", "Lembretes", "Histórico", "Auditoria", "Caso"]) {
+    await abrirAbaCaso(page, secao);
+    await expect(page.locator(`main [title*="só para consulta"]`), secao).toHaveCount(0);
+  }
+  await expect(page.getByRole("link", { name: "Editar" })).toHaveAttribute("href", "/casos/21/editar");
   expect(errors).toEqual([]);
 });
 
@@ -3698,7 +3714,7 @@ test("#326 F1-F3 diálogo de processo: reabre após login com polo e parte nova;
   });
   const chamadas = await rotasParteNova(page, "**/api/caso/21/processos");
   await sessaoQueVence(page, db, { repassarGravacoes: true });
-  await page.goto("/casos/21");
+  await page.goto("/casos/21?aba=processos");
   await page.getByRole("button", { name: /Novo Processo/i }).first().click();
   let dialogo = page.getByRole("dialog");
   await dialogo.getByRole("combobox").filter({ hasText: "Espécie" }).click();
@@ -3707,7 +3723,7 @@ test("#326 F1-F3 diálogo de processo: reabre após login com polo e parte nova;
   await page.getByRole("option", { name: /ativo/i }).click();
   await incluirParteNova(page, dialogo);
   // F3: depois do login, o diálogo reabre sozinho com o rascunho.
-  await vencerSessaoERelogar(page, db, "/casos/21", () =>
+  await vencerSessaoERelogar(page, db, "/casos/21?aba=processos", () =>
     dialogo.getByRole("button", { name: "Criar Processo" }).click(),
   );
   dialogo = page.getByRole("dialog");
@@ -3918,3 +3934,443 @@ for (const urole of ["prof", "orient", "estag_direito", "colab_proj", "colab_ext
     expect(errors).toEqual([]);
   });
 }
+// --- Detalhe do caso em abas (#324) -------------------------------------------
+const orientadora = { ...structuredClone(user), id: 2, nome: "Orientadora Fictícia", urole: "orient" };
+const estagiaria = { ...structuredClone(user), id: 5, nome: "Estagiária Fictícia", urole: "estag_direito" };
+const NOME_LONGO = "Maria Aparecida dos Santos Albuquerque Vasconcelos de Oliveira Figueiredo Junqueira";
+
+function eventoFicticio(n, tipo = "reuniao") {
+  return { id: n, num_evento: n, tipo, descricao: `Evento fictício ${n}`, data_evento: "2026-12-01",
+    origem: "manual", id_criado_por: 1, usuario_responsavel: "Responsável Fictício" };
+}
+
+// Eventos e histórico paginados como na API (10 e 20 por página); registra as consultas.
+async function rotasCasoAbas(page, { eventos = 0, historico = 0 } = {}) {
+  const consultas = { eventos: [], historico: [] };
+  const todos = Array.from({ length: eventos }, (_, i) => eventoFicticio(i + 1, i % 2 ? "contato" : "reuniao"));
+  await page.route(/\/api\/caso\/21\/eventos(\?.*)?$/, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const q = new URL(route.request().url()).searchParams;
+    consultas.eventos.push(Object.fromEntries(q));
+    const lista = todos.filter((e) => !q.get("tipo") || e.tipo === q.get("tipo"));
+    const pagina = Number(q.get("page") || 1), por = Number(q.get("per_page") || 10);
+    return route.fulfill({ json: { success: true, data: {
+      items: lista.slice((pagina - 1) * por, pagina * por), total: lista.length, page: pagina, per_page: por,
+      total_pages: Math.ceil(lista.length / por) } } });
+  });
+  await page.route(/\/api\/caso\/21\/historico(\?.*)?$/, (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    consultas.historico.push(Object.fromEntries(q));
+    const pagina = Number(q.get("page") || 1);
+    const items = Array.from({ length: Math.max(0, Math.min(20, historico - (pagina - 1) * 20)) }, (_, i) => ({
+      id: (pagina - 1) * 20 + i + 1, acao: "edicao", descricao: `Registro ${(pagina - 1) * 20 + i + 1}`,
+      data: "2026-12-01T10:00:00", usuario: { nome: "Admin Teste" } }));
+    return route.fulfill({ json: { success: true, data: { items, total: historico, page: pagina, per_page: 20,
+      total_pages: Math.ceil(historico / 20) } } });
+  });
+  return consultas;
+}
+
+const abaAtual = (page) =>
+  page.getByRole("navigation", { name: "Seções do caso" }).locator('[aria-current="page"]');
+
+for (const [situacao, texto] of [
+  ["aguardando_deferimento", "Aguardando Deferimento"], ["ativo", "Ativo"], ["deferido", "Ativo"],
+  ["indeferido", "Indeferido"], ["arquivado", "Arquivado"], ["solucionado", "Solucionado"], ["estranho", "estranho"],
+]) {
+  test(`caso abas: selo de deferimento ${situacao} separado do status`, async ({ page }) => {
+    const { errors } = await setup(page, { caso: { ...caso, situacao_deferimento: situacao, status: situacao !== "ativo" } });
+    await page.goto("/casos/21");
+    await expect(page.getByTestId("selo-deferimento")).toHaveText(`Deferimento: ${texto}`);
+    await expect(page.getByTestId("selo-status")).toHaveText(`Status: ${situacao !== "ativo" ? "Ativo" : "Inativo"}`);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("caso abas: cabeçalho, descrição com justificativa, responsáveis e clientes sem o card antigo", async ({ page }) => {
+  const { errors } = await setup(page, { caso: { ...caso, sub_area: "familia", descricao: "Linha 1\nLinha 2",
+    justif_indeferimento: "Renda acima do limite", orientador: orientadora, estagiario: null, colaborador: null,
+    clientes: [atendido] } });
+  await page.goto("/casos/21");
+  await expect(page.getByText("Civel · familia")).toBeVisible();
+  await expect(page.getByText("Unidade: Belo Horizonte")).toBeVisible();
+  await expect(page.getByText("Informações do Caso")).toHaveCount(0);
+  await expect(page.getByText("Justificativa de Indeferimento")).toBeVisible();
+  await expect(page.getByText("Renda acima do limite")).toBeVisible();
+  await expect(page.getByText("Linha 1")).toHaveCSS("white-space", "pre-line");
+  const responsaveis = page.locator("dl");
+  await expect(responsaveis.getByRole("link", { name: "Admin Teste" })).toHaveAttribute("href", "/usuarios/1?caso=21");
+  await expect(responsaveis.getByRole("link", { name: "Orientadora Fictícia" })).toHaveAttribute("href", "/usuarios/2?caso=21");
+  await expect(responsaveis.getByText("--")).toHaveCount(2);
+  // Uma vez no cabeçalho (atendidos) e outra no card Clientes.
+  await expect(page.getByText("Pessoa Teste", { exact: true })).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "Ver cliente" })).toHaveAttribute("href", "/plantao/atendidos-assistidos/11");
+  // Auditoria sai da primeira dobra e vai para a aba dela.
+  await expect(page.getByText("Informações de Auditoria")).toHaveCount(0);
+  await abrirAbaCaso(page, "Auditoria");
+  await expect(page.getByText("Informações de Auditoria")).toBeVisible();
+  await expect(page.getByText("Criado Por")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("caso abas: descrição vazia e sem clientes mostram estado vazio", async ({ page }) => {
+  const { errors } = await setup(page, { caso: { ...caso, descricao: "" } });
+  await page.goto("/casos/21");
+  await expect(page.getByText("Sem descrição informada.")).toBeVisible();
+  await expect(page.getByText("Nenhum cliente vinculado a este caso.")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("caso abas: contadores, padrão Caso, URL, Voltar/Avançar e recarga", async ({ page }) => {
+  const { errors } = await setup(page, { caso: { ...caso,
+    processos: [{ id: 5, especie: "Ação", numero: null, status: true, id_caso: 21 },
+      { id: 6, especie: "Inativo", numero: null, status: false, id_caso: 21 }],
+    arquivos: [{ id: 7, link_arquivo: "abc_peticao.pdf", id_caso: 21 }] } });
+  await rotasCasoAbas(page, { eventos: 25, historico: 45 });
+  await page.route("**/api/caso/21/lembretes", (r) => r.fulfill({ json: { success: true, data: [
+    { id: 3, num_lembrete: 1, descricao: "Ligar", data_lembrete: "2026-12-10", status: true }] } }));
+  await page.goto("/casos/21?aba=inexistente");
+  const nav = page.getByRole("navigation", { name: "Seções do caso" });
+  // Caso é a primeira aba e a padrão: descrição, responsáveis e clientes, sem contador.
+  await expect(abaAtual(page)).toHaveText("Caso");
+  await expect(page.getByText("Descrição original")).toBeVisible();
+  await expect(page.getByText("Responsáveis", { exact: true })).toBeVisible();
+  await expect(nav.getByRole("link").first()).toHaveText("Caso");
+  for (const [nome, n] of [["Processos", "1"], ["Arquivos", "1"], ["Eventos", "25"], ["Lembretes", "1"], ["Histórico", "45"]])
+    await expect(nav.getByRole("link", { name: new RegExp(`^${nome}`) })).toHaveText(new RegExp(`${nome}\\s*${n}`));
+  await expect(nav.getByRole("link", { name: "Auditoria" })).toHaveText("Auditoria");
+  await abrirAbaCaso(page, "Processos");
+  await expect(page.getByRole("link", { name: "Ação", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Inativo" })).toHaveCount(0);
+  await expect(page.getByText("Descrição original")).toHaveCount(0);
+  // O cabeçalho fica fixo acima das abas.
+  await expect(page.getByRole("heading", { name: "Caso #21" })).toBeVisible();
+  await expect(page.getByTestId("selo-deferimento")).toBeVisible();
+
+  await abrirAbaCaso(page, "Eventos");
+  await expect(page).toHaveURL(/\/casos\/21\?aba=eventos$/);
+  await expect(page.getByText("Evento fictício 1", { exact: true })).toBeVisible();
+  // A lista traz o responsável como texto (ListEvento), não como objeto.
+  await expect(page.getByRole("row").filter({ hasText: "Evento fictício 1" }).first()).toContainText("Responsável Fictício");
+  await expect(page.getByRole("button", { name: "Novo Processo" })).toHaveCount(0);
+  await abrirAbaCaso(page, "Histórico");
+  await expect(page).toHaveURL(/\?aba=historico$/);
+  await page.goBack();
+  await expect(abaAtual(page)).toHaveText(/Eventos/);
+  await page.goBack();
+  await expect(abaAtual(page)).toHaveText(/Processos/);
+  await page.goForward();
+  await expect(abaAtual(page)).toHaveText(/Eventos/);
+  await page.reload();
+  await expect(abaAtual(page)).toHaveText(/Eventos/);
+  await page.goto("/casos/21?aba=lembretes");
+  await expect(abaAtual(page)).toHaveText(/Lembretes/);
+  await expect(page.getByText("#1 — Ligar")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("caso abas: paginação e filtros de eventos na URL, com total geral na aba", async ({ page }) => {
+  const { errors } = await setup(page);
+  const consultas = await rotasCasoAbas(page, { eventos: 25 });
+  await page.goto("/casos/21?aba=eventos");
+  await expect(page.getByText("Evento fictício 1", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /próxima|seguinte/i }).click();
+  await expect(page).toHaveURL(/eventos_page=2/);
+  await expect(page.getByText("Evento fictício 11", { exact: true })).toBeVisible();
+  await expect(page.getByText("Evento fictício 1", { exact: true })).toHaveCount(0);
+  expect(consultas.eventos.at(-1)).toEqual({ page: "2" });
+
+  await page.getByLabel("Filtrar eventos por tipo").click();
+  await page.getByRole("option", { name: "Contato" }).click();
+  await expect(page).toHaveURL(/evento_tipo=contato/);
+  await expect(page).not.toHaveURL(/eventos_page/);
+  await expect(page.getByTestId("eventos-filtrados")).toHaveText("(12 de 25 com os filtros)");
+  await expect(abaAtual(page)).toHaveText(/Eventos\s*25/);
+  // A API recebe só o que aceita, com os nomes dela.
+  expect(consultas.eventos).toContainEqual({ tipo: "contato" });
+  expect(consultas.eventos).toContainEqual({ per_page: "1" });
+  expect(consultas.eventos.every((c) => !("aba" in c) && !("evento_tipo" in c))).toBe(true);
+  await page.reload();
+  await expect(page.getByLabel("Filtrar eventos por tipo")).toHaveText("Contato");
+  await expect(page.getByTestId("eventos-filtrados")).toBeVisible();
+  // Trocar de aba não busca de novo.
+  const antes = consultas.eventos.length;
+  await abrirAbaCaso(page, "Processos");
+  await abrirAbaCaso(page, "Eventos");
+  expect(consultas.eventos.length).toBe(antes);
+  expect(errors).toEqual([]);
+});
+
+test("caso abas: histórico paginado de verdade", async ({ page }) => {
+  const { errors } = await setup(page);
+  const consultas = await rotasCasoAbas(page, { historico: 45 });
+  await page.goto("/casos/21?aba=historico");
+  await expect(page.getByText("Registro 1", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /próxima|seguinte/i }).click();
+  await expect(page).toHaveURL(/aba=historico&historico_page=2$/);
+  await expect(page.getByText("Registro 21", { exact: true })).toBeVisible();
+  await expect(page.getByText("Registro 1", { exact: true })).toHaveCount(0);
+  expect(consultas.historico.at(-1)).toEqual({ page: "2" });
+  expect(errors).toEqual([]);
+});
+
+test("caso abas: retorno à aba de origem a partir de evento, edição e perfil", async ({ page }) => {
+  const { errors, writes } = await setup(page, { caso: { ...caso, orientador: orientadora }, user2: orientadora });
+  await rotasCasoAbas(page, { eventos: 1 });
+  await page.route("**/api/caso/21/eventos/1", (r) => r.fulfill({ json: { success: true, data: { ...eventoFicticio(1),
+    usuario_responsavel: { id: 1, nome: "Admin Teste" }, status: true, data_criacao: "2026-12-01T10:00:00", criado_por: { nome: "Admin Teste" }, arquivos: [] } } }));
+  await page.goto("/casos/21?aba=eventos");
+  await page.getByRole("link", { name: "Ver" }).first().click();
+  await expect(page).toHaveURL(/\/casos\/21\/eventos\/1$/);
+  await page.getByRole("link", { name: "Voltar" }).click();
+  await expect(page).toHaveURL(/\/casos\/21\?aba=eventos$/);
+  await expect(abaAtual(page)).toHaveText(/Eventos/);
+
+  await abrirAbaCaso(page, "Lembretes");
+  await page.getByRole("link", { name: "Editar" }).click();
+  await expect(page).toHaveURL(/\/casos\/21\/editar\?aba=lembretes$/);
+  await expect(page.getByRole("link", { name: "Voltar" })).toHaveAttribute("href", "/casos/21?aba=lembretes");
+  await page.locator('[name="descricao"]').fill("Descrição revisada");
+  await page.getByRole("button", { name: "Salvar Alterações" }).click();
+  await expect(page).toHaveURL(/\/casos\/21\?aba=lembretes$/);
+  expect(writes.at(-1).body.descricao).toBe("Descrição revisada");
+
+  // Responsáveis ficam na aba Caso; o perfil completo (admin) volta a ela.
+  await abrirAbaCaso(page, "Caso");
+  await expect(page.getByText("Descrição revisada")).toBeVisible();
+  await page.getByRole("link", { name: "Orientadora Fictícia" }).click();
+  await expect(page).toHaveURL(/\/usuarios\/2\?caso=21$/);
+  await expect(page.getByText("Dados Pessoais")).toBeVisible();
+  await page.getByRole("link", { name: "Voltar ao caso" }).click();
+  await expect(page).toHaveURL(/\/casos\/21$/);
+  await expect(abaAtual(page)).toHaveText("Caso");
+  expect(errors).toEqual([]);
+});
+
+test("caso abas: processo aberto pelo caso volta para Processos", async ({ page }) => {
+  const estado = await setupProcesso(page);
+  await page.goto("/processos/51");
+  await expect(page.getByRole("link", { name: "Voltar" })).toHaveAttribute("href", "/casos/21?aba=processos");
+  await page.getByRole("link", { name: "Voltar" }).click();
+  await expect(abaAtual(page)).toHaveText(/Processos/);
+  expect(estado.errors).toEqual([]);
+});
+
+for (const papel of ["orient", "prof", "estag_direito", "colab_ext", "colab_proj"]) {
+  test(`perfil de contato (#324): ${papel} vê telefone e OAB do responsável, sem dados pessoais`, async ({ page }) => {
+    const { errors } = await setup(page, { user: { ...estagiaria, urole: papel },
+      caso: { ...caso, orientador: { ...orientadora, oab: "123456/MG" } } });
+    const pedidos = [];
+    page.on("request", (r) => pedidos.push(new URL(r.url()).pathname));
+    await page.route("**/api/caso/21/responsaveis/2", (r) => r.fulfill({ json: { success: true, data: {
+      id: 2, nome: "Orientadora Fictícia", urole: "orient", email: "orient@example.test",
+      telefone: "(31) 3333-0000", celular: "(31) 98888-0000", oab: "123456/MG", posicoes: ["Orientador"] } } }));
+    await page.goto("/casos/21");
+    await page.getByRole("link", { name: "Orientadora Fictícia" }).click();
+    await expect(page).toHaveURL(/\/usuarios\/2\?caso=21$/);
+    await expect(page.getByRole("heading", { name: "Orientadora Fictícia" })).toBeVisible();
+    for (const texto of ["(31) 3333-0000", "(31) 98888-0000", "orient@example.test", "123456/MG", "Orientador"])
+      await expect(page.getByText(texto, { exact: true }).first()).toBeVisible();
+    for (const texto of ["CPF", "RG", "Endereço", "Data de Nascimento", "Editar", "Alterar Senha"])
+      await expect(page.getByText(texto, { exact: true })).toHaveCount(0);
+    expect(pedidos).not.toContain("/api/user/2");
+    await page.getByRole("link", { name: "Voltar ao caso" }).click();
+    await expect(page).toHaveURL(/\/casos\/21$/);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("perfil de contato (#324): vínculo recusado pelo servidor não mostra dados", async ({ page }) => {
+  await setup(page, { user: estagiaria });
+  await page.route("**/api/caso/21/responsaveis/9", (r) => r.fulfill({ status: 404,
+    json: { success: false, error: { message: "Responsável não encontrado" } } }));
+  await page.goto("/usuarios/9?caso=21");
+  await expect(page.getByText("Responsável não encontrado")).toBeVisible();
+  // Sem contexto de caso, segue o bloqueio de antes.
+  await page.goto("/usuarios/9");
+  await expect(page.getByText("Você não tem permissão para visualizar usuários.")).toBeVisible();
+});
+
+test("caso abas #471: rascunho de evento reabre na aba Eventos, sem passo extra no histórico", async ({ page }) => {
+  await setup(page);
+  const chave = "gl:rascunho:v1:ENS:1:/casos/21#evento:novo";
+  await page.addInitScript((k) => {
+    if (!sessionStorage.getItem("semeado")) {
+      sessionStorage.setItem("semeado", "1");
+      localStorage.setItem(k, JSON.stringify({ dados: { tipo: "reuniao", data_evento: "2026-12-10",
+        descricao: "Digitado antes do 401" }, salvoEm: Date.now() }));
+    }
+  }, chave);
+  await page.goto("/casos");
+  await page.goto("/casos/21?aba=historico");
+  const dialogo = page.getByRole("dialog");
+  await expect(dialogo.locator("[name=descricao]")).toHaveValue("Digitado antes do 401");
+  await expect(page).toHaveURL(/\/casos\/21\?aba=eventos$/);
+  // A chave usa só o caminho: a aba não cria outro rascunho.
+  await dialogo.locator("[name=descricao]").fill("Digitado e revisado");
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), chave)).toContain("revisado");
+  expect(await rascunhosGuardados(page)).toHaveLength(1);
+  await page.keyboard.press("Escape");
+  await expect(abaAtual(page)).toHaveText(/Eventos/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/casos$/);
+});
+
+test("caso abas #471: rascunho de processo leva à aba Processos", async ({ page }) => {
+  await setup(page, { caso: { ...caso, clientes: [atendido] } });
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("semeado")) {
+      sessionStorage.setItem("semeado", "1");
+      localStorage.setItem("gl:rascunho:v1:ENS:1:/casos/21#processo:novo:21",
+        JSON.stringify({ dados: { especie: "Ação", numero: "" }, salvoEm: Date.now() }));
+    }
+  });
+  let confirmacoes = 0;
+  page.on("dialog", (d) => { confirmacoes++; d.dismiss(); });
+  await page.goto("/casos/21?aba=lembretes");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page).toHaveURL(/\/casos\/21\?aba=processos$/);
+  await expect(abaAtual(page)).toHaveText(/Processos/);
+  // Fechado o diálogo, trocar de aba não esbarra no aviso de alterações não salvas.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await abrirAbaCaso(page, "Eventos");
+  expect(confirmacoes).toBe(0);
+});
+
+test("caso abas: celular 390 px sem rolagem horizontal da página em nenhuma aba", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const longo = { ...orientadora, nome: NOME_LONGO };
+  const { errors } = await setup(page, { caso: { ...caso, descricao: "x".repeat(300), orientador: longo,
+    clientes: [{ ...atendido, nome: NOME_LONGO }],
+    processos: [{ id: 5, especie: "Ação de alimentos com nome bem comprido", numero: "50012345620248130024", status: true, id_caso: 21 }],
+    arquivos: [{ id: 7, link_arquivo: `abc_${"peticao_inicial_".repeat(8)}.pdf`, id_caso: 21 }] } });
+  await rotasCasoAbas(page, { eventos: 12, historico: 3 });
+  await page.route("**/api/caso/21/lembretes", (r) => r.fulfill({ json: { success: true, data: [
+    { id: 3, num_lembrete: 1, descricao: "y".repeat(200), data_lembrete: "2026-12-10", status: true }] } }));
+  for (const aba of ["caso", "processos", "arquivos", "eventos", "lembretes", "historico", "auditoria"]) {
+    await page.goto(`/casos/21?aba=${aba}`);
+    // A faixa de abas rola sozinha: a aba ativa fica inteira dentro da largura da tela.
+    const caixa = await abaAtual(page).boundingBox();
+    expect(caixa.x, aba).toBeGreaterThanOrEqual(0);
+    expect(caixa.x + caixa.width, aba).toBeLessThanOrEqual(390);
+    const largura = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(largura, aba).toBeLessThanOrEqual(390);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("caso abas: subir e excluir arquivo atualiza painel e contador; trocar de aba mantém a lista", async ({ page }) => {
+  const { errors } = await setup(page);
+  let liberarUpload;
+  const uploadPendente = new Promise((r) => (liberarUpload = r));
+  await page.route("**/api/caso/21/arquivos", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await uploadPendente;
+    return route.fulfill({ status: 201, json: { success: true, data: { id: 9, link_arquivo: "abc_contrato.pdf", indisponivel_origem: false } } });
+  });
+  await page.route("**/api/caso/21/arquivos/9", (route) =>
+    route.fulfill({ json: { success: true, data: null } }));
+  page.on("dialog", (d) => d.accept());
+  await page.goto("/casos/21?aba=arquivos");
+  const aba = page.getByRole("navigation", { name: "Seções do caso" }).getByRole("link", { name: /^Arquivos/ });
+  await expect(aba).toHaveText(/Arquivos\s*0/);
+  await page.locator('input[type="file"]:not([accept])').setInputFiles({ name: "contrato.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+  await expect(page.getByRole("button", { name: "Enviando..." })).toBeVisible();
+  // Sair da aba no meio do envio não perde o resultado.
+  await abrirAbaCaso(page, "Eventos");
+  liberarUpload();
+  await expect(aba).toHaveText(/Arquivos\s*1/);
+  await abrirAbaCaso(page, "Arquivos");
+  await expect(page.getByText("abc_contrato.pdf", { exact: true })).toBeVisible();
+  await page.getByTitle("Excluir arquivo").click();
+  await expect(page.getByText("Nenhum arquivo anexado a este caso.")).toBeVisible();
+  await expect(aba).toHaveText(/Arquivos\s*0/);
+  expect(errors).toEqual([]);
+});
+
+// --- Retornos explícitos (relatório do #480, F1 e F2) -------------------------
+test("caso abas F1: Cancelar da edição volta à aba de origem", async ({ page }) => {
+  const { errors, writes } = await setup(page);
+  // O formulário pede confirmação ao sair (taintedMessage); aceitar mantém o destino em teste.
+  page.on("dialog", (d) => d.accept());
+  await page.goto("/casos/21?aba=arquivos");
+  await page.getByRole("link", { name: "Editar" }).click();
+  await expect(page).toHaveURL(/\/casos\/21\/editar\?aba=arquivos$/);
+  await expect(page.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/casos/21?aba=arquivos");
+  await page.getByRole("link", { name: "Cancelar" }).click();
+  await expect(page).toHaveURL(/\/casos\/21\?aba=arquivos$/);
+  await expect(abaAtual(page)).toHaveText(/Arquivos/);
+  // Sem aba de origem, volta ao caso (aba padrão), não à lista.
+  await page.goto("/casos/21/editar");
+  await expect(page.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/casos/21");
+  // Ao cadastrar um caso novo, Cancelar continua indo para a lista.
+  await page.goto("/casos/cadastrar-novo-caso");
+  await expect(page.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/casos");
+  expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("processo F2: Voltar aberto direto (ou em nova aba) leva ao caso, nunca a about:blank", async ({ page }) => {
+  const estado = await setupProcesso(page);
+  await page.goto("/processos/51");
+  const voltar = page.getByRole("link", { name: "Voltar" });
+  await expect(voltar).toHaveAttribute("href", "/casos/21?aba=processos");
+  await voltar.click();
+  await expect(page).toHaveURL(/\/casos\/21\?aba=processos$/);
+  await expect(page.getByRole("heading", { name: "Caso #21" })).toBeVisible();
+  // Processo sem caso volta para a lista de processos.
+  estado.processo.id_caso = null;
+  await page.goto("/processos/51");
+  await expect(page.getByRole("link", { name: "Voltar" })).toHaveAttribute("href", "/processos");
+  expect(estado.errors).toEqual([]);
+});
+
+test("processo F2: Voltar vindo de outra tela do sistema retorna a ela com a query", async ({ page }) => {
+  const estado = await setupProcesso(page);
+  await page.route("**/api/caso/21", (r) => r.fulfill({ json: { success: true, data: {
+    ...caso, processos: [{ id: 51, especie: "Ação", numero: null, status: true, id_caso: 21 }] } } }));
+  await page.goto("/casos/21?aba=processos&evento_tipo=contato");
+  await page.getByRole("link", { name: "Ação", exact: true }).click();
+  await expect(page).toHaveURL(/\/processos\/51$/);
+  await page.getByRole("link", { name: "Voltar" }).click();
+  await expect(page).toHaveURL(/\/casos\/21\?aba=processos&evento_tipo=contato$/);
+  expect(estado.errors).toEqual([]);
+});
+
+test("caso abas: teclado percorre as abas no topo e Enter troca a seção", async ({ page }) => {
+  const { errors } = await setup(page);
+  await page.goto("/casos/21");
+  const nav = page.getByRole("navigation", { name: "Seções do caso" });
+  // As abas vêm logo depois do cabeçalho, antes da descrição.
+  const [yNav, yDescricao] = await Promise.all([
+    nav.boundingBox().then((b) => b.y),
+    page.getByText("Descrição", { exact: true }).boundingBox().then((b) => b.y),
+  ]);
+  expect(yNav).toBeLessThan(yDescricao);
+  await nav.getByRole("link", { name: "Caso" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("link", { name: /^Processos/ })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/casos\/21\?aba=processos$/);
+  await expect(abaAtual(page)).toHaveText(/Processos/);
+  expect(errors).toEqual([]);
+});
+
+test("caso abas: cabeçalho mostra o nome dos atendidos, separados por vírgula", async ({ page }) => {
+  const { errors } = await setup(page, { caso: { ...caso, sub_area: "familia",
+    clientes: [atendido, { ...atendido, id: 12, nome: "Segunda Pessoa" }] } });
+  await page.goto("/casos/21?aba=eventos");
+  const atendidos = page.getByTestId("atendidos-caso");
+  await expect(atendidos).toHaveText("Pessoa Teste, Segunda Pessoa");
+  // Logo abaixo do número e antes de área e subárea, fixo acima das abas.
+  const y = async (l) => (await l.boundingBox()).y;
+  expect(await y(page.getByRole("heading", { name: "Caso #21" }))).toBeLessThan(await y(atendidos));
+  expect(await y(atendidos)).toBeLessThan(await y(page.getByText("Civel · familia")));
+  // Sem atendido, a linha não aparece.
+  await page.route("**/api/caso/21", (r) => r.fulfill({ json: { success: true, data: { ...caso, clientes: [] } } }));
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Caso #21" })).toBeVisible();
+  await expect(page.getByTestId("atendidos-caso")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

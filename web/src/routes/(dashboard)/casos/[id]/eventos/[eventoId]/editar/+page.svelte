@@ -147,7 +147,7 @@
 				Editar Evento #{evento.num_evento || evento.id}
 			</h1>
 			<p class="text-muted-foreground">
-				<a href="/casos/{caso.id}" class="hover:underline">Caso #{caso.id}</a>
+				<a href="/casos/{caso.id}?aba=eventos" class="hover:underline">Caso #{caso.id}</a>
 				/ {getTipoLabel(evento.tipo)}
 			</p>
 		</div>

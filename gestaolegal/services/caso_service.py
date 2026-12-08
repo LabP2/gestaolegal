@@ -57,6 +57,14 @@ PAPEIS_NO_CASO = (
     "id_colaborador",
 )
 
+# Posições do caso cujo contato quem vê o caso pode consultar (#324).
+POSICOES_CONTATO = (
+    ("id_usuario_responsavel", "Usuário responsável"),
+    ("id_orientador", "Orientador"),
+    ("id_estagiario", "Estagiário"),
+    ("id_colaborador", "Colaborador"),
+)
+
 CASO_CATEGORIA = "casos"
 
 # Quem envia e quem gere (substitui, exclui, renomeia qualquer) anexo do caso (#159).
@@ -157,6 +165,35 @@ class CasoService:
         self._load_caso_dependencies(caso)
         logger.info(f"Caso found with id: {id}")
         return caso
+
+    def contato_responsavel(self, caso_id: int, usuario_id: int) -> dict:
+        """Contato de um responsável, para quem pode ver o caso (#324).
+
+        Só nome, papel, telefones, e-mail e OAB: nada de CPF, RG, endereço ou
+        nascimento. Fora do caso (ou da unidade, ou do NPJ) é 404, sem dizer
+        se o usuário existe.
+        """
+        caso = self.repository.find_by_id(
+            caso_id, unidade_id=RequestContext.get_unidades_visiveis()
+        )
+        posicoes = [
+            rotulo
+            for coluna, rotulo in POSICOES_CONTATO
+            if caso and getattr(caso, coluna) == usuario_id
+        ]
+        usuario = self.user_repository.find_by_id(usuario_id) if posicoes else None
+        if not usuario:
+            raise NotFoundException(resource="Responsável", resource_id=usuario_id)
+        return {
+            "id": usuario.id,
+            "nome": usuario.nome,
+            "urole": usuario.urole,
+            "email": usuario.email,
+            "telefone": usuario.telefone,
+            "celular": usuario.celular,
+            "oab": usuario.oab,
+            "posicoes": posicoes,
+        }
 
     def search(
         self,

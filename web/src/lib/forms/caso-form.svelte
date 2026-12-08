@@ -41,7 +41,8 @@
 		podeAnexar = false,
 		podeDeferir = false,
 		usuarios = [],
-		assistidos = []
+		assistidos = [],
+		destino
 	}: {
 		data: SuperValidated<Infer<typeof casoCreateFormSchema>>;
 		isCreateMode?: boolean;
@@ -54,6 +55,8 @@
 		onError?: (error: any) => void;
 		usuarios?: UserOption[];
 		assistidos?: Atendido[];
+		/** Para onde ir depois de salvar; padrão: o detalhe do caso. */
+		destino?: string;
 	} = $props();
 
 	// PDF attachments are only collected while creating a new caso; they are
@@ -147,14 +150,14 @@
 				onUpdate(responseData);
 				return;
 			}
-			const destino = `/casos/${responseData.id}`;
+			const alvo = destino ?? `/casos/${responseData.id}`;
 			try {
 				// refreshAll so the destination view reloads fresh data instead of
 				// showing the pre-edit values from SvelteKit's cached load.
-				await goto(destino, { refreshAll: true });
+				await goto(alvo, { refreshAll: true });
 			} catch (err) {
 				console.error('Falha ao abrir o caso salvo:', err);
-				location.assign(destino);
+				location.assign(alvo);
 			}
 		}
 	});
@@ -434,7 +437,12 @@
 	{/if}
 
 	<div class="flex items-center justify-between border-t border-border pt-6">
-		<Button type="button" variant="outline" href="/casos" onclick={() => rascunho.apagar()}>
+		<Button
+			type="button"
+			variant="outline"
+			href={destino ?? '/casos'}
+			onclick={() => rascunho.apagar()}
+		>
 			Cancelar
 		</Button>
 		<div class="flex gap-3">

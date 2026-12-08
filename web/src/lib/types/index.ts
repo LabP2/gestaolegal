@@ -4,7 +4,14 @@ export { ApiException } from './api-response';
 
 // Domain types
 export type { Ambiente } from './ambiente';
-export type { Me, TenantIdentificacao, User, UserOption, UsuarioResumo } from './user';
+export type {
+	ContatoResponsavel,
+	Me,
+	TenantIdentificacao,
+	User,
+	UserOption,
+	UsuarioResumo
+} from './user';
 export type { OrientacaoJuridica } from './orientacao-juridica';
 export type {
 	AssistenciaJudiciaria,

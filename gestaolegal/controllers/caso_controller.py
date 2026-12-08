@@ -115,6 +115,14 @@ def find_by_id(id: int):
     return success_response(data=dados)
 
 
+@caso_controller.route("/<int:caso_id>/responsaveis/<int:usuario_id>", methods=["GET"])
+@authenticated
+def get_contato_responsavel(caso_id: int, usuario_id: int):
+    # Quem vê o caso vê o contato de quem está vinculado a ele; o perfil
+    # completo (GET /api/user/<id>) continua só para admin.
+    return success_response(data=CasoService().contato_responsavel(caso_id, usuario_id))
+
+
 @caso_controller.route("/", methods=["POST"])
 @authenticated
 def create():
