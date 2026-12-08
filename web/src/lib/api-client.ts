@@ -32,19 +32,14 @@ export const getApiBaseUrl = () => {
 	return '/api';
 };
 
-export async function apiFetch(
-	endpoint: string,
-	options: RequestInit = {},
-	customFetch: typeof fetch = fetch
-): Promise<Response> {
-	const token = getAuthToken();
-	const baseUrl = getApiBaseUrl();
-
+function urlDaApi(endpoint: string): string {
 	const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
+	return `${getApiBaseUrl()}/${cleanEndpoint}`;
+}
 
-	const url = `${baseUrl}/${cleanEndpoint}`;
-
-	const headers = new Headers(options.headers || {});
+/** Token e unidade ativa: o que toda chamada à API leva. */
+function cabecalhosDaApi(headers: Headers): Headers {
+	const token = getAuthToken();
 
 	if (token) {
 		headers.set('Authorization', `Bearer ${token}`);
@@ -57,29 +52,77 @@ export async function apiFetch(
 	if (unidadeId !== null) {
 		headers.set('X-Unidade-Id', String(unidadeId));
 	}
+	return headers;
+}
+
+function sessaoExpirada() {
+	if (typeof document !== 'undefined') {
+		document.cookie = 'auth_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;';
+	}
+
+	// Volta para esta tela depois do login; o rascunho local (#326) fica guardado.
+	if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+		window.location.href = loginVoltandoPara(window.location);
+	}
+}
+
+export async function apiFetch(
+	endpoint: string,
+	options: RequestInit = {},
+	customFetch: typeof fetch = fetch
+): Promise<Response> {
+	const headers = cabecalhosDaApi(new Headers(options.headers || {}));
 
 	if (options.body && typeof options.body === 'string' && !headers.has('Content-Type')) {
 		headers.set('Content-Type', 'application/json');
 	}
 
-	const response = await customFetch(url, {
+	const response = await customFetch(urlDaApi(endpoint), {
 		...options,
 		headers,
 		credentials: 'include'
 	});
 
 	if (response.status === 401) {
-		if (typeof document !== 'undefined') {
-			document.cookie = 'auth_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;';
-		}
-
-		// Volta para esta tela depois do login; o rascunho local (#326) fica guardado.
-		if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-			window.location.href = loginVoltandoPara(window.location);
-		}
+		sessaoExpirada();
 	}
 
 	return response;
+}
+
+/**
+ * POST de formulário com progresso do envio, que o `fetch` não informa.
+ * Mesmos cabeçalhos e mesmo tratamento de sessão expirada do `apiFetch`.
+ * Cancelar pelo `signal` rejeita com `AbortError`.
+ */
+export function enviarComProgresso<T>(
+	endpoint: string,
+	body: FormData,
+	onProgress: (fracao: number) => void,
+	signal?: AbortSignal
+): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const abortado = () => reject(new DOMException('Envio cancelado', 'AbortError'));
+		if (signal?.aborted) return abortado();
+
+		const xhr = new XMLHttpRequest();
+		xhr.open('POST', urlDaApi(endpoint));
+		xhr.withCredentials = true;
+		cabecalhosDaApi(new Headers()).forEach((valor, nome) => xhr.setRequestHeader(nome, valor));
+		xhr.upload.onprogress = (e) => {
+			if (e.lengthComputable) onProgress(e.loaded / e.total);
+		};
+		xhr.onload = () => {
+			if (xhr.status === 401) sessaoExpirada();
+			unwrapApiResponse<T>(
+				new Response(xhr.responseText, { status: xhr.status, statusText: xhr.statusText })
+			).then(resolve, reject);
+		};
+		xhr.onerror = () => reject(new ApiException('Falha de conexão ao enviar o arquivo'));
+		xhr.onabort = abortado;
+		signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+		xhr.send(body);
+	});
 }
 
 export async function unwrapApiResponse<T>(response: Response): Promise<T> {
