@@ -71,7 +71,7 @@ class HistoricoService:
             )
         )
         user_map = {
-            cast(int, user.id): user.to_info() for user in users if user.id is not None
+            cast(int, user.id): user.to_resumo() for user in users if user.id is not None
         }
 
         items = [

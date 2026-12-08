@@ -1,6 +1,6 @@
 import type { Etiqueta } from './etiqueta';
 import type { ParteNovaInput, TipoParte } from './parte';
-import type { User } from './user';
+import type { UsuarioResumo } from './user';
 
 export interface Processo {
 	id: number;
@@ -21,7 +21,7 @@ export interface Processo {
 	unidade_id?: number;
 	status: boolean;
 	id_criado_por: number;
-	criado_por?: User;
+	criado_por?: UsuarioResumo;
 	/** DJEN: só os 20 dígitos do número, quando segue o padrão CNJ. */
 	numero_cnj?: string | null;
 	/** DJEN: aguardando a rotina buscar o histórico de publicações. */
@@ -43,7 +43,7 @@ export interface ListProcesso {
 	data_distribuicao?: string;
 	data_transito_em_julgado?: string;
 	status: boolean;
-	criado_por?: User;
+	criado_por?: UsuarioResumo;
 }
 
 export interface ProcessoCreateInput {

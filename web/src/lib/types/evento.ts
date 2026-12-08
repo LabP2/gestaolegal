@@ -1,4 +1,4 @@
-import type { User } from './user';
+import type { UsuarioResumo } from './user';
 
 export type OrigemEvento = 'manual' | 'djen';
 
@@ -19,9 +19,9 @@ export interface Evento {
 	data_criacao: string;
 	/** Nulo só em evento criado pela rotina do DJEN. */
 	id_criado_por: number | null;
-	criado_por?: User | null;
+	criado_por?: UsuarioResumo | null;
 	id_usuario_responsavel?: number;
-	usuario_responsavel?: User;
+	usuario_responsavel?: UsuarioResumo;
 	status: boolean;
 	/** `djen`: veio de uma publicação; tipo, data e descrição não são editáveis. */
 	origem: OrigemEvento;

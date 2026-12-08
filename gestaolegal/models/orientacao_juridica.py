@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from gestaolegal.models.atendido import Atendido
-    from gestaolegal.models.user import UserInfo
+    from gestaolegal.models.user import UsuarioResumo
 
 
 @dataclass
@@ -19,7 +19,7 @@ class OrientacaoJuridica:
     unidade_id: int | None = None
 
     atendidos: list["Atendido"] | None = None
-    usuario: "UserInfo | None" = None
+    usuario: "UsuarioResumo | None" = None
 
 
 @dataclass
@@ -31,7 +31,7 @@ class OrientacaoJuridicaDetail:
     status: bool
     atendidos: list["Atendido"]
     descricao: str
-    usuario: "UserInfo | None"
+    usuario: "UsuarioResumo | None"
 
 
 @dataclass
@@ -41,6 +41,6 @@ class OrientacaoJuridicaListItem:
     sub_area: str | None
     descricao: str
     atendidos: list[str]
-    usuario: "UserInfo | None"
+    usuario: "UsuarioResumo | None"
     data_criacao: datetime
     status: bool

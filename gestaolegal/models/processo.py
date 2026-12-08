@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from gestaolegal.models.caso import Caso
-    from gestaolegal.models.user import UserInfo
+    from gestaolegal.models.user import UsuarioResumo
 
 
 @dataclass
@@ -31,7 +31,7 @@ class Processo:
     djen_consultado_em: datetime | None = None
     unidade_id: int | None = None
     caso: "Caso | None" = None
-    criado_por: "UserInfo | None" = None
+    criado_por: "UsuarioResumo | None" = None
 
 
 @dataclass

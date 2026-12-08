@@ -43,6 +43,9 @@ export type User = {
 
 export type UserOption = Pick<User, 'id' | 'nome' | 'urole'>;
 
+/** Usuário embutido em caso, evento, processo etc.: sem dados pessoais (#477). */
+export type UsuarioResumo = Pick<User, 'id' | 'nome' | 'urole' | 'email'>;
+
 /** NPJ (tenant) da conta. Vem do token; o usuário só o vê, não o escolhe. */
 export type TenantIdentificacao = {
 	nome: string;

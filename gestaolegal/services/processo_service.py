@@ -87,7 +87,7 @@ class ProcessoService:
             return None
 
         if processo.id_criado_por:
-            processo.criado_por = User.to_info_optional(
+            processo.criado_por = User.to_resumo_optional(
                 self.user_repository.find_by_id(processo.id_criado_por)
             )
 
@@ -133,7 +133,7 @@ class ProcessoService:
 
         for processo in result.items:
             if processo.id_criado_por:
-                processo.criado_por = User.to_info_optional(
+                processo.criado_por = User.to_resumo_optional(
                     self.user_repository.find_by_id(processo.id_criado_por)
                 )
 
@@ -161,7 +161,7 @@ class ProcessoService:
             return None
 
         if processo.id_criado_por:
-            processo.criado_por = User.to_info_optional(
+            processo.criado_por = User.to_resumo_optional(
                 self.user_repository.find_by_id(processo.id_criado_por)
             )
 
@@ -326,7 +326,7 @@ class ProcessoService:
     ) -> dict[str, Any]:
         processo = self._visivel(processo_id, user, unidade_id)
         if processo.id_criado_por:
-            processo.criado_por = User.to_info_optional(
+            processo.criado_por = User.to_resumo_optional(
                 self.user_repository.find_by_id(processo.id_criado_por)
             )
         dados = asdict(processo)
