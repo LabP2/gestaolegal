@@ -35,7 +35,19 @@ PDF = b"%PDF-1.4 conteudo"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 16
 DOC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 16
-ZIP_OOXML = b"PK\x03\x04" + b"\x00" * 16
+
+
+def _zip(**membros: bytes) -> bytes:
+    saida = io.BytesIO()
+    with zipfile.ZipFile(saida, "w") as zf:
+        for nome, conteudo in membros.items():
+            zf.writestr(nome, conteudo)
+    return saida.getvalue()
+
+
+DOCX = _zip(**{"[Content_Types].xml": b"<Types/>", "word/document.xml": b"<w:document/>"})
+ODT = _zip(mimetype=b"application/vnd.oasis.opendocument.text", **{"content.xml": b"<x/>"})
+ZIP_COMUM = _zip(**{"programa.exe": b"MZ\x90\x00"})
 RTF = b"{\\rtf1 texto}"
 
 
@@ -136,8 +148,8 @@ def test_anexo_anterior_aos_metadados_usa_nome_da_referencia(
         ("foto.JPG", JPG),
         ("foto.jpeg", JPG),
         ("antigo.doc", DOC),
-        ("peca.docx", ZIP_OOXML),
-        ("peca.odt", ZIP_OOXML),
+        ("peca.docx", DOCX),
+        ("peca.odt", ODT),
         ("nota.rtf", RTF),
         ("nota.txt", "Observação".encode()),
         ("lixo-antes.pdf", b"\r\n" + PDF),
@@ -157,6 +169,13 @@ def test_aceita_os_tipos_do_anexo_de_evento(client, auth_headers, caso_id, nome,
         ("pdf-como-imagem.png", PDF, "não corresponde a um .png"),
         ("binario.txt", b"ab\x00cd", "não corresponde a um .txt"),
         ("html.docx", b"<html>", "não corresponde a um .docx"),
+        # ZIP comum renomeado: o cabeçalho PK confere, a estrutura não.
+        ("disfarce.docx", ZIP_COMUM, "não corresponde a um .docx"),
+        ("disfarce.odt", ZIP_COMUM, "não corresponde a um .odt"),
+        ("planilha.odt", _zip(mimetype=b"application/vnd.oasis.opendocument.spreadsheet"),
+         "não corresponde a um .odt"),
+        ("sem-word.docx", _zip(**{"[Content_Types].xml": b"<Types/>"}), "não corresponde a um .docx"),
+        ("cortado.docx", DOCX[:40], "não corresponde a um .docx"),
     ],
 )
 def test_recusa_tipo_ou_conteudo_que_nao_confere(
@@ -213,6 +232,30 @@ def test_renomear_o_proprio_arquivo(client, auth_headers, caso_id, papel, header
     resposta = _renomear(client, headers, caso_id, arquivo["id"], "Minha versão.pdf")
     assert resposta.status_code == 200
     assert get_success_data(resposta)["nome"] == "Minha versão.pdf"
+
+
+def test_autor_que_virou_colab_proj_nao_renomeia(
+    client, app: Flask, auth_headers, caso_id
+) -> None:
+    """colab_proj é só leitura, e isso prevalece sobre ser o autor do arquivo."""
+    from sqlalchemy import text
+
+    email = "autor-rebaixado@navegador.gl.com"
+    with app.app_context():
+        uid = criar_usuario(email, SENHA, "estag_direito", "Autor rebaixado")
+    arquivo = get_success_data(_enviar(client, headers_para(client, email, SENHA), caso_id))
+    assert arquivo["id_criado_por"] == uid
+    with get_session() as session, sem_tenant("teste: mudar o papel do autor"):
+        session.execute(text("UPDATE usuarios SET urole = 'colab_proj' WHERE id = :id"), {"id": uid})
+        session.commit()
+    try:
+        resposta = _renomear(client, headers_para(client, email, SENHA), caso_id, arquivo["id"], "Sou o autor")
+        assert resposta.status_code == 403
+        assert _nome_atual(client, auth_headers, caso_id) == "Petição inicial.pdf"
+    finally:
+        with get_session() as session, sem_tenant("teste: restaurar o papel do autor"):
+            session.execute(text("UPDATE usuarios SET urole = 'estag_direito' WHERE id = :id"), {"id": uid})
+            session.commit()
 
 
 def test_renomear_anexo_sem_autor_so_gerentes(

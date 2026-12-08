@@ -92,6 +92,29 @@ def _conteudo_confere(extensao: str, inicio: bytes) -> bool:
     return inicio.startswith(ASSINATURAS_ANEXO[extensao])
 
 
+MIMETYPE_ODT: Final = b"application/vnd.oasis.opendocument.text"
+
+
+def _pacote_confere(extensao: str, stream) -> bool:
+    """docx e odt são ZIP: um ZIP qualquer renomeado não passa."""
+    try:
+        with zipfile.ZipFile(stream) as zf:
+            nomes = set(zf.namelist())
+            if extensao == ".docx":
+                return "[Content_Types].xml" in nomes and any(
+                    n.startswith("word/") for n in nomes
+                )
+            return (
+                "mimetype" in nomes
+                and zf.getinfo("mimetype").file_size <= len(MIMETYPE_ODT) + 2
+                and zf.read("mimetype").strip() == MIMETYPE_ODT
+            )
+    except (zipfile.BadZipFile, KeyError, OSError):
+        return False
+    finally:
+        stream.seek(0)
+
+
 def _sem_repetir(nome: str, usados: set[str]) -> str:
     raiz, extensao = os.path.splitext(nome)
     candidato, n = nome, 1
@@ -611,7 +634,9 @@ class CasoService:
                 f"O arquivo excede o tamanho máximo de {limite // (1024 * 1024)} MB",
                 field="arquivo",
             )
-        if not _conteudo_confere(extensao, inicio):
+        if not _conteudo_confere(extensao, inicio) or (
+            extensao in (".docx", ".odt") and not _pacote_confere(extensao, file.stream)
+        ):
             logger.warning(f"Rejected caso upload with mismatched content: {file.filename}")
             raise ValidationException(
                 f"O conteúdo do arquivo não corresponde a um {extensao}",
@@ -682,8 +707,9 @@ class CasoService:
     def rename_arquivo(self, arquivo_id: int, caso_id: int, nome: object) -> ArquivoCaso:
         """Troca só o nome de exibição; o arquivo no volume fica intacto.
 
-        Renomeiam os gerentes de anexos e quem enviou o arquivo. Anexo sem
-        autor (anterior aos metadados) só pelos gerentes.
+        Renomeiam os gerentes de anexos e quem enviou o arquivo, se o papel
+        ainda anexa: colab_proj é só leitura e isso prevalece sobre a autoria.
+        Anexo sem autor (anterior aos metadados) só pelos gerentes.
         """
         arquivo = self.validate_arquivo_for_caso(arquivo_id, caso_id)
         if not arquivo:
