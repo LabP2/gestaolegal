@@ -97,9 +97,10 @@ implementado; isso não encerra os pedidos de alteração das permissões.
 - #326 (rascunho local): os formulários de cadastro e edição guardam o que foi
   digitado no `localStorage` (`gl:rascunho:v1:<NPJ>:<usuário>:<rota>#<formulário>`),
   e um 401 leva a `/login?redirectTo=<tela>`, que volta à tela com o rascunho.
-  Limites: anexos não são guardados (precisam ser escolhidos de novo); a parte
-  nova pendente de `/processos/novo` e os diálogos curtos (lembrete, parte,
-  indeferir, encaminhar) não têm rascunho; num registro editado por outra pessoa
+  Os diálogos de processo e de evento da tela do caso reabrem sozinhos quando
+  há rascunho deles. Limites: anexos não são guardados (precisam ser escolhidos
+  de novo); as etiquetas da edição de processo e os diálogos curtos (lembrete,
+  parte, indeferir, encaminhar) não têm rascunho; num registro editado por outra pessoa
   depois do rascunho, restaurar sobrescreve os campos com o valor do rascunho
   (o aviso permite descartar). A sessão continua com prazo fixo (cookie de 8 h,
   token de 12 h).

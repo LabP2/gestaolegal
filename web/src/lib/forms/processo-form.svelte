@@ -21,6 +21,7 @@
 	import { get } from 'svelte/store';
 	import type { Caso } from '#lib/types/index.ts';
 	import type { Snippet } from 'svelte';
+	import type { ParteEditavel } from '#lib/components/processos/partes-editor.svelte';
 
 	let {
 		data,
@@ -31,7 +32,8 @@
 		casoId,
 		processoId,
 		salvar,
-		extra
+		extra,
+		partes = $bindable()
 	}: {
 		data: SuperValidated<Infer<typeof processoCreateFormSchema>>;
 		isCreateMode?: boolean;
@@ -44,6 +46,8 @@
 		salvar?: (dados: Infer<typeof processoCreateFormSchema>) => Promise<{ id: number }>;
 		/** Seção extra antes dos botões (partes do processo sem caso). */
 		extra?: Snippet;
+		/** Partes editadas em `extra`: entram no rascunho (inclusive a parte nova pendente). */
+		partes?: ParteEditavel[];
 	} = $props();
 
 	const processoForm = superForm(data, {
@@ -87,8 +91,11 @@
 
 	const rascunho = usarRascunho({
 		nome: `processo:${processoId ?? `novo:${casoId ?? ''}`}`,
-		ler: () => $formData,
-		restaurar: (dados) => ($formData = { ...$formData, ...dados })
+		ler: () => ({ ...$formData, ...(partes ? { partes } : {}) }),
+		restaurar: ({ partes: restauradas, ...dados }) => {
+			$formData = { ...$formData, ...dados };
+			if (restauradas && partes) partes = restauradas as ParteEditavel[];
+		}
 	});
 
 	const especieOptions = [

@@ -17,6 +17,7 @@
 	import type { Infer, SuperValidated } from 'sveltekit-superforms';
 	import type { ProcessoCreateFormSchema } from '#lib/forms/schemas/processo-schema.ts';
 	import { toISODateInput } from '#lib/utils/date.ts';
+	import { untrack } from 'svelte';
 
 	let {
 		casoId,
@@ -46,6 +47,12 @@
 	let partes = $state<ParteEditavel[]>([]);
 	// Edição: as partes vêm do detalhe do processo (o item da lista do caso não as traz).
 	let partesCarregadas = $state(false);
+	// Remonta o formulário a cada abertura, não ao fechar: remontar no fechamento
+	// criava um formulário novo durante a animação, que regravava o rascunho já salvo (#326).
+	let aberturas = $state(0);
+	$effect(() => {
+		if (open) untrack(() => aberturas++);
+	});
 	$effect(() => {
 		if (open && processo) carregarPartes(processo.id);
 		if (open && !processo) {
@@ -153,24 +160,27 @@
 		</Dialog.Header>
 
 		<div class="py-4">
-			{#key `${processo?.id ?? 'novo'}-${open}`}
-				<ProcessoForm
-					data={seededForm}
-					isCreateMode={!isEditMode}
-					{casoId}
-					processoId={processo?.id}
-					salvar={isEditMode ? editar : criar}
-					onUpdate={handleSuccess}
-					onCancel={() => (open = false)}
-				>
-					{#snippet extra()}
-						{#if !isEditMode || partesCarregadas}
+			{#key `${processo?.id ?? 'novo'}-${aberturas}`}
+				<!-- Edição: o formulário só monta com as partes carregadas, para o rascunho
+					 partir delas e restaurar por cima. -->
+				{#if processo && !partesCarregadas}
+					<p class="text-sm text-muted-foreground">Carregando partes…</p>
+				{:else}
+					<ProcessoForm
+						data={seededForm}
+						isCreateMode={!isEditMode}
+						{casoId}
+						processoId={processo?.id}
+						salvar={isEditMode ? editar : criar}
+						bind:partes
+						onUpdate={handleSuccess}
+						onCancel={() => (open = false)}
+					>
+						{#snippet extra()}
 							<PartesEditor bind:partes />
-						{:else}
-							<p class="text-sm text-muted-foreground">Carregando partes…</p>
-						{/if}
-					{/snippet}
-				</ProcessoForm>
+						{/snippet}
+					</ProcessoForm>
+				{/if}
 			{/key}
 		</div>
 	</Dialog.Content>

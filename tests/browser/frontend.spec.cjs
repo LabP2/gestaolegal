@@ -2950,7 +2950,7 @@ test('etapa 2: datas obrigatórias são nomeadas em um aviso e o calendário rec
 });
 
 // #326: sessão vencida no meio do preenchimento não pode perder o texto.
-async function sessaoQueVence(page, db) {
+async function sessaoQueVence(page, db, { repassarGravacoes = false } = {}) {
   const gravacoes = [];
   await page.route("**/api/**", async (route) => {
     const req = route.request();
@@ -2966,6 +2966,7 @@ async function sessaoQueVence(page, db) {
         status: 401,
         json: { success: false, error: { message: "Token expirado" } },
       });
+    if (repassarGravacoes) return route.fallback();
     if (req.method() === "POST" || req.method() === "PUT")
       gravacoes.push({ path, method: req.method(), body: req.postDataJSON() });
     if (req.method() === "POST")
@@ -2981,10 +2982,15 @@ const rascunhosGuardados = (page) =>
   page.evaluate(() =>
     Object.keys(localStorage).filter((k) => k.startsWith("gl:rascunho:")),
   );
-async function vencerSessaoERelogar(page, db, url) {
+async function vencerSessaoERelogar(
+  page,
+  db,
+  url,
+  enviar = () => page.locator("button[type=submit]").last().click(),
+) {
   db.vencida = true;
   await page.context().clearCookies();
-  await page.locator("button[type=submit]").last().click();
+  await enviar();
   await expect(page).toHaveURL(
     `/login?redirectTo=${encodeURIComponent(url)}`,
   );
@@ -3203,7 +3209,6 @@ test("#326 rascunho: unidade do helper e destino do login", async ({ page }) => 
   });
   expect(r.lido.dados).toEqual({
     descricao: "texto",
-    arquivos: [],
     endereco: { cep: "30130-110" },
   });
   expect(r.lido.salvoEm).toBe(1_000_000);
@@ -3240,4 +3245,117 @@ test("#326 rascunho: unidade do helper e destino do login", async ({ page }) => 
     "/login?redirectTo=%2Fcasos%2F21%2Feditar%3Fa%3D1",
     "/login",
   ]);
+});
+
+test("#326 F1 processo novo: parte nova pendente volta depois do login", async ({
+  page,
+}) => {
+  const { db, errors } = await setup(page);
+  const chamadas = await rotasParteNova(page, "**/api/processos");
+  await sessaoQueVence(page, db, { repassarGravacoes: true });
+  const url = "/processos/novo";
+  await page.goto(url);
+  await page.getByRole("combobox").filter({ hasText: "Espécie" }).click();
+  await page.getByRole("option").first().click();
+  await incluirParteNova(page);
+  await vencerSessaoERelogar(page, db, url, () =>
+    page.getByRole("button", { name: "Criar Processo" }).click(),
+  );
+  expect(chamadas.processo).toEqual([]);
+  await expect(page.getByLabel("Lado de Empresa Nova Fictícia")).toHaveText(/Adversário/);
+  await page.getByRole("button", { name: "Criar Processo" }).click();
+  await expect.poll(() => chamadas.processo.length).toBe(1);
+  expect(chamadas.processo[0].partes).toEqual([parteNovaEnviada]);
+  expect(chamadas.gravacoes).toEqual([]);
+  await expect(page).not.toHaveURL(/\/processos\/novo$/);
+  expect(await rascunhosGuardados(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("#326 F1-F3 diálogo de processo: reabre após login com polo e parte nova; some após o 201", async ({
+  page,
+}) => {
+  const { db } = await setup(page, {
+    caso: { ...caso, clientes: [atendido], pode_editar_processos: true },
+  });
+  const chamadas = await rotasParteNova(page, "**/api/caso/21/processos");
+  await sessaoQueVence(page, db, { repassarGravacoes: true });
+  await page.goto("/casos/21");
+  await page.getByRole("button", { name: /Novo Processo/i }).first().click();
+  let dialogo = page.getByRole("dialog");
+  await dialogo.getByRole("combobox").filter({ hasText: "Espécie" }).click();
+  await page.getByRole("option").first().click();
+  await dialogo.getByLabel("Polo de Pessoa Teste").click();
+  await page.getByRole("option", { name: /ativo/i }).click();
+  await incluirParteNova(page, dialogo);
+  // F3: depois do login, o diálogo reabre sozinho com o rascunho.
+  await vencerSessaoERelogar(page, db, "/casos/21", () =>
+    dialogo.getByRole("button", { name: "Criar Processo" }).click(),
+  );
+  dialogo = page.getByRole("dialog");
+  await expect(dialogo.getByLabel("Polo de Pessoa Teste")).toHaveText(/ativo/i);
+  await expect(dialogo.getByLabel("Lado de Empresa Nova Fictícia")).toHaveText(/Adversário/);
+  await dialogo.getByRole("button", { name: "Criar Processo" }).click();
+  await expect.poll(() => chamadas.processo.length).toBe(1);
+  expect(chamadas.processo[0].partes).toEqual([
+    { id_atendido: 11, polo: "ativo", lado: "representado" },
+    parteNovaEnviada,
+  ]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // F2: nada sobra depois do 201, nem após o diálogo terminar de fechar.
+  await page.waitForTimeout(2000);
+  expect(await rascunhosGuardados(page)).toEqual([]);
+  await page.getByRole("button", { name: /Novo Processo/i }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByTestId("aviso-rascunho")).toHaveCount(0);
+});
+
+test("#326 F2-F3 diálogo de evento: reabre com o rascunho, sem arquivos, e some após o 201", async ({
+  page,
+}) => {
+  await setup(page);
+  let enviado = 0;
+  await page.route("**/api/caso/21/eventos", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    enviado++;
+    return route.fulfill({ status: 201, json: { success: true, data: { id: 5 } } });
+  });
+  const chave = "gl:rascunho:v1:ENS:1:/casos/21#evento:novo";
+  await page.addInitScript((k) => {
+    if (!sessionStorage.getItem("semeado")) {
+      sessionStorage.setItem("semeado", "1");
+      localStorage.setItem(k, JSON.stringify({
+        dados: { tipo: "reuniao", data_evento: "2026-12-10", descricao: "Audiência digitada antes do 401" },
+        salvoEm: Date.now(),
+      }));
+    }
+  }, chave);
+  await page.goto("/casos/21");
+  const dialogo = page.getByRole("dialog");
+  await expect(dialogo.getByTestId("aviso-rascunho")).toBeVisible();
+  await expect(dialogo.locator("[name=descricao]")).toHaveValue("Audiência digitada antes do 401");
+  await dialogo.locator("[name=descricao]").fill("Audiência revisada");
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), chave)).toContain("revisada");
+  const guardado = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), chave));
+  expect(Object.keys(guardado.dados)).not.toContain("arquivos");
+  await dialogo.getByRole("button", { name: "Criar Evento" }).click();
+  await expect.poll(() => enviado).toBe(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.waitForTimeout(2000);
+  expect(await rascunhosGuardados(page)).toEqual([]);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Caso #21" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("#326 F4 login não pede /favicon.ico", async ({ page }) => {
+  const pedidos = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/favicon.ico") pedidos.push(r.url());
+  });
+  await page.goto("/login");
+  await expect(page.getByRole("button", { name: "Entrar" })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(pedidos).toEqual([]);
+  await expect(page.locator('head link[rel="icon"]').first()).toHaveAttribute("href", /\/favicon-32x32\.png$/);
 });

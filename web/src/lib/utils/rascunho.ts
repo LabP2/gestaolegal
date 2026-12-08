@@ -29,7 +29,8 @@ export function chaveRascunho(dono: DonoRascunho, rota: string, nome: string): s
 	return `${prefixoDono(dono)}${rota}#${nome}`;
 }
 
-const CAMPO_SENHA = /senha|password/i;
+// Campos de arquivo saem por completo, mesmo vazios (`arquivos: []`).
+const CAMPO_EXCLUIDO = /senha|password|arquivo|anexo/i;
 
 function ehArquivo(valor: unknown): boolean {
 	return (
@@ -38,7 +39,7 @@ function ehArquivo(valor: unknown): boolean {
 	);
 }
 
-/** Cópia sem campos de senha e sem arquivos (em qualquer nível). */
+/** Cópia sem campos de senha/arquivo e sem arquivos (em qualquer nível). */
 export function semSenhasNemArquivos(valor: unknown): unknown {
 	if (ehArquivo(valor)) return undefined;
 	if (Array.isArray(valor))
@@ -46,7 +47,7 @@ export function semSenhasNemArquivos(valor: unknown): unknown {
 	if (valor && typeof valor === 'object' && !(valor instanceof Date)) {
 		const limpo: Record<string, unknown> = {};
 		for (const [campo, item] of Object.entries(valor)) {
-			if (CAMPO_SENHA.test(campo) || ehArquivo(item)) continue;
+			if (CAMPO_EXCLUIDO.test(campo) || ehArquivo(item)) continue;
 			limpo[campo] = semSenhasNemArquivos(item);
 		}
 		return limpo;

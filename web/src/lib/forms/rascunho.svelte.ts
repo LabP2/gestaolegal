@@ -20,6 +20,19 @@ export type Rascunho = {
 	apagar(): void;
 };
 
+function chaveDaTela(nome: string): string | null {
+	const me = page.data?.me as Me | undefined;
+	return browser && me?.id && me.tenant?.sigla
+		? chaveRascunho({ tenant: me.tenant.sigla, usuario: me.id }, page.url.pathname, nome)
+		: null;
+}
+
+/** Há rascunho válido do formulário `nome` nesta tela? (para reabrir o diálogo dele) */
+export function existeRascunho(nome: string): boolean {
+	const chave = chaveDaTela(nome);
+	return !!chave && !!lerRascunho(chave);
+}
+
 /**
  * Autosave de um formulário (issue #326). Chamar na inicialização do componente:
  * - `nome` identifica o formulário na tela (inclua o id do registro em diálogos);
@@ -32,15 +45,15 @@ export function usarRascunho<T extends Record<string, unknown>>(opcoes: {
 	ler: () => T;
 	restaurar: (dados: Partial<T>) => void;
 }): Rascunho {
-	const me = page.data?.me as Me | undefined;
-	const chave =
-		browser && me?.id && me.tenant?.sigla
-			? chaveRascunho({ tenant: me.tenant.sigla, usuario: me.id }, page.url.pathname, opcoes.nome)
-			: null;
+	const chave = chaveDaTela(opcoes.nome);
 	const estado = $state({ restauradoEm: null as number | null });
 	const atual = () => JSON.stringify(semSenhasNemArquivos(opcoes.ler()) ?? {});
-	// Estado de referência; `null` = o próximo estado observado vira a referência.
-	let inicial: string | null | undefined = undefined;
+	// Estado de referência; `undefined` até montar.
+	let inicial: string | undefined = undefined;
+	// Depois de salvar, o superForm e os diálogos ainda mexem nos dados (várias vezes):
+	// nesse intervalo tudo vira referência, para não regravar o que já foi salvo.
+	// shortcut: janela fixa de 1,5 s, trocar por um sinal de "envio concluído" se aparecer caso mais lento.
+	let absorverAte = 0;
 
 	if (chave) {
 		limparRascunhosExpirados();
@@ -59,8 +72,7 @@ export function usarRascunho<T extends Record<string, unknown>>(opcoes: {
 		$effect(() => {
 			const agora = atual();
 			if (inicial === undefined) return;
-			if (inicial === null) {
-				// Depois de apagar: absorve o ajuste que o formulário fizer ao concluir o envio.
+			if (Date.now() < absorverAte) {
 				inicial = agora;
 				return;
 			}
@@ -82,7 +94,8 @@ export function usarRascunho<T extends Record<string, unknown>>(opcoes: {
 		apagar() {
 			if (!chave) return;
 			apagarRascunho(chave);
-			inicial = null;
+			inicial = untrack(atual);
+			absorverAte = Date.now() + 1500;
 			estado.restauradoEm = null;
 		}
 	};

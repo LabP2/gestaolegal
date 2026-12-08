@@ -30,6 +30,8 @@
 	import LembreteDialog from '#lib/components/lembrete-dialog.svelte';
 	import type { Lembrete } from '#lib/types/index.ts';
 	import { refreshAll } from '$app/navigation';
+	import { onMount } from 'svelte';
+	import { existeRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { Bell, History, Newspaper } from '@lucide/svelte';
 	import { formatDateOnly } from '#lib/utils/date.ts';
 
@@ -248,6 +250,14 @@
 		editingProcesso = processo;
 		processoDialogOpen = true;
 	}
+
+	// #326: depois do novo login a tela volta, mas o diálogo não; reabre o que tem rascunho.
+	onMount(() => {
+		const editado = processos.find((p) => existeRascunho(`processo:${p.id}`));
+		if (existeRascunho(`processo:novo:${caso.id}`)) openNewProcesso();
+		else if (editado) openEditProcesso(editado);
+		else if (existeRascunho('evento:novo')) eventoDialogOpen = true;
+	});
 
 	async function deleteProcesso(processoId: number) {
 		try {
