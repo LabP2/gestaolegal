@@ -698,6 +698,8 @@ class TestBuscaParte:
         "query",
         [
             {"de": "2026-10-01", "ate": "2026-11-20", "nome": "Fulana"},  # mais de 30 dias
+            # 31 datas contando início e fim: o calendário do front também recusa.
+            {"de": "2026-10-21", "ate": "2026-11-20", "nome": "Fulana"},
             {"de": "2026-11-20", "ate": "2026-11-01", "nome": "Fulana"},
             {"de": "2026-11-01", "nome": "Fulana"},
             {"de": "2026-11-01", "ate": "2026-11-02", "nome": "Fu"},
@@ -712,7 +714,7 @@ class TestBuscaParte:
     def test_periodo_de_30_dias_passa(self, client, auth_headers, djen, transporte):
         r = client.get(
             "/api/djen/busca-parte",
-            query_string={"nome": "Fulana", "de": "2026-10-21", "ate": "2026-11-20"},
+            query_string={"nome": "Fulana", "de": "2026-10-22", "ate": "2026-11-20"},
             headers=auth_headers,
         )
         assert r.status_code == 200

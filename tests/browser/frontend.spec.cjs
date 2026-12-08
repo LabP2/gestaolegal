@@ -1285,14 +1285,108 @@ test('DJEN: monitoramento pagina as três abas e mostra o contador', async ({ pa
     await expect(lista.getByText(`${qtd[tipo] - 1} ativos · 69 em todas as abas`)).toBeVisible();
     await expect(lista.getByRole('button', { name: 'Remover', exact: true })).toHaveCount(20);
     await expect(lista.getByText(`Mostrando 1 a 20 de ${qtd[tipo]} resultados`)).toBeVisible();
-    await lista.getByRole('button', { name: 'Próxima página' }).click();
-    await expect(page).toHaveURL(new RegExp(`aba=${tipo}&page=2$`));
+    // Repete o clique se ele chegar antes da hidratação (botão ainda sem handler).
+    await expect(async () => {
+      if (!page.url().includes('page=2'))
+        await lista.getByRole('button', { name: 'Próxima página' }).click({ timeout: 2000 });
+      await expect(page).toHaveURL(new RegExp(`aba=${tipo}&page=2$`), { timeout: 2000 });
+    }).toPass();
     await expect(lista.getByRole('button', { name: 'Remover', exact: true })).toHaveCount(qtd[tipo] - 20);
     const ultimo = items.filter(i => i.tipo === tipo).at(-1);
     await expect(lista.getByText(tipo === 'processo' ? '0000023-00.2026.8.13.0001' : ultimo.valor, { exact: true })).toBeVisible();
     await expect(lista.getByRole('button', { name: 'Próxima página' })).toBeDisabled();
     expect(pedidos.at(-1)).toBe(`?page=2&tipo=${tipo}`);
   }
+});
+
+async function rotaMonitoramento(page, { items = [], logs = [], buscar } = {}) {
+  const calls = [];
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const req = route.request(), url = req.url(), path = new URL(url).pathname;
+    if (path.endsWith('/buscar')) {
+      calls.push(req.postDataJSON());
+      return route.fulfill({ json: { success: true, data: buscar ?? [{ status: 'ok', encontradas: 0, vinculadas: 0 }] } });
+    }
+    const data = path.endsWith('/logs')
+      ? { items: logs, total: logs.length, page: 1, per_page: 30, retencao_dias: 90 }
+      : paginaMonitor(items, url);
+    await route.fulfill({ json: { success: true, data } });
+  });
+  return calls;
+}
+
+test('DJEN: ajuda (?) dos botões de busca abre por teclado e é lida pelo leitor de tela', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  await rotaMonitoramento(page);
+  const casos = [
+    ['oab', 'Buscar agora', 'Consulta só a OAB digitada'],
+    ['oab', 'Buscar itens ativos desta aba', 'todos os itens ativos desta aba'],
+    ['parte', 'Buscar agora', 'Consulta só os nomes informados'],
+    ['parte', 'Buscar itens ativos desta aba', 'todos os itens ativos desta aba'],
+    ['processo', 'Buscar agora', 'traz todo o histórico dele no DJEN'],
+    ['processo', 'Buscar itens ativos desta aba', 'todos os processos ativos desta aba'],
+  ];
+  for (const [aba, acao, trecho] of casos) {
+    await page.goto(`/djen/monitoramento?aba=${aba}`);
+    const ajuda = page.getByRole('button', { name: `Ajuda: ${acao}`, exact: true });
+    await expect(ajuda).toHaveAccessibleDescription(new RegExp(trecho));
+    await ajuda.focus();
+    await expect(page.getByRole('tooltip')).toContainText(trecho);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+  }
+});
+
+test('DJEN: processo busca sem tribunal, com modo histórico ou período', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const calls = await rotaMonitoramento(page, { buscar: [{ status: 'erro', encontradas: 0, vinculadas: 0 }] });
+  await page.goto('/djen/monitoramento?aba=processo');
+  await expect(page.getByRole('combobox', { name: 'Tribunais', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Período', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Buscar todas as publicações' })).toHaveCount(0);
+  await expect(page.getByText(/Escopo do lote: 0 itens ativos · histórico disponível no DJEN · todos os tribunais/)).toBeVisible();
+  await page.getByPlaceholder('0000000-00.0000.0.00.0000').fill('1000001-11.2026.8.13.0001');
+  await page.getByRole('button', { name: 'Buscar agora', exact: true }).click();
+  await expect.poll(() => calls.length).toBe(1);
+  expect(calls[0]).toEqual({ tipo: 'processo', valor: '1000001-11.2026.8.13.0001', historico_completo: true });
+  await page.getByRole('combobox', { name: 'Modo da busca' }).click();
+  await page.getByRole('option', { name: 'Só um período', exact: true }).click();
+  await expect(page.getByText('Período', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Tribunais', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Buscar agora', exact: true }).click();
+  await expect.poll(() => calls.length).toBe(2);
+  expect(calls[1]).toMatchObject({ tipo: 'processo', tribunais: [] });
+  expect(calls[1].de).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(calls[1].historico_completo).toBeUndefined();
+});
+
+test('DJEN: teto de 10 mil resultados aparece na tela', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  await rotaMonitoramento(page, { buscar: [{ status: 'parcial', encontradas: 10000, vinculadas: 0, teto_atingido: true }] });
+  await page.goto('/djen/monitoramento?aba=oab');
+  await page.getByPlaceholder('123456/MG').fill('123456/MG');
+  await page.getByRole('button', { name: 'Buscar agora', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'no máximo 10 mil resultados' })).toBeVisible();
+});
+
+test('DJEN: nome da parte inclui variação e busca ao lado do campo', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  await rotaMonitoramento(page);
+  await page.goto('/djen/monitoramento?aba=parte');
+  await expect(page.getByRole('button', { name: 'Adicionar', exact: true })).toHaveCount(0);
+  await page.getByLabel('Nome da parte', { exact: true }).fill('Maria de Teste');
+  await page.getByRole('button', { name: 'Incluir variação', exact: true }).click();
+  await expect(page.getByText('Maria de Teste', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Buscar agora', exact: true })).toBeEnabled();
+});
+
+test('DJEN: logs mostram o horário de Brasília', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  await rotaMonitoramento(page, { logs: [{ id: 1, origem: 'oab', modo: 'manual', status: 'ok',
+    inicio: '2026-12-02T02:00:00', fim: '2026-12-02T02:01:00', duracao_segundos: 60, unidade_id: 1,
+    execucao_id: null, parametros: {}, encontradas: 0, novas: 0, mensagem: null }] });
+  await page.goto('/djen/monitoramento?aba=logs');
+  await expect(page.getByText(/^01\/12\/2026,? 23:00 · oab/)).toBeVisible();
 });
 
 for (const tipo of ['oab', 'parte', 'processo']) {
@@ -1311,19 +1405,26 @@ for (const tipo of ['oab', 'parte', 'processo']) {
       await route.fulfill({json:{success:true,data:path.endsWith('/logs')?{items:[],total:0,page:1,per_page:30,retencao_dias:90}:paginaMonitor(items,req.url())}});
     });
     await page.goto(`/djen/monitoramento?aba=${tipo}`);
-    await page.getByRole('button',{name:'Buscar todos',exact:true}).click();
+    await page.getByRole('button',{name:'Buscar itens ativos desta aba',exact:true}).click();
     await expect.poll(()=>calls.length).toBe(2);
     expect(calls.map(c=>c.valor)).toEqual(['Item 1','Item 2']);
     expect(calls.map(c=>c.unidade_id)).toEqual([1,2]);
     for(const c of calls){
       expect(c.tipo).toBe(tipo);
+      if (tipo === 'processo') {
+        // Padrão da aba Processos: histórico disponível, sem período nem tribunal.
+        expect(c.historico_completo).toBe(true);
+        expect(c.de).toBeUndefined();
+        expect(c.tribunais).toBeUndefined();
+        continue;
+      }
       expect(c.de).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(c.ate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(c.tribunais).toEqual([]);
       expect(c.historico_completo).toBeUndefined();
     }
     await expect(page.getByText(/1 item\(ns\) com falha/)).toBeVisible();
-    await expect(page.getByRole('button',{name:'Buscar todos',exact:true})).toBeEnabled();
+    await expect(page.getByRole('button',{name:'Buscar itens ativos desta aba',exact:true})).toBeEnabled();
   });
 }
 
@@ -1341,7 +1442,7 @@ test('DJEN: CNJ vinculado é link e histórico completo ignora filtros',async({p
   });
   await page.goto('/djen/monitoramento?aba=processo');
   await expect(page.getByRole('link',{name:'0000001-00.2026.8.13.0001',exact:true})).toHaveAttribute('href','/processos/77');
-  await page.getByRole('button',{name:'Buscar todas as publicações',exact:true}).last().click();
+  await page.getByRole('button',{name:'Buscar agora',exact:true}).last().click();
   await expect.poll(()=>calls.length).toBe(1);
   expect(calls[0]).toEqual({tipo:'processo',valor:item.valor,unidade_id:1,historico_completo:true});
   await expect(page).toHaveURL(`/djen?numero_processo=${item.valor}`);
@@ -1412,7 +1513,7 @@ for (const [nome, resultado, aviso] of [
       route.fulfill({ json: { success: true, data: resultado } }));
     await page.goto('/djen/monitoramento?aba=processo');
     await page.getByPlaceholder('0000000-00.0000.0.00.0000').fill('1000001-11.2026.8.13.0001');
-    await page.getByRole('button', { name: /todas as publicações|histórico/i }).first().click();
+    await page.getByRole('button', { name: 'Buscar agora', exact: true }).first().click();
     await expect(page.locator('[data-sonner-toast]')).toContainText([aviso]);
   });
 test('DJEN: monitoramento por nome explica tribunal obrigatório e permite corrigir', async ({ page }) => {

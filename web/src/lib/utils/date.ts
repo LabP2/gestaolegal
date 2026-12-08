@@ -56,3 +56,21 @@ export function formatDateTime(value: string | null | undefined): string {
 		minute: '2-digit'
 	});
 }
+
+/**
+ * Instante gravado em UTC (ISO sem fuso, como nos logs do DJEN) em horário de
+ * Brasília. Sem o "Z", o navegador leria o texto como hora local.
+ */
+export function formatInstanteBrasilia(value: string | null | undefined): string {
+	if (!value) return PLACEHOLDER;
+	const date = new Date(/(Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value}Z`);
+	if (Number.isNaN(date.getTime())) return PLACEHOLDER;
+	return date.toLocaleString('pt-BR', {
+		timeZone: 'America/Sao_Paulo',
+		day: '2-digit',
+		month: '2-digit',
+		year: 'numeric',
+		hour: '2-digit',
+		minute: '2-digit'
+	});
+}

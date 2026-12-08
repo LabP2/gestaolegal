@@ -557,3 +557,63 @@ def test_listagem_paginada_respeita_unidade_do_gestor(client, auth_headers, app)
     dados = client.get(BASE, headers=h, query_string={"tipo": "oab"}).json["data"]
     assert [i["valor"] for i in dados["items"]] == ["200002/MG"]
     assert dados["total"] == 1 and dados["totais"]["oab"] == 1
+
+
+def test_busca_avisa_teto_de_10_mil_resultados(client, auth_headers, transporte):
+    from .djen_fixtures import resposta
+
+    numero = numero_cnj_novo()
+    transporte.extra = lambda params: (
+        resposta([item_djen(990401, numero)], count=10_000)
+        if params.get("numeroProcesso") == numero
+        else None
+    )
+    res = client.post(
+        BASE + "/buscar",
+        headers=auth_headers,
+        json=dict(tipo="processo", valor=numero, historico_completo=True),
+    )
+    assert res.status_code == 200
+    [resultado] = res.json["data"]
+    assert resultado["teto_atingido"] is True and resultado["status"] == "parcial"
+    assert "10 mil" in resultado["mensagem"]
+    log = next(r for r in _linhas(q) if r["parametros"].get("valor") == numero)
+    assert log["status"] == "parcial" and "10 mil" in log["mensagem"]
+
+
+def test_logs_filtram_pelo_dia_de_brasilia(client, auth_headers, app):
+    from gestaolegal.database.tables import djen_consultas
+
+    # 02h UTC de 02/12 ainda é 01/12 em Brasília (23h).
+    with app.app_context(), contexto_tenant(TENANT_DAJ):
+        sessao = db.get_session()
+        sessao.execute(
+            djen_consultas.insert().values(
+                tenant_id=TENANT_DAJ, unidade_id=1, origem="oab", modo="manual",
+                status="ok", parametros={"valor": "fuso"},
+                inicio=datetime(2026, 12, 2, 2, 0), encontradas=0, novas=0,
+            )
+        )
+        sessao.commit()
+
+    def valores(dia):
+        dados = client.get(
+            BASE + "/logs", headers=auth_headers, query_string=dict(de=dia, ate=dia)
+        ).json["data"]
+        return [i["parametros"].get("valor") for i in dados["items"]]
+
+    assert "fuso" in valores("2026-12-01")
+    assert "fuso" not in valores("2026-12-02")
+
+
+def test_busca_por_processo_ignora_tribunal(client, auth_headers, transporte):
+    numero = numero_cnj_novo()
+    res = client.post(
+        BASE + "/buscar",
+        headers=auth_headers,
+        json=dict(tipo="processo", valor=numero, tribunais=["TJMG", "TRT3"],
+                  de="2026-11-01", ate="2026-11-07"),
+    )
+    assert res.status_code == 200 and len(res.json["data"]) == 1
+    chamadas = [c for c in transporte.chamadas if c.get("numeroProcesso") == numero]
+    assert chamadas and all("siglaTribunal" not in c for c in chamadas)

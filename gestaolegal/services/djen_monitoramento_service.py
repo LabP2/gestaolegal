@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import timedelta
 
 from gestaolegal.config import Config
+from gestaolegal.integrations.djen_client import TETO_RESULTADOS
 from gestaolegal.repositories.djen_monitoramento_repository import (
     DjenMonitoramentoRepository,
 )
@@ -14,6 +15,11 @@ from gestaolegal.exceptions import (
 )
 from gestaolegal.utils.cnj import normalizar_cnj
 from gestaolegal.utils.tempo import agora_utc, hoje_brasilia, utc_para_brasilia
+
+MENSAGEM_TETO = (
+    f"O DJEN devolve no máximo {TETO_RESULTADOS // 1000} mil resultados por consulta e "
+    "esse teto foi atingido: parte das publicações pode ter ficado de fora. Reduza o período."
+)
 
 
 class DjenMonitoramentoService(DjenMonitoramentoRepository):
@@ -269,7 +275,9 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             else:
                 filtros["numeroProcesso"] = valor
             cliente._paginar(filtros)
-            if cliente.truncado:
+            if cliente.teto_atingido:
+                status, mensagem = "parcial", MENSAGEM_TETO
+            elif cliente.truncado:
                 status, mensagem = (
                     "parcial",
                     "Limite de páginas atingido; o período será repetido.",
@@ -293,6 +301,7 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             vinculadas=operacional.vinculadas,
             atualizadas=operacional.atualizadas,
             mensagem=mensagem,
+            teto_atingido=cliente.teto_atingido,
         )
 
     def buscar(self, corpo, user, unidade):
@@ -307,6 +316,9 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             _, inicio, fim, tribunais = self.djen._parametros_busca(
                 ["validar"], corpo.get("de"), corpo.get("ate"), corpo.get("tribunais")
             )
+            if tipo == "processo":
+                # O CNJ não limita quais tribunais publicam sobre o processo.
+                tribunais = []
         unidade = corpo.get("unidade_id", unidade)
         if not isinstance(unidade, int) or isinstance(unidade, bool):
             raise ValidationException("Unidade inválida")

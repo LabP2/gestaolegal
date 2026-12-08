@@ -912,7 +912,8 @@ class DJENService:
             raise ValidationException(
                 "O fim do período vem antes do início", field="ate"
             )
-        if (fim - inicio).days > BUSCA_PARTE_MAX_DIAS:
+        # 30 dias contando início e fim, como o calendário do front.
+        if (fim - inicio).days >= BUSCA_PARTE_MAX_DIAS:
             raise ValidationException(
                 f"O período máximo é de {BUSCA_PARTE_MAX_DIAS} dias", field="ate"
             )
@@ -968,7 +969,7 @@ class DJENService:
                         RequestContext.get_current_user().id,
                         lambda: cliente.buscar_por_parte(nome, inicio, fim, tribunal),
                     )
-                    truncado = truncado or cliente.truncado
+                    truncado = truncado or cliente.truncado or cliente.teto_atingido
                     for item in itens:
                         vistos.setdefault(item.id_djen, item)
                         termos.setdefault(item.id_djen, nome)
@@ -1402,7 +1403,8 @@ class DJENService:
         try:
             itens = consultar()
             self.acervo.finalizar_consulta(
-                consulta, "parcial" if cliente.truncado else "ok"
+                consulta,
+                "parcial" if cliente.truncado or cliente.teto_atingido else "ok",
             )
             self.session.commit()
             return itens

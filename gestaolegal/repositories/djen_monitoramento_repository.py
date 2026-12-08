@@ -1,6 +1,6 @@
 """Persistência tenant-scoped do monitoramento e dos logs DJEN."""
 
-from datetime import datetime, timedelta
+from datetime import date, timedelta
 from sqlalchemy import and_, or_, select, update, delete, func
 from gestaolegal.config import Config
 from gestaolegal.database.tables import (
@@ -14,7 +14,7 @@ from gestaolegal.database.tables import (
 )
 from gestaolegal.repositories.repository import BaseRepository
 from gestaolegal.exceptions import ValidationException
-from gestaolegal.utils.tempo import agora_utc
+from gestaolegal.utils.tempo import agora_utc, intervalo_utc_do_dia
 
 
 class DjenMonitoramentoRepository(BaseRepository):
@@ -59,6 +59,15 @@ class DjenMonitoramentoRepository(BaseRepository):
         )
         self.session.commit()
 
+    @staticmethod
+    def _dias_brasilia(stmt, coluna, filtros):
+        """Filtra instantes UTC pelos dias de Brasília `de`/`ate` (inclusivos)."""
+        if filtros.get("de"):
+            stmt = stmt.where(coluna >= intervalo_utc_do_dia(date.fromisoformat(filtros["de"]))[0])
+        if filtros.get("ate"):
+            stmt = stmt.where(coluna < intervalo_utc_do_dia(date.fromisoformat(filtros["ate"]))[1])
+        return stmt
+
     def execucoes(self, user, filtros):
         """Execuções da rotina automática do NPJ, mais recentes primeiro.
 
@@ -70,13 +79,7 @@ class DjenMonitoramentoRepository(BaseRepository):
         if filtros.get("status"):
             stmt = stmt.where(s.c.status == filtros["status"])
         try:
-            if filtros.get("de"):
-                stmt = stmt.where(s.c.inicio >= datetime.fromisoformat(filtros["de"]))
-            if filtros.get("ate"):
-                stmt = stmt.where(
-                    s.c.inicio
-                    < datetime.fromisoformat(filtros["ate"]) + timedelta(days=1)
-                )
+            stmt = self._dias_brasilia(stmt, s.c.inicio, filtros)
             page = max(1, int(filtros.get("page", 1)))
         except (ValueError, TypeError):
             raise ValidationException("Filtro de data ou página inválido")
@@ -139,14 +142,7 @@ class DjenMonitoramentoRepository(BaseRepository):
             if filtros.get(chave):
                 stmt = stmt.where(q.c[chave] == filtros[chave])
         try:
-            for campo, op in (("de", "inicio"), ("ate", "fim")):
-                if filtros.get(campo):
-                    data = datetime.fromisoformat(filtros[campo])
-                    stmt = (
-                        stmt.where(q.c.inicio >= data)
-                        if op == "inicio"
-                        else stmt.where(q.c.inicio < data + timedelta(days=1))
-                    )
+            stmt = self._dias_brasilia(stmt, q.c.inicio, filtros)
             page = max(1, int(filtros.get("page", 1)))
         except (ValueError, TypeError):
             raise ValidationException("Filtro de data ou página inválido")
