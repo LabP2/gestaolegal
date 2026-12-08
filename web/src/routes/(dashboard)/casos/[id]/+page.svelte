@@ -29,7 +29,7 @@
 	import { api } from '#lib/api-client.ts';
 	import { ApiException, CASO_PAPEIS_ANEXAM, CASO_PAPEIS_GEREM_ANEXOS } from '#lib/types/index.ts';
 	import LembreteDialog from '#lib/components/lembrete-dialog.svelte';
-	import ArquivosCaso from '#lib/components/casos/arquivos-caso.svelte';
+	import ArquivosCaso from '#lib/components/casos/arquivos/navegador-arquivos.svelte';
 	import type { Lembrete } from '#lib/types/index.ts';
 	import { goto, refreshAll } from '$app/navigation';
 	import { onMount } from 'svelte';
@@ -116,7 +116,11 @@
 		criacao: 'Criação',
 		edicao: 'Edição',
 		deferimento: 'Deferimento',
-		indeferimento: 'Indeferimento'
+		indeferimento: 'Indeferimento',
+		arquivo_envio: 'Arquivo enviado',
+		arquivo_substituicao: 'Arquivo substituído',
+		arquivo_renomeado: 'Arquivo renomeado',
+		arquivo_exclusao: 'Arquivo excluído'
 	};
 
 	// Lista local: o painel atualiza o contador da aba depois de subir, trocar ou excluir.
