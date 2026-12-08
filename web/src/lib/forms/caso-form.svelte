@@ -437,7 +437,12 @@
 	{/if}
 
 	<div class="flex items-center justify-between border-t border-border pt-6">
-		<Button type="button" variant="outline" href="/casos" onclick={() => rascunho.apagar()}>
+		<Button
+			type="button"
+			variant="outline"
+			href={destino ?? '/casos'}
+			onclick={() => rascunho.apagar()}
+		>
 			Cancelar
 		</Button>
 		<div class="flex gap-3">

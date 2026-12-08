@@ -4275,3 +4275,52 @@ test("caso abas: subir e excluir arquivo atualiza painel e contador; trocar de a
   await expect(aba).toHaveText(/Arquivos\s*0/);
   expect(errors).toEqual([]);
 });
+
+// --- Retornos explícitos (relatório do #480, F1 e F2) -------------------------
+test("caso abas F1: Cancelar da edição volta à aba de origem", async ({ page }) => {
+  const { errors, writes } = await setup(page);
+  // O formulário pede confirmação ao sair (taintedMessage); aceitar mantém o destino em teste.
+  page.on("dialog", (d) => d.accept());
+  await page.goto("/casos/21?aba=arquivos");
+  await page.getByRole("link", { name: "Editar" }).click();
+  await expect(page).toHaveURL(/\/casos\/21\/editar\?aba=arquivos$/);
+  await expect(page.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/casos/21?aba=arquivos");
+  await page.getByRole("link", { name: "Cancelar" }).click();
+  await expect(page).toHaveURL(/\/casos\/21\?aba=arquivos$/);
+  await expect(abaAtual(page)).toHaveText(/Arquivos/);
+  // Sem aba de origem, volta ao caso (aba padrão), não à lista.
+  await page.goto("/casos/21/editar");
+  await expect(page.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/casos/21");
+  // Ao cadastrar um caso novo, Cancelar continua indo para a lista.
+  await page.goto("/casos/cadastrar-novo-caso");
+  await expect(page.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/casos");
+  expect(writes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("processo F2: Voltar aberto direto (ou em nova aba) leva ao caso, nunca a about:blank", async ({ page }) => {
+  const estado = await setupProcesso(page);
+  await page.goto("/processos/51");
+  const voltar = page.getByRole("link", { name: "Voltar" });
+  await expect(voltar).toHaveAttribute("href", "/casos/21");
+  await voltar.click();
+  await expect(page).toHaveURL(/\/casos\/21$/);
+  await expect(page.getByRole("heading", { name: "Caso #21" })).toBeVisible();
+  // Processo sem caso volta para a lista de processos.
+  estado.processo.id_caso = null;
+  await page.goto("/processos/51");
+  await expect(page.getByRole("link", { name: "Voltar" })).toHaveAttribute("href", "/processos");
+  expect(estado.errors).toEqual([]);
+});
+
+test("processo F2: Voltar vindo de outra tela do sistema retorna a ela com a query", async ({ page }) => {
+  const estado = await setupProcesso(page);
+  await page.route("**/api/caso/21", (r) => r.fulfill({ json: { success: true, data: {
+    ...caso, processos: [{ id: 51, especie: "Ação", numero: null, status: true, id_caso: 21 }] } } }));
+  await page.goto("/casos/21?evento_tipo=contato");
+  await page.getByRole("link", { name: "Ação", exact: true }).click();
+  await expect(page).toHaveURL(/\/processos\/51$/);
+  await page.getByRole("link", { name: "Voltar" }).click();
+  await expect(page).toHaveURL(/\/casos\/21\?evento_tipo=contato$/);
+  expect(estado.errors).toEqual([]);
+});
