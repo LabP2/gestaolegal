@@ -1131,6 +1131,40 @@ test("tela Partes: ficha mostra dados, processos, variações e edita pelo diál
   expect(errors).toEqual([]);
 });
 
+test("tela Partes: ligar parte avulsa a atendido pelo diálogo, com confirmação", async ({ page }) => {
+  const { chamadas, errors } = await telaPartes(page);
+  await page.route(/\/api\/partes\?q=/, (route) => route.fulfill({ json: { success: true, data: [
+    { id_parte: null, id_atendido: 12, nome: "Banco Fictício Atendido", tipo: "juridica", sem_triagem: false, unidade: "Nova Lima" },
+    { id_parte: 6, id_atendido: 11, nome: "Pessoa Teste", tipo: "fisica", sem_triagem: false, unidade: "Belo Horizonte" },
+    { id_parte: 5, id_atendido: null, nome: "Banco Fictício", tipo: "juridica", sem_triagem: false },
+  ] } }));
+  await page.goto("/processos/partes/5");
+  await page.getByRole("button", { name: "Editar parte" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByLabel("Ligar a um atendido").fill("banco");
+  // Só atendidos ainda sem parte podem ser ligados.
+  await expect(dialogo.getByRole("button", { name: "Ligar a Banco Fictício Atendido" })).toBeVisible();
+  await expect(dialogo.getByRole("button", { name: "Ligar a Pessoa Teste" })).toHaveCount(0);
+  await dialogo.getByRole("button", { name: "Ligar a Banco Fictício Atendido" }).click();
+  const confirmacao = page.getByRole("alertdialog");
+  await expect(confirmacao).toContainText("Nova Lima");
+  await confirmacao.getByRole("button", { name: "Cancelar" }).click();
+  expect(chamadas.filter((c) => c.caminho === "/ligar")).toEqual([]);
+  await dialogo.getByRole("button", { name: "Ligar a Banco Fictício Atendido" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Ligar", exact: true }).click();
+  await expect.poll(() => chamadas.filter((c) => c.caminho === "/ligar").map((c) => c.corpo))
+    .toEqual([{ id_atendido: 12 }]);
+  expect(errors).toEqual([]);
+});
+
+test("tela Partes: parte já ligada não oferece ligar a atendido", async ({ page }) => {
+  await telaPartes(page);
+  await page.goto("/processos/partes/6");
+  await page.getByRole("button", { name: "Editar parte" }).click();
+  await expect(page.getByRole("dialog").getByLabel("Nome", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Ligar a um atendido")).toHaveCount(0);
+});
+
 test("tela Partes: estagiário vê a ficha sem documento, edição nem histórico", async ({ page }) => {
   const { chamadas, errors } = await telaPartes(page, { user: { ...user, urole: "estag_direito" } });
   await page.goto("/processos/partes/5");

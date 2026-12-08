@@ -147,8 +147,9 @@ migration nesta entrega.
   casos). Botão só com `pode_editar` e unidade ativa.
 - **Cadastrar parte avulsa pela tela**: **não** (decisão do #470: só junto
   com o processo). A tela não tem botão "Nova parte".
-- **Ligar a atendido**: já existe na API (`POST /ligar`); hoje o diálogo não
-  oferece. Proposta: entra na fase 2 desta tela, no diálogo (P5).
+- **Ligar a atendido**: no diálogo, para `PAPEIS_SEM_CASO`, em parte avulsa que
+  o usuário pode editar. Busca por `GET /api/partes?q=` mostrando só atendidos
+  ainda sem parte; confirmação antes de `POST /ligar` (que já audita).
 - **Desvincular**: só admin, já no diálogo; nada novo.
 - **Mesclar duplicadas**: fase posterior (P4). Exige mover vínculos de
   `processo_partes` (com a UNIQUE `id_processo, id_parte`), juntar variações,
