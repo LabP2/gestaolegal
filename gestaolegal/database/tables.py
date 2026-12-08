@@ -469,9 +469,22 @@ arquivos_caso = Table(
     Column("link_arquivo", String(300), nullable=True),
     Column("id_caso", Integer, nullable=True),
     Column("indisponivel_origem", Boolean, nullable=False, server_default="0"),
+    # Metadados (c3d5e7f9a1b2): nulos nos anexos anteriores à migration; o nome
+    # cai para o que vem da referência, que perdeu acentos e espaços.
+    Column(
+        "nome",
+        String(255).with_variant(
+            VARCHAR(255, charset="utf8mb4", collation="utf8mb4_0900_ai_ci"), "mysql"
+        ),
+        nullable=True,
+    ),
+    Column("tamanho", BigInteger, nullable=True),
+    Column("criado_em", DateTime, nullable=True),
+    Column("id_criado_por", Integer, nullable=True),
     coluna_tenant(),
     # CASCADE vem da baseline (ed1b0a0a61a6) e existe em produção.
     fk_tenant("arquivosCaso", "id_caso", "casos", ondelete="CASCADE"),
+    fk_tenant("arquivosCaso", "id_criado_por", "usuarios"),
 )
 
 arquivos = Table(

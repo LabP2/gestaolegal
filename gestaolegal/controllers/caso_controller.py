@@ -19,7 +19,11 @@ from gestaolegal.models.lembrete_input import (
 from gestaolegal.models.processo_input import ParteInput, ProcessoCreateInput
 from gestaolegal.models.user import UserInfo
 from gestaolegal.services import private_file_storage
-from gestaolegal.services.caso_service import CasoService
+from gestaolegal.services.caso_service import (
+    PAPEIS_ANEXAM,
+    PAPEIS_GEREM_ANEXOS,
+    CasoService,
+)
 from gestaolegal.services.evento_service import EventoService
 from gestaolegal.services.historico_service import HistoricoService
 from gestaolegal.services.lembrete_service import LembreteService
@@ -32,9 +36,8 @@ from gestaolegal.utils.StringBool import StringBool
 caso_controller = Blueprint("caso_api", __name__)
 
 # Arquivos do caso (#159): todos veem e baixam; colaborador de projeto não mexe.
-# Substituir apaga o PDF anterior do volume, por isso segue a regra de excluir.
-PAPEIS_ANEXAM = ("admin", "orient", "prof", "estag_direito", "colab_ext")
-PAPEIS_GEREM_ANEXOS = ("admin", "orient", "prof")
+# Substituir apaga o anexo anterior do volume, por isso segue a regra de excluir.
+# Renomear também vale para quem enviou o arquivo (regra no serviço).
 
 
 def _anexos_do_form() -> list[FileStorage]:
@@ -467,6 +470,42 @@ def replace_arquivo_caso(caso_id: int, arquivo_id: int):
     arquivo = caso_service.replace_arquivo(arquivo_id, caso_id, request.files["arquivo"])
 
     return success_response(data=asdict(arquivo), message="Arquivo substituído com sucesso")
+
+
+@caso_controller.route("/<int:caso_id>/arquivos/<int:arquivo_id>", methods=["PATCH"])
+@authenticated
+def rename_arquivo_caso(caso_id: int, arquivo_id: int):
+    corpo = request.get_json(silent=True) or {}
+    arquivo = CasoService().rename_arquivo(arquivo_id, caso_id, corpo.get("nome"))
+    return success_response(data=asdict(arquivo), message="Arquivo renomeado com sucesso")
+
+
+@caso_controller.route("/<int:caso_id>/arquivos/zip", methods=["GET"])
+@authenticated
+def zip_arquivos_caso(caso_id: int):
+    bruto = request.args.get("ids")
+    ids = None
+    if bruto is not None:
+        partes = [p.strip() for p in bruto.split(",") if p.strip()]
+        if not partes or not all(p.isascii() and p.isdigit() and len(p) <= 10 for p in partes):
+            raise ValidationException("Lista de arquivos inválida", field="ids")
+        ids = [int(p) for p in partes]
+    zip_file = CasoService().montar_zip(caso_id, ids)
+    return private_file_storage.aplicar_headers_download(
+        send_file(
+            zip_file,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=f"caso-{caso_id}-arquivos.zip",
+        )
+    )
+
+
+@caso_controller.route("/<int:caso_id>/anexos-eventos", methods=["GET"])
+@authenticated
+def get_anexos_eventos(caso_id: int):
+    anexos = CasoService().anexos_de_eventos(caso_id)
+    return success_response(data={"anexos": [asdict(a) for a in anexos]})
 
 
 @caso_controller.route("/<int:caso_id>/arquivos/<int:arquivo_id>", methods=["DELETE"])
