@@ -6,17 +6,20 @@
 	 * Fica grudado na base da janela (sticky) e continua visível enquanto a
 	 * página rola; o fundo é opaco para o conteúdo passar por trás sem borrar.
 	 * Sempre numa linha: no celular só "LabP²" e logos pequenos; o texto por
-	 * extenso aparece a partir de sm/lg (oculto via display, o alt dá o crédito).
+	 * extenso depende da largura do próprio rodapé (container query), não da
+	 * janela, porque a barra lateral aberta tira espaço. 61rem é o mínimo em que
+	 * o crédito completo cabe sem truncar. O texto oculto some via display; o
+	 * alt dos logos dá o crédito.
 	 */
 	let { class: className = '' }: { class?: string } = $props();
 </script>
 
-<footer class="sticky bottom-0 z-10 bg-slate-900 text-slate-300 {className}">
+<footer class="@container sticky bottom-0 z-10 bg-slate-900 text-slate-300 {className}">
 	<div
-		class="flex w-full min-w-0 items-center justify-between gap-4 px-4 py-1 sm:py-1.5 lg:px-6 lg:py-2"
+		class="flex w-full min-w-0 items-center justify-between gap-4 px-4 py-1 @md:py-1.5 @min-[61rem]:px-6 @min-[61rem]:py-2"
 	>
 		<p class="min-w-0 truncate text-xs">
-			<span class="hidden sm:inline">Desenvolvido por</span>
+			<span class="hidden @md:inline">Desenvolvido por</span>
 			<a
 				href="https://labp2.direito.ufmg.br/"
 				target="_blank"
@@ -25,7 +28,7 @@
 			>
 				LabP²
 			</a>
-			<span class="hidden lg:inline">
+			<span class="hidden @min-[61rem]:inline">
 				· Laboratório de Tecnologias Públicas para o Setor Público · Faculdade de Direito da UFMG
 			</span>
 		</p>
@@ -38,7 +41,11 @@
 				rel="noopener noreferrer"
 				title="LabP²"
 			>
-				<img src="/logos/labp2-branco.png" alt="LabP²" class="h-5 w-auto sm:h-7 lg:h-8" />
+				<img
+					src="/logos/labp2-branco.png"
+					alt="LabP²"
+					class="h-5 w-auto @md:h-7 @min-[61rem]:h-8"
+				/>
 			</a>
 			<a
 				href="https://www.direito.ufmg.br/"
@@ -49,11 +56,11 @@
 				<img
 					src="/logos/fdufmg-branco.png"
 					alt="Faculdade de Direito da UFMG"
-					class="h-4 w-auto sm:h-6 lg:h-7"
+					class="h-4 w-auto @md:h-6 @min-[61rem]:h-7"
 				/>
 			</a>
 			<a href="https://ufmg.br/" target="_blank" rel="noopener noreferrer" title="UFMG">
-				<img src="/logos/ufmg-branco.png" alt="UFMG" class="h-3.5 w-auto sm:h-5" />
+				<img src="/logos/ufmg-branco.png" alt="UFMG" class="h-3.5 w-auto @md:h-5" />
 			</a>
 		</div>
 	</div>
