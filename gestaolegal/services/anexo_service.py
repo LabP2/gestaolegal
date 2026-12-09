@@ -2,6 +2,8 @@ import logging
 import os
 import tempfile
 import zipfile
+import ntpath
+from xml.parsers import expat
 import olefile
 from typing import IO, Final
 
@@ -67,6 +69,57 @@ PACOTES_ODF: Final = {".odt": MIMETYPE_ODT, ".ods": MIMETYPE_ODS, ".odp": MIMETY
 CONTEUDO_ATIVO: Final = "Arquivo com macro ou conteúdo executável não é aceito."
 
 
+# Limites de inspeção independentes do limite de upload de 10 MB.
+PACOTE_MAX_BYTES: Final = 200 * 1024 * 1024
+PACOTE_MAX_ENTRADAS: Final = 10_000
+PACOTE_MAX_TAXA: Final = 100
+PACOTE_ENTRADA_GRANDE: Final = 1024 * 1024
+PACOTE_XML_MAX_BYTES: Final = 1024 * 1024
+PACOTE_LIMITES: Final = "Pacote Office excede os limites de descompactação."
+
+
+def _validar_limites_pacote(zf: zipfile.ZipFile) -> None:
+    entradas = zf.infolist()
+    if len(entradas) > PACOTE_MAX_ENTRADAS or sum(e.file_size for e in entradas) > PACOTE_MAX_BYTES:
+        raise ValidationException(PACOTE_LIMITES, field="arquivo")
+    for entrada in entradas:
+        nome = entrada.filename.replace("\\", "/")
+        if ntpath.isabs(nome) or ntpath.splitdrive(nome)[0] or ".." in nome.split("/"):
+            raise ValidationException("Pacote Office contém caminho de entrada inválido.", field="arquivo")
+        if entrada.file_size >= PACOTE_ENTRADA_GRANDE and entrada.file_size > max(entrada.compress_size, 1) * PACOTE_MAX_TAXA:
+            raise ValidationException(PACOTE_LIMITES, field="arquivo")
+
+
+def _ler_entrada_limitada(zf, entrada, limite):
+    # Não confiar no tamanho do diretório central para limitar a leitura real.
+    with zf.open(entrada) as stream:
+        dados = stream.read(limite + 1)
+    if len(dados) > limite:
+        raise ValidationException(PACOTE_LIMITES, field="arquivo")
+    return dados
+
+
+def _validar_xml_pacote(dados: bytes, *, relacoes=False) -> None:
+    # Expat não constrói árvore; DTD é proibido antes de declarar/expandir entidades.
+    # Nenhum resolver externo é instalado. O chamador limita os bytes de entrada.
+    parser = expat.ParserCreate(namespace_separator="}")
+
+    def recusar_dtd(*args):
+        raise ValidationException("Pacote Office contém XML com DTD ou entidades não permitidas.", field="arquivo")
+
+    def elemento(nome, atributos):
+        if relacoes and nome.rsplit("}", 1)[-1].casefold() == "relationship":
+            tipo = atributos.get("Type", "").rstrip("/").rsplit("/", 1)[-1].casefold()
+            if tipo in ("oleobject", "package"):
+                raise ValidationException(CONTEUDO_ATIVO, field="arquivo")
+
+    parser.StartDoctypeDeclHandler = recusar_dtd
+    parser.EntityDeclHandler = recusar_dtd
+    parser.ExternalEntityRefHandler = recusar_dtd
+    parser.StartElementHandler = elemento
+    parser.Parse(dados, True)
+
+
 def _recusar_conteudo_ativo(zf: zipfile.ZipFile, extensao: str) -> None:
     for entrada in zf.infolist():
         partes = [p.casefold() for p in entrada.filename.replace("\\", "/").split("/") if p not in ("", ".")]
@@ -75,13 +128,15 @@ def _recusar_conteudo_ativo(zf: zipfile.ZipFile, extensao: str) -> None:
         ativo = False
         if extensao in PACOTES_OOXML:
             ativo = partes[-1] == "vbaproject.bin"
+            if partes[-1].endswith(".rels") and not entrada.is_dir():
+                _validar_xml_pacote(_ler_entrada_limitada(zf, entrada, PACOTE_XML_MAX_BYTES), relacoes=True)
             if "embeddings" in partes[:-1] and not entrada.is_dir():
                 nome = partes[-1]
                 ativo = ativo or (nome.startswith("oleobject") and nome.endswith(".bin"))
                 if not ativo:
                     with zf.open(entrada) as embutido:
-                        inicio = embutido.read(4)
-                    ativo = inicio.startswith((b"MZ", b"\x7fELF"))
+                        inicio = embutido.read(8)
+                    ativo = inicio.startswith((b"MZ", b"\x7fELF", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"PK\x03\x04", b"PK\x05\x06"))
         elif extensao in PACOTES_ODF:
             ativo = partes[0] in ("basic", "scripts")
         if ativo:
@@ -108,9 +163,12 @@ def _pacote_confere(extensao: str, stream) -> bool:
     """Documentos e planilhas ZIP precisam ter a estrutura do formato anunciado."""
     try:
         with zipfile.ZipFile(stream) as zf:
+            _validar_limites_pacote(zf)
             _recusar_conteudo_ativo(zf, extensao)
             nomes = set(zf.namelist())
             if extensao in PACOTES_OOXML:
+                if "[Content_Types].xml" in nomes:
+                    _validar_xml_pacote(_ler_entrada_limitada(zf, "[Content_Types].xml", PACOTE_XML_MAX_BYTES))
                 prefixo = PACOTES_OOXML[extensao]
                 return "[Content_Types].xml" in nomes and any(
                     n.startswith(prefixo) for n in nomes
@@ -119,9 +177,9 @@ def _pacote_confere(extensao: str, stream) -> bool:
             return (
                 "mimetype" in nomes
                 and zf.getinfo("mimetype").file_size <= len(mimetype) + 2
-                and zf.read("mimetype").strip() == mimetype
+                and _ler_entrada_limitada(zf, "mimetype", len(mimetype) + 2).strip() == mimetype
             )
-    except (zipfile.BadZipFile, KeyError, OSError, RuntimeError, NotImplementedError):
+    except (zipfile.BadZipFile, expat.ExpatError, KeyError, OSError, RuntimeError, NotImplementedError):
         return False
     finally:
         stream.seek(0)

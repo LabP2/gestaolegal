@@ -113,3 +113,100 @@ def test_substituicao_ativa_preserva_original(client, auth_headers, caso_id):
     assert resposta.json['error']['message'] == CONTEUDO_ATIVO
     download = client.get(f"/api/caso/{caso_id}/arquivos/{anexo['id']}/download", headers=auth_headers)
     assert download.data == original
+
+
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+from gestaolegal.services import anexo_service as validacao
+
+POI_EMBEDDED = Path(__file__).parents[1].joinpath('fixtures/office/EmbeddedDocument.docx').read_bytes()
+ATIVOS.append(('.docx', POI_EMBEDDED))
+
+
+def relacao(tipo, alvo='embeddings/planilha.xls'):
+    return (f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            f'<Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{tipo}" '
+            f'Target="{alvo}"/></Relationships>').encode()
+
+
+NOVOS_EMBUTIDOS = [('.docx', POI_EMBEDDED)] + [
+    (ext, limpo(ext, {OOXML[ext] + '_rels/document.xml.rels': relacao(tipo, 'outro/nome.dat')}))
+    for ext in OOXML for tipo in ('oleObject', 'package')
+] + [
+    (ext, limpo(ext, {OOXML[ext] + 'embeddings/renomeado.dat': corpo}))
+    for ext in OOXML for corpo in (ole_com_streams({'Workbook': b'limpo'}), limpo('.xlsx'))
+]
+
+
+@pytest.mark.parametrize(('ext', 'conteudo'), NOVOS_EMBUTIDOS)
+def test_relacoes_e_embutidos_independem_do_nome(client, auth_headers, caso_id, ext, conteudo):
+    original = get_success_data(_enviar(client, auth_headers, caso_id, b'original', 'original.txt'))
+    resposta = _enviar(client, auth_headers, caso_id, conteudo, 'objeto' + ext)
+    assert resposta.status_code == 400
+    assert resposta.json['error']['message'] == CONTEUDO_ATIVO
+    resposta = client.put(f"/api/caso/{caso_id}/arquivos/{original['id']}", headers=auth_headers,
+        data={'arquivo': (BytesIO(conteudo), 'objeto' + ext)})
+    assert resposta.status_code == 400
+    assert resposta.json['error']['message'] == CONTEUDO_ATIVO
+    assert client.get(f"/api/caso/{caso_id}/arquivos/{original['id']}/download", headers=auth_headers).data == b'original'
+
+
+def zip_comprimido(entradas):
+    out = BytesIO()
+    with ZipFile(out, 'w', ZIP_DEFLATED) as zf:
+        for nome, corpo in entradas.items():
+            zf.writestr(nome, corpo)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize('ext', [*OOXML, *ODF])
+def test_bomba_zip_pequena_recusada(app, ext):
+    dados = zip_comprimido({'grande.txt': b'0' * (1024 * 1024)})
+    assert len(dados) < 2048
+    with app.app_context(), pytest.raises(ValidationException, match='limites de descompactação'):
+        AnexoService._validar_anexo(FileStorage(stream=BytesIO(dados), filename='bomba' + ext))
+
+
+@pytest.mark.parametrize('nome', ['/absoluto.txt', '../fora.txt', 'word/../fora.txt', 'C:/fora.txt', 'word\\..\\fora.txt'])
+def test_caminho_zip_invalido_recusado(app, nome):
+    with app.app_context(), pytest.raises(ValidationException, match='caminho de entrada inválido'):
+        AnexoService._validar_anexo(FileStorage(stream=BytesIO(limpo('.docx', {nome: b'x'})), filename='arquivo.docx'))
+
+
+@pytest.mark.parametrize(('limite', 'valor'), [('PACOTE_MAX_BYTES', 10), ('PACOTE_MAX_ENTRADAS', 1)])
+def test_limites_agregados_do_pacote(app, monkeypatch, limite, valor):
+    monkeypatch.setattr(validacao, limite, valor)
+    with app.app_context(), pytest.raises(ValidationException, match='limites de descompactação'):
+        AnexoService._validar_anexo(FileStorage(stream=BytesIO(limpo('.docx')), filename='arquivo.docx'))
+
+
+@pytest.mark.parametrize('entrada', ['[Content_Types].xml', 'word/_rels/document.xml.rels'])
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-16'])
+def test_xml_entidades_aninhadas_recusado(app, entrada, encoding):
+    xml = '<?xml version="1.0" encoding="'+encoding+'"?><!DOCTYPE x [<!ENTITY a "texto"><!ENTITY b "&a;&a;&a;"><!ENTITY c "&b;&b;&b;">]><x>&c;</x>'
+    with app.app_context(), pytest.raises(ValidationException, match='DTD ou entidades'):
+        AnexoService._validar_anexo(FileStorage(stream=BytesIO(limpo('.docx', {entrada: xml.encode(encoding)})), filename='arquivo.docx'))
+
+
+def test_xml_lido_com_limite_real(app, monkeypatch):
+    monkeypatch.setattr(validacao, 'PACOTE_XML_MAX_BYTES', 20)
+    dados = limpo('.docx', {'[Content_Types].xml': b'<Types>' + b' ' * 40 + b'</Types>'})
+    with app.app_context(), pytest.raises(ValidationException, match='limites de descompactação'):
+        AnexoService._validar_anexo(FileStorage(stream=BytesIO(dados), filename='arquivo.docx'))
+
+
+def test_relacao_de_imagem_limpa_permitida(app):
+    dados = limpo('.docx', {'word/_rels/document.xml.rels': relacao('image', 'media/image.png')})
+    with app.app_context():
+        assert AnexoService._validar_anexo(FileStorage(stream=BytesIO(dados), filename='arquivo.docx')) == len(dados)
+
+
+def test_leitura_nao_confia_no_tamanho_declarado():
+    class Pacote:
+        def open(self, entrada):
+            assert entrada.file_size == 0
+            return BytesIO(b'x' * 100)
+    class Entrada:
+        file_size = 0
+    with pytest.raises(ValidationException, match='limites de descompactação'):
+        validacao._ler_entrada_limitada(Pacote(), Entrada(), 10)
