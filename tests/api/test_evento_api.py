@@ -78,7 +78,7 @@ def test_create_evento_with_file(
     caso_id = caso_data["id"]
 
     # Create evento with file
-    file_content = b"Este eh um arquivo de teste para evento"
+    file_content = b"%PDF-1.4 Este eh um arquivo de teste para evento"
     evento_data = {
         "tipo": "Juntada de Documentos",
         "data_evento": "2024-07-15",
@@ -236,7 +236,7 @@ def test_update_evento_with_new_file(
     caso_id = caso_data["id"]
 
     # Create evento with file
-    original_file = b"Arquivo original"
+    original_file = b"%PDF-1.4 Arquivo original"
     create_data = {
         "tipo": "Juntada",
         "data_evento": "2024-11-01",
@@ -256,7 +256,7 @@ def test_update_evento_with_new_file(
     evento_id = create_evento_data["id"]
 
     # Update with new file
-    new_file = b"Arquivo atualizado"
+    new_file = b"%PDF-1.4 Arquivo atualizado"
     update_data = {"arquivo": (BytesIO(new_file), "atualizado.pdf")}
 
     response = client.put(
@@ -416,7 +416,7 @@ def test_download_evento_file(
     caso_id = caso_data["id"]
 
     # Create evento with file
-    file_content = b"Conteudo do arquivo para download"
+    file_content = b"%PDF-1.4 Conteudo do arquivo para download"
     evento_data = {
         "tipo": "Documento",
         "data_evento": "2024-04-20",
@@ -671,7 +671,7 @@ def _criar_evento_com_anexo(
     client: FlaskClient,
     headers: dict[str, str],
     caso_id: int,
-    conteudo: bytes = b"conteudo do anexo",
+    conteudo: bytes = b"%PDF-1.4 conteudo do anexo",
     nome: str = "peticao inicial.pdf",
 ) -> dict[str, Any]:
     response = client.post(
@@ -714,14 +714,14 @@ def test_download_de_evento_devolve_nome_original_e_headers(
     sample_caso_data: dict[str, Any],
 ) -> None:
     caso_id = _criar_caso(client, auth_headers, sample_caso_data)
-    evento = _criar_evento_com_anexo(client, auth_headers, caso_id, b"miolo do pdf")
+    evento = _criar_evento_com_anexo(client, auth_headers, caso_id, b"%PDF-1.4 miolo do pdf")
 
     response = client.get(
         f"/api/caso/{caso_id}/eventos/{evento['id']}/download", headers=auth_headers
     )
 
     assert response.status_code == 200
-    assert response.data == b"miolo do pdf"
+    assert response.data == b"%PDF-1.4 miolo do pdf"
     assert "peticao_inicial.pdf" in response.headers["Content-Disposition"]
     assert response.headers["Cache-Control"] == "private, no-store"
 
@@ -774,12 +774,12 @@ def test_put_adiciona_anexo_preservando_anterior(
     sample_caso_data: dict[str, Any],
 ) -> None:
     caso_id = _criar_caso(client, auth_headers, sample_caso_data)
-    evento = _criar_evento_com_anexo(client, auth_headers, caso_id, b"antigo")
+    evento = _criar_evento_com_anexo(client, auth_headers, caso_id, b"%PDF-1.4 antigo")
     ref_antiga = _referencia_anexo(evento["arquivos"][0]["id"])
 
     response = client.put(
         f"/api/caso/{caso_id}/eventos/{evento['id']}",
-        data={"arquivo": (BytesIO(b"novo"), "substituto.pdf")},
+        data={"arquivo": (BytesIO(b"%PDF-1.4 novo"), "substituto.pdf")},
         headers=auth_headers,
         content_type="multipart/form-data",
     )
@@ -794,7 +794,7 @@ def test_put_adiciona_anexo_preservando_anterior(
     download = client.get(
         f"/api/caso/{caso_id}/eventos/{evento['id']}/arquivos/{anexo_novo['id']}/download", headers=auth_headers
     )
-    assert download.data == b"novo"
+    assert download.data == b"%PDF-1.4 novo"
 
 
 def test_upload_de_tipo_nao_permitido_e_recusado(
@@ -880,7 +880,7 @@ def test_upload_em_caso_de_outra_unidade_nao_deixa_orfao(
         data={
             "tipo": "Juntada",
             "data_evento": "2024-05-10",
-            "arquivo": (BytesIO(b"conteudo"), "documento.pdf"),
+            "arquivo": (BytesIO(b"%PDF-1.4 conteudo"), "documento.pdf"),
         },
         headers=auth_headers,
         content_type="multipart/form-data",
@@ -911,7 +911,7 @@ def test_falha_ao_criar_evento_nao_deixa_anexo_no_volume(
         data={
             "tipo": "Juntada",
             "data_evento": "2024-05-10",
-            "arquivo": (BytesIO(b"conteudo"), "documento.pdf"),
+            "arquivo": (BytesIO(b"%PDF-1.4 conteudo"), "documento.pdf"),
         },
         headers=auth_headers,
         content_type="multipart/form-data",
@@ -953,7 +953,7 @@ def test_multiplos_anexos_download_e_exclusao_isolada(app, client, auth_headers,
     caso_id = _criar_caso(client, auth_headers, sample_caso_data)
     response = client.post(f"/api/caso/{caso_id}/eventos", data={
         "tipo": "documentos", "data_evento": "2026-09-05",
-        "arquivos": [(BytesIO(b"primeiro"), "igual.pdf"), (BytesIO(b"segundo"), "igual.pdf")],
+        "arquivos": [(BytesIO(b"%PDF-1.4 primeiro"), "igual.pdf"), (BytesIO(b"%PDF-1.4 segundo"), "igual.pdf")],
     }, headers=auth_headers, content_type="multipart/form-data")
     assert response.status_code == 201
     evento = get_success_data(response)
@@ -962,7 +962,7 @@ def test_multiplos_anexos_download_e_exclusao_isolada(app, client, auth_headers,
     rota = f"/api/caso/{caso_id}/eventos/{evento['id']}"
     assert get_success_data(client.get(rota, headers=auth_headers))["arquivos"] == evento["arquivos"]
     first, second = evento["arquivos"]
-    for anexo, content in [(first, b"primeiro"), (second, b"segundo")]:
+    for anexo, content in [(first, b"%PDF-1.4 primeiro"), (second, b"%PDF-1.4 segundo")]:
         download = f"{rota}/arquivos/{anexo['id']}/download"
         assert client.get(download).status_code == 401
         result = client.get(download, headers=auth_headers)
@@ -983,7 +983,7 @@ def test_multiplos_anexos_download_e_exclusao_isolada(app, client, auth_headers,
     assert _anexo_do_evento(app, ref_segundo)
     assert get_success_data(client.get(rota, headers=auth_headers))["arquivos"] == [second]
     assert client.get(f"{rota}/arquivos/{first['id']}/download", headers=auth_headers).status_code == 404
-    assert client.get(f"{rota}/arquivos/{second['id']}/download", headers=auth_headers).data == b"segundo"
+    assert client.get(f"{rota}/arquivos/{second['id']}/download", headers=auth_headers).data == b"%PDF-1.4 segundo"
     assert client.delete(rota, headers=auth_headers).status_code == 200
     assert client.get(f"{rota}/arquivos/{second['id']}/download", headers=auth_headers).status_code == 404
 
@@ -1008,7 +1008,7 @@ def test_falha_no_segundo_anexo_reverte_evento_e_arquivos(app, client, auth_head
     before = set(Path(app.config["PRIVATE_FILES_ROOT"]).rglob("*.pdf"))
     response = client.post(f"/api/caso/{caso_id}/eventos", data={
         "tipo": "documentos", "data_evento": "2026-09-05",
-        "arquivos": [(BytesIO(b"1"), "um.pdf"), (BytesIO(b"2"), "dois.pdf")],
+        "arquivos": [(BytesIO(b"%PDF-1.4 1"), "um.pdf"), (BytesIO(b"%PDF-1.4 2"), "dois.pdf")],
     }, headers=auth_headers, content_type="multipart/form-data")
     assert response.status_code >= 400
     assert set(Path(app.config["PRIVATE_FILES_ROOT"]).rglob("*.pdf")) == before

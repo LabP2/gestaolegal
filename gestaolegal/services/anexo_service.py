@@ -2,6 +2,7 @@ import logging
 import os
 import tempfile
 import zipfile
+import olefile
 from typing import IO, Final
 
 from flask import current_app
@@ -29,11 +30,17 @@ ASSINATURAS_ANEXO: Final[dict[str, tuple[bytes, ...]]] = {
     ".jpg": (b"\xff\xd8\xff",),
     ".jpeg": (b"\xff\xd8\xff",),
     ".doc": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),
+    ".xls": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),
+    ".xlsx": (b"PK\x03\x04",),
+    ".pptx": (b"PK\x03\x04",),
+    ".odp": (b"PK\x03\x04",),
+    ".ods": (b"PK\x03\x04",),
     ".docx": (b"PK\x03\x04",),
     ".odt": (b"PK\x03\x04",),
     ".rtf": (b"{\\rtf",),
     ".txt": (),
 }
+EXTENSOES_ANEXO: Final = frozenset(ASSINATURAS_ANEXO)
 BOMS_UTF16: Final = (b"\xff\xfe", b"\xfe\xff")
 
 # Teto do zip montado no volume: o download em lote não pode virar cópia do acervo.
@@ -53,23 +60,68 @@ def _conteudo_confere(extensao: str, inicio: bytes) -> bool:
 
 
 MIMETYPE_ODT: Final = b"application/vnd.oasis.opendocument.text"
+MIMETYPE_ODS: Final = b"application/vnd.oasis.opendocument.spreadsheet"
+MIMETYPE_ODP: Final = b"application/vnd.oasis.opendocument.presentation"
+PACOTES_OOXML: Final = {".docx": "word/", ".xlsx": "xl/", ".pptx": "ppt/"}
+PACOTES_ODF: Final = {".odt": MIMETYPE_ODT, ".ods": MIMETYPE_ODS, ".odp": MIMETYPE_ODP}
+CONTEUDO_ATIVO: Final = "Arquivo com macro ou conteúdo executável não é aceito."
+
+
+def _recusar_conteudo_ativo(zf: zipfile.ZipFile, extensao: str) -> None:
+    for entrada in zf.infolist():
+        partes = [p.casefold() for p in entrada.filename.replace("\\", "/").split("/") if p not in ("", ".")]
+        if not partes:
+            continue
+        ativo = False
+        if extensao in PACOTES_OOXML:
+            ativo = partes[-1] == "vbaproject.bin"
+            if "embeddings" in partes[:-1] and not entrada.is_dir():
+                nome = partes[-1]
+                ativo = ativo or (nome.startswith("oleobject") and nome.endswith(".bin"))
+                if not ativo:
+                    with zf.open(entrada) as embutido:
+                        inicio = embutido.read(4)
+                    ativo = inicio.startswith((b"MZ", b"\x7fELF"))
+        elif extensao in PACOTES_ODF:
+            ativo = partes[0] in ("basic", "scripts")
+        if ativo:
+            raise ValidationException(CONTEUDO_ATIVO, field="arquivo")
+
+
+def _ole_confere(stream) -> bool:
+    try:
+        with olefile.OleFileIO(stream, raise_defects=olefile.DEFECT_INCORRECT) as ole:
+            for caminho in ole.listdir(streams=True, storages=True):
+                partes = [p.casefold() for p in caminho]
+                if "_vba_project" in partes or any(
+                    partes[i:i + 2] == ["macros", "vba"] for i in range(len(partes) - 1)
+                ):
+                    raise ValidationException(CONTEUDO_ATIVO, field="arquivo")
+        return True
+    except (OSError, ValueError):
+        return False
+    finally:
+        stream.seek(0)
 
 
 def _pacote_confere(extensao: str, stream) -> bool:
-    """docx e odt são ZIP: um ZIP qualquer renomeado não passa."""
+    """Documentos e planilhas ZIP precisam ter a estrutura do formato anunciado."""
     try:
         with zipfile.ZipFile(stream) as zf:
+            _recusar_conteudo_ativo(zf, extensao)
             nomes = set(zf.namelist())
-            if extensao == ".docx":
+            if extensao in PACOTES_OOXML:
+                prefixo = PACOTES_OOXML[extensao]
                 return "[Content_Types].xml" in nomes and any(
-                    n.startswith("word/") for n in nomes
+                    n.startswith(prefixo) for n in nomes
                 )
+            mimetype = PACOTES_ODF[extensao]
             return (
                 "mimetype" in nomes
-                and zf.getinfo("mimetype").file_size <= len(MIMETYPE_ODT) + 2
-                and zf.read("mimetype").strip() == MIMETYPE_ODT
+                and zf.getinfo("mimetype").file_size <= len(mimetype) + 2
+                and zf.read("mimetype").strip() == mimetype
             )
-    except (zipfile.BadZipFile, KeyError, OSError):
+    except (zipfile.BadZipFile, KeyError, OSError, RuntimeError, NotImplementedError):
         return False
     finally:
         stream.seek(0)
@@ -313,7 +365,9 @@ class AnexoService:
                 field="arquivo",
             )
         if not _conteudo_confere(extensao, inicio) or (
-            extensao in (".docx", ".odt") and not _pacote_confere(extensao, file.stream)
+            extensao in (*PACOTES_OOXML, *PACOTES_ODF) and not _pacote_confere(extensao, file.stream)
+        ) or (
+            extensao in (".doc", ".xls") and not _ole_confere(file.stream)
         ):
             logger.warning(f"Rejected caso upload with mismatched content: {file.filename}")
             raise ValidationException(

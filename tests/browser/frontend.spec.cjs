@@ -4828,3 +4828,28 @@ for (const [urole, cria, gere] of [["estag_direito", true, false], ["colab_proj"
     expect(errors).toEqual([]);
   });
 }
+
+test("office: inputs e mensagens de anexos incluem planilhas e apresentações", async ({ page }) => {
+  const { errors } = await setupArquivos(page);
+  const extensoes = ['.xls', '.xlsx', '.ods', '.pptx', '.odp'];
+  const conferir = async input => {
+    const aceitas = (await input.getAttribute('accept')).split(',');
+    for (const ext of extensoes) expect(aceitas).toContain(ext);
+    for (const ext of ['.zip', '.xlsm', '.docm', '.pptm']) expect(aceitas).not.toContain(ext);
+  };
+  await page.goto('/casos/21?aba=arquivos');
+  await conferir(page.getByTestId('input-envio'));
+  await page.getByTestId('input-envio').setInputFiles({name:'macro.xlsm',mimeType:'application/octet-stream',buffer:Buffer.from('PK')});
+  const mensagem = page.getByText(/Tipo não aceito\. Aceitos:/);
+  await expect(mensagem).toBeVisible();
+  for (const ext of extensoes) await expect(mensagem).toContainText(ext);
+  await page.goto('/casos/21?aba=eventos');
+  await page.getByRole('button', {name:'Novo Evento',exact:true}).click();
+  await conferir(page.getByRole('dialog').locator('input[name=arquivos]'));
+  await page.route('**/api/caso/21/eventos/7', route => route.fulfill({json:{success:true,data:{
+    id:7,id_caso:21,tipo:'reuniao',descricao:'Reunião',arquivos:[],data_evento:'2026-12-10',status:true,id_criado_por:1,origem:'manual'
+  }}}));
+  await page.goto('/casos/21/eventos/7/editar');
+  await conferir(page.locator('input[name=arquivos]'));
+  expect(errors).toEqual([]);
+});

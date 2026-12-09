@@ -34,7 +34,9 @@ SENHA = "senha-navegador-123"
 PDF = b"%PDF-1.4 conteudo"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 16
-DOC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 16
+from tests.office_fixtures import ole_com_streams
+
+DOC = ole_com_streams({"WordDocument": b"Documento sem macros"})
 
 
 def _zip(**membros: bytes) -> bytes:

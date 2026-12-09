@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EXTENSOES_ACEITAS } from '#lib/components/casos/arquivos/arquivos.ts';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import AnexosEvento from '#lib/components/anexos-evento.svelte';
@@ -243,8 +244,12 @@
 						bind:files={$eventoFile}
 						bind:value={fileInputValue}
 						type="file"
+						accept={EXTENSOES_ACEITAS.join(',')}
 						multiple
 					/>
+					<p class="text-sm text-muted-foreground">
+						Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 10 MB por arquivo.
+					</p>
 					<p class="text-sm text-muted-foreground">
 						Os novos arquivos serão adicionados aos anexos existentes.
 					</p>
