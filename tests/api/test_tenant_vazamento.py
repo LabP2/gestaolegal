@@ -922,6 +922,18 @@ def banco_preservado(app: Flask, create_admin_user: None):
 
 
 @pytest.fixture(scope="module", autouse=True)
+def relogio_presenca_estavel():
+    # A fotografia anterior e a resposta posterior devem diferir só pelos dados
+    # dos tenants, não porque o relógio atravessou um minuto entre as chamadas.
+    from gestaolegal.services import presenca_service
+    agora = presenca_service.agora_brasilia()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(presenca_service, "agora_brasilia", lambda: agora)
+        patch.setattr(presenca_service, "hoje_brasilia", lambda: agora.date())
+        yield
+
+
+@pytest.fixture(scope="module", autouse=True)
 def djen_sem_rede():
     """A varredura nunca chama a API real do DJEN: toda consulta volta vazia."""
     anterior = djen_client._transporte
