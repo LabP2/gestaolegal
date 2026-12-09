@@ -19,6 +19,7 @@
 		autocomplete,
 		disabled,
 		multiple,
+		accept,
 		files = $bindable(undefined)
 	}: FieldProps<T, U> & {
 		type?: HTMLInputTypeAttribute;
@@ -31,6 +32,7 @@
 		disabled?: boolean;
 		files?: FileList;
 		multiple?: boolean;
+		accept?: string;
 	} = $props();
 </script>
 
@@ -44,6 +46,7 @@
 					bind:files
 					type="file"
 					{multiple}
+					{accept}
 					{pattern}
 					{placeholder}
 					{autocomplete}

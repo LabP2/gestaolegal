@@ -12,6 +12,11 @@ export const EXTENSOES_ACEITAS = [
 	'.doc',
 	'.docx',
 	'.odt',
+	'.xls',
+	'.xlsx',
+	'.ods',
+	'.pptx',
+	'.odp',
 	'.rtf',
 	'.txt'
 ];
@@ -33,6 +38,10 @@ export function tipoDoArquivo(nome: string) {
 		return { rotulo: 'Imagem', icone: FileImage, preview: 'imagem' as Preview };
 	if (['.doc', '.docx', '.odt', '.rtf'].includes(ext))
 		return { rotulo: 'Documento', icone: FileType, preview: null };
+	if (['.xls', '.xlsx', '.ods'].includes(ext))
+		return { rotulo: 'Planilha', icone: FileType, preview: null };
+	if (['.pptx', '.odp'].includes(ext))
+		return { rotulo: 'Apresentação', icone: FileType, preview: null };
 	if (ext === '.txt') return { rotulo: 'Texto', icone: FileText, preview: null };
 	return { rotulo: ext ? ext.slice(1).toUpperCase() : 'Arquivo', icone: File, preview: null };
 }

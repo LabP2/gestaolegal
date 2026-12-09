@@ -19,6 +19,7 @@ from gestaolegal.models.evento import Evento, ListEvento, ArquivoEvento
 from gestaolegal.models.evento_input import EventoCreateInput, EventoUpdateInput
 from gestaolegal.models.user import UserInfo, UsuarioResumo
 from gestaolegal.services import private_file_storage
+from gestaolegal.services.anexo_service import AnexoService, EXTENSOES_ANEXO
 from gestaolegal.services.notificacao_service import NotificacaoService
 from gestaolegal.repositories.caso_repository import CasoRepository
 from gestaolegal.repositories.djen_repository import DjenComunicacaoRepository
@@ -32,18 +33,8 @@ logger = logging.getLogger(__name__)
 
 EVENTO_CATEGORIA = "eventos"
 
-EXTENSOES_ANEXO_EVENTO: Final[frozenset[str]] = frozenset(
-    {".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx", ".odt", ".rtf", ".txt"}
-)
-"""Extensões aceitas como anexo de evento.
-
-Mais larga que a de anexo de caso (só PDF) de propósito: o anexo de evento
-nunca teve restrição nenhuma — nem na API, nem no `input type="file"` do
-`evento-dialog.svelte` —, e apertar para PDF aqui derrubaria a foto de
-documento e o .docx que já se anexa hoje. O que a lista barra é o que não tem
-por que virar anexo de um prazo ou de uma audiência: executável, script,
-arquivo sem extensão.
-"""
+# A mesma lista do serviço genérico, inclusive os formatos de planilha.
+EXTENSOES_ANEXO_EVENTO: Final[frozenset[str]] = EXTENSOES_ANEXO
 
 
 # Campos que vêm da publicação do DJEN e não mudam no evento (plano, §6).
@@ -361,29 +352,7 @@ class EventoService:
         if file is None:
             return
 
-        if not file.filename:
-            logger.warning("Invalid file provided for evento upload")
-            raise ValidationException("Arquivo inválido", field="arquivo")
-
-        extensao = os.path.splitext(file.filename)[1].lower()
-        if extensao not in EXTENSOES_ANEXO_EVENTO:
-            logger.warning(f"Rejected evento upload of type {extensao!r}")
-            permitidas = ", ".join(sorted(EXTENSOES_ANEXO_EVENTO))
-            raise ValidationException(
-                f"Tipo de arquivo não permitido. Aceitos: {permitidas}",
-                field="arquivo",
-            )
-
-        file.stream.seek(0, os.SEEK_END)
-        size = file.stream.tell()
-        file.stream.seek(0)
-        limite = _max_arquivo_bytes()
-        if size > limite:
-            logger.warning(f"Rejected oversized upload ({size} bytes): {file.filename}")
-            raise ValidationException(
-                f"O arquivo excede o tamanho máximo de {limite // (1024 * 1024)} MB",
-                field="arquivo",
-            )
+        AnexoService._validar_anexo(file)
 
     @staticmethod
     def _remover_do_volume(ref: str | None, contexto: str) -> None:
