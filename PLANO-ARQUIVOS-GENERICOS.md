@@ -385,3 +385,17 @@ porque M1 não toca `arquivosEvento`.
 4. **Pastas no evento.** O evento pode ter pastas (o modelo permite). Liberar na interface ou deixar o evento só com arquivos na raiz? Recomendo só raiz no começo.
 5. **`eventos.arquivo`:** remover a coluna legada num PR depois da série, se a consulta 6 der 0 em produção?
 6. **Processo com `lado` nulo:** revisar os vínculos pendentes antes do PR 8, para esses processos aparecerem na árvore?
+
+### Confirmações recebidas durante a implementação (09/12/2026)
+
+Roberto confirmou os papéis propostos para evento, a visibilidade dos documentos
+pessoais como a ficha do atendido, a profundidade de cinco níveis, a exclusão
+recursiva apenas sem arquivos e o evento somente com arquivos na raiz da interface.
+Os processos com lado nulo não bloqueiam a série. A coluna `eventos.arquivo`
+está vazia em produção segundo as contagens repassadas pelo coordenador; sua
+remoção foi autorizada para depois, sem necessidade de incluí-la nestas oito fatias.
+
+O MySQL 8.0.42 rejeitou o CHECK de pai diferente do próprio id com erro 3818,
+por referenciar `AUTO_INCREMENT`. O coordenador autorizou remover apenas esse
+CHECK, sem triggers: autorreferência e demais ciclos serão recusados no service,
+com testes específicos. As FKs de dono, tenant, pasta e pai permanecem no banco.
