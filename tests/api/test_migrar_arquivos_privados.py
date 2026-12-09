@@ -1017,7 +1017,7 @@ def test_multiplos_anexos_legados_do_evento_migram_sem_perder_vinculo(banco, ori
     with engine.begin() as conn:
         _anexo_evento(conn, 1, None)
         for aid in (1, 2):
-            conn.execute(insert(arquivos_evento).values(tenant_id=1, id=aid, id_evento=1, id_caso=1,
+            conn.execute(insert(arquivos_evento).values(tenant_id=1, id=aid, id_evento=1,
                 link_arquivo=f"{PREFIXOS['eventos']}/compartilhado.pdf"))
     manifesto = _manifesto_de(engine, mapa)
     result = migrador.aplicar(engine, manifesto, str(raiz_privada))
@@ -1026,9 +1026,16 @@ def test_multiplos_anexos_legados_do_evento_migram_sem_perder_vinculo(banco, ori
     with engine.connect() as conn:
         rows = conn.execute(select(arquivos_evento)).mappings().all()
         assert {r["id_evento"] for r in rows} == {1}
-        assert {r["id_caso"] for r in rows} == {1}
+        assert {r["id_caso"] for r in rows} == {None}
+        assert conn.execute(select(eventos.c.id_caso).where(eventos.c.id == 1)).scalar_one() == 1
         assert len({r["link_arquivo"] for r in rows}) == 2
         for row in rows:
             assert (raiz_privada / "eventos" / row["link_arquivo"]).read_bytes() == b"conteudo preservado"
     assert migrador.aplicar(engine, manifesto, str(raiz_privada))["contagem"][migrador.JA_APLICADO] == 2
     assert migrador.verificar(engine, manifesto, str(raiz_privada))["erros"] == []
+
+
+def test_manifesto_anterior_a_m2_nao_reutiliza_id_de_outro_anexo(banco):
+    engine, _ = banco
+    with engine.connect() as conn, pytest.raises(migrador.FalhaDeItem, match="gere um novo manifesto"):
+        migrador._valor_atual(conn, "arquivosEvento", 1)

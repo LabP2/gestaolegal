@@ -41,6 +41,7 @@ class AnexoRepository(BaseRepository):
                 arquivos_evento.c.id,
                 arquivos_evento.c.id_evento,
                 arquivos_evento.c.link_arquivo,
+                arquivos_evento.c.nome,
                 arquivos_evento.c.indisponivel_origem,
                 eventos.c.tipo.label("evento_tipo"),
                 eventos.c.descricao.label("evento_descricao"),

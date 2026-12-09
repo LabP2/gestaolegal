@@ -182,7 +182,7 @@
 			tamanho: null,
 			indisponivel: a.indisponivel_origem,
 			detalhe: [a.evento_tipo, dataCurtaUtc(a.data_evento)].filter(Boolean).join(' · '),
-			rota: `caso/${casoId}/eventos/${a.id_evento}/arquivos/${a.id}/download`
+			rota: `evento/${a.id_evento}/arquivos/${a.id}/download`
 		}))
 	);
 	const visiveis = $derived.by(() => {

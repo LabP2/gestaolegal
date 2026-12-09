@@ -3,6 +3,7 @@ import type { UsuarioResumo } from './user';
 export type OrigemEvento = 'manual' | 'djen';
 
 export interface ArquivoEvento {
+	id_criado_por?: number | null;
 	id: number;
 	nome: string;
 	indisponivel_origem: boolean;

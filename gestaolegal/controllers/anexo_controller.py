@@ -54,7 +54,7 @@ def registrar_rotas_anexos(blueprint, politica, service_factory):
 
 
     @blueprint.route("/<int:dono_id>/arquivos/<int:arquivo_id>", methods=["PUT"])
-    @authorized(*politica.papeis_gerem)
+    @(authenticated if politica.autor_pode_excluir else authorized(*politica.papeis_gerem))
     def replace_arquivo_caso(dono_id: int, arquivo_id: int):
         caso_service = service_factory()
 
@@ -130,7 +130,7 @@ def registrar_rotas_anexos(blueprint, politica, service_factory):
 
 
     @blueprint.route("/<int:dono_id>/arquivos/<int:arquivo_id>", methods=["DELETE"])
-    @authorized(*politica.papeis_gerem)
+    @(authenticated if politica.autor_pode_excluir else authorized(*politica.papeis_gerem))
     def delete_arquivo_caso(dono_id: int, arquivo_id: int):
         caso_service = service_factory()
         caso_service.delete_arquivo(arquivo_id, dono_id)

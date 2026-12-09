@@ -23,6 +23,8 @@
 	import UserPlus from '@lucide/svelte/icons/user-plus';
 	import X from '@lucide/svelte/icons/x';
 	import { api } from '#lib/api-client.ts';
+	import { enviarAnexosEvento } from '#lib/utils/anexos-evento.ts';
+	import { CASO_PAPEIS_ANEXAM } from '#lib/types/caso.ts';
 	import { ApiException } from '#lib/types/index.ts';
 	import { goto } from '$app/navigation';
 
@@ -34,6 +36,9 @@
 	const doDjen = $derived(evento.origem === 'djen');
 
 	let fileInputValue = $state('');
+
+	let progressoEnvio = $state('');
+	const enviados = new Set<File>();
 
 	const form = superForm(initialForm, {
 		id: 'evento-edit-form',
@@ -69,13 +74,15 @@
 					submission.append('id_usuario_responsavel', responsavel);
 				}
 
-				for (const arquivo of formData.getAll('arquivos')) {
-					if (arquivo instanceof File && arquivo.name) submission.append('arquivos', arquivo);
-				}
-
 				await api.put(`caso/${caso.id}/eventos/${evento.id}`, submission, {
 					headers: {}
 				});
+				await enviarAnexosEvento(
+					evento.id,
+					formData,
+					enviados,
+					(texto) => (progressoEnvio = texto)
+				);
 
 				rascunho.apagar();
 				toast.success('Evento atualizado com sucesso!');
@@ -237,28 +244,32 @@
 				</div>
 
 				<div class="space-y-2">
-					<SimpleInput
-						label="Adicionar anexos"
-						name="arquivos"
-						{form}
-						bind:files={$eventoFile}
-						bind:value={fileInputValue}
-						type="file"
-						accept={EXTENSOES_ACEITAS.join(',')}
-						multiple
-					/>
-					<p class="text-sm text-muted-foreground">
-						Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 10 MB por arquivo.
-					</p>
-					<p class="text-sm text-muted-foreground">
-						Os novos arquivos serão adicionados aos anexos existentes.
-					</p>
+					{#if CASO_PAPEIS_ANEXAM.includes(data.me?.urole ?? '')}
+						<SimpleInput
+							label="Adicionar anexos"
+							name="arquivos"
+							{form}
+							bind:files={$eventoFile}
+							bind:value={fileInputValue}
+							type="file"
+							accept={EXTENSOES_ACEITAS.join(',')}
+							multiple
+						/>
+						<p class="text-sm text-muted-foreground">
+							Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 10 MB por arquivo.
+						</p>
+						<p class="text-sm text-muted-foreground">
+							Os novos arquivos serão adicionados aos anexos existentes.
+						</p>
+					{/if}
+					<p aria-live="polite">{progressoEnvio}</p>
 					<AnexosEvento
 						casoId={caso.id}
 						eventoId={evento.id}
 						arquivos={evento.arquivos}
-						podeExcluir={evento.status &&
-							(data.me?.urole === 'admin' || evento.id_criado_por === data.me?.id)}
+						criadorId={evento.id_criado_por}
+						ativo={evento.status}
+						usuario={data.me}
 					/>
 				</div>
 

@@ -155,7 +155,9 @@
 					casoId={caso.id}
 					eventoId={evento.id}
 					arquivos={evento.arquivos}
-					{podeExcluir}
+					criadorId={evento.id_criado_por}
+					ativo={evento.status}
+					usuario={data.me}
 				/>
 			</Card.Content>
 		</Card.Root>

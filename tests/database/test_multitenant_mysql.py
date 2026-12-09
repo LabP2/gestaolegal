@@ -112,10 +112,10 @@ def test_migrations_com_dois_npjs(mysql_descartavel):
     insp = inspect(engine)
     assert len(m2["TABELAS"]) == 28
     for tabela in m2["TABELAS"]:
-        tabela = "anexos" if tabela == "arquivosCaso" else tabela
+        tabela = "anexos" if tabela in ("arquivosCaso", "arquivosEvento") else tabela
         assert next(c for c in insp.get_columns(tabela) if c["name"] == "tenant_id")["nullable"] is False
     for tabela, coluna, pai, _, _ in m3["FKS"]:
-        tabela = "anexos" if tabela == "arquivosCaso" else tabela
+        tabela = "anexos" if tabela in ("arquivosCaso", "arquivosEvento") else tabela
         assert any(f["constrained_columns"] == ["tenant_id", coluna]
                    and f["referred_table"] == pai and f["referred_columns"] == ["tenant_id", "id"]
                    for f in insp.get_foreign_keys(tabela))

@@ -173,7 +173,7 @@ def limpar_djen() -> None:
                     )
                 ]
                 if ids:
-                    arquivos = metadata.tables["arquivosEvento"]
+                    arquivos = metadata.tables["anexos"]
                     session.execute(arquivos.delete().where(arquivos.c.id_evento.in_(ids)))
                     session.execute(eventos.delete().where(eventos.c.id.in_(ids)))
             if "djen_oabs" in metadata.tables:

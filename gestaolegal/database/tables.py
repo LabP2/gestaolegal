@@ -442,27 +442,6 @@ eventos = Table(
     fk_tenant("eventos", "id_djen_comunicacao", "djen_comunicacoes"),
 )
 
-# Relação 1:N, preservando a tabela e os IDs das instalações legadas.
-arquivos_evento = Table(
-    "arquivosEvento",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("id_evento", Integer, nullable=True),
-    Column("id_caso", Integer, nullable=True),
-    Column(
-        "link_arquivo",
-        String(300).with_variant(
-            VARCHAR(300, charset="utf8mb4", collation="utf8mb4_0900_ai_ci"), "mysql"
-        ),
-        nullable=True,
-    ),
-    Column("indisponivel_origem", Boolean, nullable=False, server_default="0"),
-    coluna_tenant(),
-    fk_tenant("arquivosEvento", "id_evento", "eventos", ondelete="CASCADE"),
-    fk_tenant("arquivosEvento", "id_caso", "casos", ondelete="CASCADE"),
-)
-
-
 # Cinco donos mutuamente exclusivos; unidade sempre vem do dono.
 DONOS_ANEXOS = {
     "caso": "casos", "orientacao": "orientacao_juridica", "processo": "processos",
@@ -558,6 +537,7 @@ anexos = Table(
 # Nomes anteriores preservados como aliases durante a migração dos consumidores.
 pastas_caso = pastas_anexos
 arquivos_caso = anexos
+arquivos_evento = anexos
 
 arquivos = Table(
     "arquivos",
