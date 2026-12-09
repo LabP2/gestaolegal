@@ -5,6 +5,8 @@ from dateutil import parser
 from flask import Blueprint, request, send_file
 from werkzeug.datastructures import FileStorage
 
+from gestaolegal.controllers.anexo_controller import registrar_rotas_anexos
+from gestaolegal.services.anexo_politicas import POLITICAS_ANEXO
 from gestaolegal.common import PageParams
 from gestaolegal.exceptions import (
     NotFoundException,
@@ -425,125 +427,7 @@ def delete_anexo_evento(caso_id: int, evento_id: int, arquivo_id: int):
     return success_response(message="Anexo excluído com sucesso")
 
 
-@caso_controller.route("/<int:caso_id>/arquivos", methods=["GET"])
-@authenticated
-def get_arquivos_by_caso(caso_id: int):
-    caso_service = CasoService()
-    arquivos = caso_service.find_arquivos_by_caso_id(caso_id)
-
-    return success_response(
-        data={"arquivos": [asdict(arquivo) for arquivo in arquivos]}
-    )
-
-
-@caso_controller.route("/<int:caso_id>/arquivos", methods=["POST"])
-@authorized(*PAPEIS_ANEXAM)
-def upload_arquivo_caso(caso_id: int):
-    caso_service = CasoService()
-
-    if "arquivo" not in request.files:
-        raise ValidationException("Nenhum arquivo enviado", field="arquivo")
-
-    file = request.files["arquivo"]
-    bruto = (request.form.get("id_pasta") or "").strip()
-    if bruto and not (bruto.isascii() and bruto.isdigit() and len(bruto) <= 10):
-        raise ValidationException("Pasta inválida", field="id_pasta")
-    arquivo = caso_service.upload_arquivo(caso_id, file, int(bruto) if bruto else None)
-
-    return success_response(
-        data=asdict(arquivo),
-        message="Arquivo carregado com sucesso",
-        status_code=201,
-    )
-
-
-@caso_controller.route(
-    "/<int:caso_id>/arquivos/<int:arquivo_id>/download", methods=["GET"]
-)
-@authenticated
-def download_arquivo_caso(caso_id: int, arquivo_id: int):
-    caso_service = CasoService()
-    filepath, nome = caso_service.get_arquivo_for_download(arquivo_id, caso_id)
-
-    return private_file_storage.aplicar_headers_download(
-        send_file(filepath, as_attachment=True, download_name=nome)
-    )
-
-
-@caso_controller.route("/<int:caso_id>/arquivos/<int:arquivo_id>", methods=["PUT"])
-@authorized(*PAPEIS_GEREM_ANEXOS)
-def replace_arquivo_caso(caso_id: int, arquivo_id: int):
-    caso_service = CasoService()
-
-    if "arquivo" not in request.files:
-        raise ValidationException("Nenhum arquivo enviado", field="arquivo")
-
-    arquivo = caso_service.replace_arquivo(arquivo_id, caso_id, request.files["arquivo"])
-
-    return success_response(data=asdict(arquivo), message="Arquivo substituído com sucesso")
-
-
-@caso_controller.route("/<int:caso_id>/arquivos/<int:arquivo_id>", methods=["PATCH"])
-@authenticated
-def rename_arquivo_caso(caso_id: int, arquivo_id: int):
-    corpo = request.get_json(silent=True) or {}
-    # `id_pasta` move (nulo = raiz); `nome` renomeia. A tela manda um por vez.
-    if "id_pasta" in corpo and "nome" not in corpo:
-        arquivo = CasoService().mover_arquivo(arquivo_id, caso_id, corpo["id_pasta"])
-        return success_response(data=asdict(arquivo), message="Arquivo movido com sucesso")
-    arquivo = CasoService().rename_arquivo(arquivo_id, caso_id, corpo.get("nome"))
-    return success_response(data=asdict(arquivo), message="Arquivo renomeado com sucesso")
-
-
-@caso_controller.route("/<int:caso_id>/pastas", methods=["GET"])
-@authenticated
-def get_pastas_caso(caso_id: int):
-    pastas = CasoService().pastas(caso_id)
-    return success_response(data={"pastas": [asdict(p) for p in pastas]})
-
-
-@caso_controller.route("/<int:caso_id>/pastas", methods=["POST"])
-@authorized(*PAPEIS_ANEXAM)
-def create_pasta_caso(caso_id: int):
-    corpo = request.get_json(silent=True) or {}
-    pasta = CasoService().criar_pasta(caso_id, corpo.get("nome"))
-    return success_response(data=asdict(pasta), message="Pasta criada", status_code=201)
-
-
-@caso_controller.route("/<int:caso_id>/pastas/<int:pasta_id>", methods=["PATCH"])
-@authorized(*PAPEIS_GEREM_ANEXOS)
-def rename_pasta_caso(caso_id: int, pasta_id: int):
-    corpo = request.get_json(silent=True) or {}
-    pasta = CasoService().renomear_pasta(pasta_id, caso_id, corpo.get("nome"))
-    return success_response(data=asdict(pasta), message="Pasta renomeada")
-
-
-@caso_controller.route("/<int:caso_id>/pastas/<int:pasta_id>", methods=["DELETE"])
-@authorized(*PAPEIS_GEREM_ANEXOS)
-def delete_pasta_caso(caso_id: int, pasta_id: int):
-    CasoService().excluir_pasta(pasta_id, caso_id)
-    return success_response(message="Pasta excluída")
-
-
-@caso_controller.route("/<int:caso_id>/arquivos/zip", methods=["GET"])
-@authenticated
-def zip_arquivos_caso(caso_id: int):
-    bruto = request.args.get("ids")
-    ids = None
-    if bruto is not None:
-        partes = [p.strip() for p in bruto.split(",") if p.strip()]
-        if not partes or not all(p.isascii() and p.isdigit() and len(p) <= 10 for p in partes):
-            raise ValidationException("Lista de arquivos inválida", field="ids")
-        ids = [int(p) for p in partes]
-    zip_file = CasoService().montar_zip(caso_id, ids)
-    return private_file_storage.aplicar_headers_download(
-        send_file(
-            zip_file,
-            mimetype="application/zip",
-            as_attachment=True,
-            download_name=f"caso-{caso_id}-arquivos.zip",
-        )
-    )
+registrar_rotas_anexos(caso_controller, POLITICAS_ANEXO["caso"], lambda: CasoService().anexos)
 
 
 @caso_controller.route("/<int:caso_id>/anexos-eventos", methods=["GET"])
@@ -551,15 +435,6 @@ def zip_arquivos_caso(caso_id: int):
 def get_anexos_eventos(caso_id: int):
     anexos = CasoService().anexos_de_eventos(caso_id)
     return success_response(data={"anexos": [asdict(a) for a in anexos]})
-
-
-@caso_controller.route("/<int:caso_id>/arquivos/<int:arquivo_id>", methods=["DELETE"])
-@authorized(*PAPEIS_GEREM_ANEXOS)
-def delete_arquivo_caso(caso_id: int, arquivo_id: int):
-    caso_service = CasoService()
-    caso_service.delete_arquivo(arquivo_id, caso_id)
-
-    return success_response(message="Arquivo removido com sucesso")
 
 
 # ----------------------------------------------------------------------------
