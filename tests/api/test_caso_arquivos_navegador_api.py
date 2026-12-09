@@ -17,7 +17,7 @@ from flask.testing import FlaskClient
 from sqlalchemy import update
 
 from gestaolegal.database.session import get_session
-from gestaolegal.database.tables import arquivos_caso
+from gestaolegal.database.tables import arquivos_caso, pastas_caso
 from gestaolegal.utils.request_context import sem_tenant
 from tests.api.conftest import (
     clean_tables,
@@ -69,7 +69,9 @@ def _historico(client, headers, caso_id) -> list[dict[str, Any]]:
 
 @pytest.fixture
 def caso_id(client: FlaskClient, auth_headers, sample_caso_data) -> int:
-    clean_tables("arquivosCaso")
+    # SQLite reutiliza ids após a limpeza de casos em outros módulos.
+    # Remover também pastas e histórico evita associar sobras a um novo caso.
+    clean_tables(arquivos_caso.name, pastas_caso.name, "historicos")
     return get_success_data(
         client.post("/api/caso/", json=sample_caso_data, headers=auth_headers)
     )["id"]
