@@ -162,7 +162,7 @@ VERIFICACOES = (MIGRADO, AUSENTE, DIVERGENTE, EXCECAO)
 """Grupos do resumo da verificação. `AUSENTE` e `DIVERGENTE` são os erros."""
 
 TABELAS = {
-    "arquivosCaso": (arquivos_caso, "link_arquivo"),
+    "arquivosCaso": (arquivos_caso, "link_arquivo"),  # chave de manifestos antigos; tabela física anexos
     "eventos": (eventos, "arquivo"),  # compatibilidade com manifestos anteriores
     "arquivosEvento": (arquivos_evento, "link_arquivo"),
     "arquivos": (arquivos, "caminho"),
@@ -365,7 +365,7 @@ def inventariar(conn, mapa: dict[str, str], arquivos_legado: str | None = None) 
 
     consulta = select(
         arquivos_caso.c.id, arquivos_caso.c.link_arquivo, arquivos_caso.c.id_caso, casos.c.id
-    ).select_from(arquivos_caso.outerjoin(casos, arquivos_caso.c.id_caso == casos.c.id))
+    ).select_from(arquivos_caso.outerjoin(casos, arquivos_caso.c.id_caso == casos.c.id)).where(arquivos_caso.c.id_caso.is_not(None))
     for registro_id, referencia, id_caso, caso_existente in conn.execute(consulta):
         itens.append(
             _classificar(

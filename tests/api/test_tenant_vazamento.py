@@ -915,7 +915,12 @@ def banco_preservado(app: Flask, create_admin_user: None):
                 session.execute(tabela.delete())
             for tabela in metadata.sorted_tables:
                 if copia[tabela.name]:
-                    session.execute(tabela.insert(), copia[tabela.name])
+                    # Colunas geradas são recalculadas pelo banco, nunca inseridas.
+                    gravaveis = {c.name for c in tabela.columns if c.computed is None}
+                    session.execute(tabela.insert(), [
+                        {k: v for k, v in row.items() if k in gravaveis}
+                        for row in copia[tabela.name]
+                    ])
             session.commit()
         finally:
             session.close()

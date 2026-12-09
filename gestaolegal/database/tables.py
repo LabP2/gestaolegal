@@ -5,6 +5,7 @@ from sqlalchemy import (
     CheckConstraint,
     Boolean,
     Column,
+    Computed,
     Date,
     DateTime,
     ForeignKey,
@@ -462,13 +463,50 @@ arquivos_evento = Table(
 )
 
 
-# Pastas do caso (d4e6f8a0b2c3): um nível só, sem subpasta. Nome único por
-# caso, sem distinguir caixa e acento no MySQL (a collation faz isso).
-pastas_caso = Table(
-    "pastasCaso",
+# Cinco donos mutuamente exclusivos; unidade sempre vem do dono.
+DONOS_ANEXOS = {
+    "caso": "casos", "orientacao": "orientacao_juridica", "processo": "processos",
+    "evento": "eventos", "atendido": "atendidos",
+}
+
+
+def _restricoes_anexos(tabela: str, coluna_pasta: str):
+    restricoes = [CheckConstraint(
+        " + ".join(f"(id_{d} IS NOT NULL)" for d in DONOS_ANEXOS) + " = 1",
+        name=f"ck_{tabela}_um_dono",
+    )]
+    for dono, alvo in DONOS_ANEXOS.items():
+        coluna = f"id_{dono}"
+        restricoes += [
+            fk_tenant(tabela, coluna, alvo),
+            Index(f"ix_{tabela}_{dono}_pasta", "tenant_id", coluna, coluna_pasta),
+            ForeignKeyConstraint(
+                ["tenant_id", coluna, coluna_pasta],
+                ["pastas_anexos.tenant_id", f"pastas_anexos.{coluna}", "pastas_anexos.id"],
+                name=f"fkt_{tabela}_{dono}_pasta",
+            ),
+        ]
+        if tabela == "pastas_anexos":
+            restricoes += [
+                UniqueConstraint("tenant_id", coluna, "id", name=f"uq_pastas_anexos_{dono}_id"),
+                UniqueConstraint("tenant_id", coluna, "id_pai_chave", "nome",
+                                 name=f"uq_pastas_anexos_{dono}_pai_nome"),
+            ]
+    # Sem CHECK que use id AUTO_INCREMENT: MySQL 8.0.42, erro 3818.
+    # Pai igual ao próprio id é um ciclo e será recusado pelo service.
+    return restricoes
+
+
+pastas_anexos = Table(
+    "pastas_anexos",
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("id_caso", Integer, nullable=False),
+    Column("id_caso", Integer, nullable=True),
+    Column("id_orientacao", Integer, nullable=True),
+    Column("id_processo", Integer, nullable=True),
+    Column("id_evento", Integer, nullable=True),
+    Column("id_atendido", Integer, nullable=True),
+
     Column(
         "nome",
         String(255).with_variant(
@@ -478,19 +516,25 @@ pastas_caso = Table(
     ),
     Column("criado_em", DateTime, nullable=False),
     Column("id_criado_por", Integer, nullable=True),
+    Column("id_pasta_pai", Integer, nullable=True),
+    Column("id_pai_chave", Integer, Computed("COALESCE(id_pasta_pai, 0)", persisted=True)),
     coluna_tenant(),
-    unica_tenant_id("pastasCaso"),
-    UniqueConstraint("tenant_id", "id_caso", "nome", name="uq_pastasCaso_caso_nome"),
-    fk_tenant("pastasCaso", "id_caso", "casos", ondelete="CASCADE"),
-    fk_tenant("pastasCaso", "id_criado_por", "usuarios"),
+    unica_tenant_id("pastas_anexos"),
+    fk_tenant("pastas_anexos", "id_criado_por", "usuarios"),
+    *_restricoes_anexos("pastas_anexos", "id_pasta_pai"),
 )
 
-arquivos_caso = Table(
-    "arquivosCaso",
+anexos = Table(
+    "anexos",
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("link_arquivo", String(300), nullable=True),
     Column("id_caso", Integer, nullable=True),
+    Column("id_orientacao", Integer, nullable=True),
+    Column("id_processo", Integer, nullable=True),
+    Column("id_evento", Integer, nullable=True),
+    Column("id_atendido", Integer, nullable=True),
+
     Column("indisponivel_origem", Boolean, nullable=False, server_default="0"),
     # Metadados (c3d5e7f9a1b2): nulos nos anexos anteriores à migration; o nome
     # cai para o que vem da referência, que perdeu acentos e espaços.
@@ -507,11 +551,13 @@ arquivos_caso = Table(
     # Nulo = raiz do caso. Sem CASCADE: pasta com arquivo não se exclui.
     Column("id_pasta", Integer, nullable=True),
     coluna_tenant(),
-    # CASCADE vem da baseline (ed1b0a0a61a6) e existe em produção.
-    fk_tenant("arquivosCaso", "id_caso", "casos", ondelete="CASCADE"),
-    fk_tenant("arquivosCaso", "id_criado_por", "usuarios"),
-    fk_tenant("arquivosCaso", "id_pasta", "pastasCaso"),
+    fk_tenant("anexos", "id_criado_por", "usuarios"),
+    *_restricoes_anexos("anexos", "id_pasta"),
 )
+
+# Nomes anteriores preservados como aliases durante a migração dos consumidores.
+pastas_caso = pastas_anexos
+arquivos_caso = anexos
 
 arquivos = Table(
     "arquivos",
