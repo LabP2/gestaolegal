@@ -31,7 +31,7 @@ def caso_id(
 ) -> int:
     # Outros testes apagam casos sem apagar os anexos, e o SQLite reaproveita o
     # id: sem isto, o caso novo herdaria anexos órfãos.
-    clean_tables("arquivosCaso")
+    clean_tables("anexos")
     resposta = client.post("/api/caso/", json=sample_caso_data, headers=auth_headers)
     return get_success_data(resposta)["id"]
 

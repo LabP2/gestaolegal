@@ -111,8 +111,15 @@ def test_fk_entre_tabelas_de_tenant_e_composta_com_o_tenant():
     for tabela, fk in fks:
         locais = [c.name for c in fk.columns]
         remotas = [e.column.name for e in fk.elements]
-        assert len(locais) == 2 and locais[0] == "tenant_id", (tabela.name, locais)
-        assert remotas == ["tenant_id", "id"], (tabela.name, fk.name, remotas)
+        if tabela.name in {"anexos", "pastas_anexos"} and len(locais) == 3:
+            assert locais[0] == "tenant_id"
+            assert locais[1] in {"id_caso", "id_orientacao", "id_processo", "id_evento", "id_atendido"}
+            assert locais[2] == ("id_pasta" if tabela.name == "anexos" else "id_pasta_pai")
+            assert fk.referred_table.name == "pastas_anexos"
+            assert remotas == ["tenant_id", locais[1], "id"]
+        else:
+            assert len(locais) == 2 and locais[0] == "tenant_id", (tabela.name, locais)
+            assert remotas == ["tenant_id", "id"], (tabela.name, fk.name, remotas)
 
 
 def test_coluna_de_id_nao_tem_fk_simples_para_tabela_de_tenant():

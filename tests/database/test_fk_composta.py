@@ -153,5 +153,7 @@ def test_migration_cria_as_fks_que_o_metadata_declara():
                 fk.ondelete,
             )
     for tabela, coluna, pai, ondelete, nome in migration.FKS:
+        if tabela == "arquivosCaso":
+            tabela, nome, ondelete = "anexos", "fkt_anexos_id_caso", None
         assert declaradas.get(nome) == (tabela, coluna, pai, ondelete), nome
     assert set(migration.PAIS) <= {pai for _, _, pai, _ in declaradas.values()}

@@ -290,7 +290,7 @@ def test_registro_sem_anexo_e_registro_orfao(banco, origens, mapa):
     _plantar(origens["casos"], "orfao.pdf")
     with engine.begin() as conn:
         _anexo_caso(conn, 1, None)
-        _anexo_caso(conn, 2, f"{PREFIXOS['casos']}/orfao.pdf", id_caso=None)
+        _anexo_caso(conn, 2, f"{PREFIXOS['casos']}/orfao.pdf", id_caso=999999)
 
     with engine.connect() as conn:
         itens = migrador.inventariar(conn, mapa)

@@ -112,8 +112,10 @@ def test_migrations_com_dois_npjs(mysql_descartavel):
     insp = inspect(engine)
     assert len(m2["TABELAS"]) == 28
     for tabela in m2["TABELAS"]:
+        tabela = "anexos" if tabela == "arquivosCaso" else tabela
         assert next(c for c in insp.get_columns(tabela) if c["name"] == "tenant_id")["nullable"] is False
     for tabela, coluna, pai, _, _ in m3["FKS"]:
+        tabela = "anexos" if tabela == "arquivosCaso" else tabela
         assert any(f["constrained_columns"] == ["tenant_id", coluna]
                    and f["referred_table"] == pai and f["referred_columns"] == ["tenant_id", "id"]
                    for f in insp.get_foreign_keys(tabela))
@@ -132,9 +134,9 @@ def test_migrations_com_dois_npjs(mysql_descartavel):
     command.downgrade(cfg, "b1c2d3e4f5a6")
     command.upgrade(cfg, "head")
     assert _schema(engine) == antes
-    fk = next(f for f in inspect(engine).get_foreign_keys("arquivosCaso")
+    fk = next(f for f in inspect(engine).get_foreign_keys("anexos")
               if f["constrained_columns"] == ["tenant_id", "id_caso"])
-    assert fk["options"]["ondelete"] == "CASCADE"
+    assert fk["options"].get("ondelete") in (None, "RESTRICT", "NO ACTION")
     # G5: M2 não pode ser removida com dados do segundo NPJ.
     with pytest.raises(RuntimeError, match="Remova-os antes do downgrade"):
         command.downgrade(cfg, "a0b1c2d3e4f5")
@@ -401,13 +403,17 @@ def test_migration_processos_avulsos(mysql_descartavel):
 
 
 def test_migration_djen_acervo(mysql_descartavel):
-    """Esquema novo, unicode, unicidade por NPJ, FKs e downgrade descartável."""
+    """Acervo até seus contextos: unicode, unicidade, FKs e rollback.
+
+    Fixar a revisão mantém a comparação exata do esquema desta migration;
+    tabelas posteriores têm seus próprios testes, inclusive M1 de anexos.
+    """
     from scripts.seed_database import seed_database
     engine, cfg = mysql_descartavel
     command.upgrade(cfg, AVULSOS)
     seed_database(engine, senha="123456", tenants=("daj-ufmg", "npj-demo"))
     antes = _schema(engine)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "27f86bd31ac9")
     depois = _schema(engine)
     assert set(depois) - set(antes) == {"djen_publicacoes", "djen_classificacoes", "djen_classificacao_historico", "djen_consultas", "djen_consulta_resultados", "djen_monitoramentos", "djen_publicacao_unidades", "djen_contextos", "djen_modelos", "djen_publicacao_contextos", "djen_contexto_historico"}
     texto = "Intimação — prazo ≥ 15 dias 📎"
@@ -424,7 +430,7 @@ def test_migration_djen_acervo(mysql_descartavel):
         conn.execute(text("INSERT INTO djen_classificacoes (tenant_id, id_publicacao, rotulo, origem) VALUES (1, :p, 'relevante', 'classificacao')"), {"p": p1})
     command.downgrade(cfg, AVULSOS)
     assert _schema(engine) == antes
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "27f86bd31ac9")
     assert _schema(engine) == depois
 
 
@@ -526,7 +532,7 @@ def test_contextos_funcional_e_concorrencia_mysql(mysql_descartavel, monkeypatch
     with sem_tenant('fixture MySQL descartável'), engine.begin() as conn:
         conn.execute(text('UPDATE tenants SET djen_ativo=1'))
         uid = conn.execute(text('SELECT id FROM unidades WHERE tenant_id=1 LIMIT 1')).scalar_one()
-        pid = conn.execute(text("INSERT INTO djen_publicacoes (tenant_id,id_djen,numero_processo,data_disponibilizacao,capturada_em,destinatarios) VALUES (1,999123,'00000000020268130001','2026-11-01',NOW(),'[{\"nome\":\"Parte Sintetica\"}]')")).lastrowid
+        pid = conn.execute(text("INSERT INTO djen_publicacoes (tenant_id,id_djen,numero_processo,data_disponibilizacao,capturada_em,texto_plano,destinatarios) VALUES (1,999123,'00000000020268130001','2026-11-01',NOW(),'bolsa assistencia estudantil','[{\"nome\":\"Parte Sintetica\"}]')")).lastrowid
         conn.execute(text("INSERT INTO djen_publicacao_unidades (tenant_id,id_publicacao,unidade_id,origem) VALUES (1,:p,:u,'parte')"), {'p':pid,'u':uid})
         conn.execute(text("INSERT INTO djen_classificacoes (tenant_id,id_publicacao,rotulo,origem) VALUES (1,:p,'nao_classificado','captura')"), {'p':pid})
     instalar_guarda(engine)
@@ -665,7 +671,7 @@ def test_migration_utf8mb4(mysql_descartavel):
     antes, esquema_antes, dados_antes = _colunas_de_texto(engine), _indices(engine), dados()
     assert any(c[0] == "latin1" for c in antes.values())
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "9d4b2f6a1c83")
     depois = _colunas_de_texto(engine)
     assert {c[0] for c in depois.values()} == {"utf8mb4"}
     # Charset e collation mudam; tipo, nulidade, DEFAULT e COMMENT ficam.
@@ -683,7 +689,7 @@ def test_migration_utf8mb4(mysql_descartavel):
     command.downgrade(cfg, "7c3e9a1f5b24")
     assert _colunas_de_texto(engine) == depois
     # Reexecutar é seguro, como depois de uma interrupção no meio.
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "9d4b2f6a1c83")
     assert _colunas_de_texto(engine) == depois
 
 
