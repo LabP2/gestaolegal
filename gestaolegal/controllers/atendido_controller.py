@@ -248,3 +248,10 @@ def adicionar_nome(id: int):
 def remover_nome(id: int, nome_id: int):
     AtendidoService().remover_nome(id, nome_id)
     return success_response(message="Nome removido")
+
+
+from gestaolegal.controllers.anexo_controller import registrar_rotas_anexos
+from gestaolegal.services.anexo_politicas import POLITICAS_ANEXO
+from gestaolegal.services.anexo_service import AnexoService
+registrar_rotas_anexos(atendido_controller, POLITICAS_ANEXO["atendido"],
+                       lambda: AnexoService(POLITICAS_ANEXO["atendido"]))

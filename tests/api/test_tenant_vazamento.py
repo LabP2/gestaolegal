@@ -404,6 +404,29 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("DELETE", "/api/orientacao_juridica/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
         "id", {"dono_id": "orientacao", "pasta_id": "pasta_caso"}
     ),
+    ("GET", "/api/atendido/<int:dono_id>/arquivos"): Rota("id", {"dono_id": "atendido"}),
+    ("POST", "/api/atendido/<int:dono_id>/arquivos"): Rota("id", {"dono_id": "atendido"}, form=_pdf),
+    ("PUT", "/api/atendido/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota(
+        "id", {"dono_id": "atendido", "arquivo_id": "arquivo_caso"}, form=_pdf
+    ),
+    ("DELETE", "/api/atendido/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota(
+        "id", {"dono_id": "atendido", "arquivo_id": "arquivo_caso"}
+    ),
+    ("GET", "/api/atendido/<int:dono_id>/arquivos/<int:arquivo_id>/download"): Rota(
+        "id", {"dono_id": "atendido", "arquivo_id": "arquivo_caso"}
+    ),
+    ("PATCH", "/api/atendido/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota(
+        "id", {"dono_id": "atendido", "arquivo_id": "arquivo_caso"}, json=lambda _: {"nome": "Alterado"}
+    ),
+    ("GET", "/api/atendido/<int:dono_id>/arquivos/zip"): Rota("id", {"dono_id": "atendido"}),
+    ("GET", "/api/atendido/<int:dono_id>/pastas"): Rota("id", {"dono_id": "atendido"}),
+    ("POST", "/api/atendido/<int:dono_id>/pastas"): Rota("id", {"dono_id": "atendido"}, json=lambda _: {"nome": "Alterado"}),
+    ("PATCH", "/api/atendido/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
+        "id", {"dono_id": "atendido", "pasta_id": "pasta_caso"}, json=lambda _: {"nome": "Alterado"}
+    ),
+    ("DELETE", "/api/atendido/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
+        "id", {"dono_id": "atendido", "pasta_id": "pasta_caso"}
+    ),
     ("GET", "/api/caso/<int:caso_id>/eventos"): Rota("id", _CASO),
     ("POST", "/api/caso/<int:caso_id>/eventos"): Rota("id", _CASO, form=_evento),
     ("GET", "/api/caso/<int:caso_id>/eventos/<int:evento_id>"): Rota("id", {**_CASO, "evento_id": "evento"}),
