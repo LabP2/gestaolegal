@@ -349,7 +349,7 @@ ROTAS: dict[tuple[str, str], Rota] = {
         "id", {"dono_id": "caso", "arquivo_id": "arquivo_caso"}, json=lambda _: {"nome": "Alterado"}
     ),
     ("GET", "/api/caso/<int:dono_id>/arquivos/zip"): Rota("id", {"dono_id": "caso"}),
-    ("GET", "/api/caso/<int:caso_id>/anexos-eventos"): Rota("id", _CASO),
+    ("GET", "/api/caso/<int:caso_id>/arvore"): Rota("id", _CASO),
     ("GET", "/api/caso/<int:dono_id>/pastas"): Rota("id", {"dono_id": "caso"}),
     ("POST", "/api/caso/<int:dono_id>/pastas"): Rota("id", {"dono_id": "caso"}, json=lambda _: {"nome": "Alterado"}),
     ("PATCH", "/api/caso/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
@@ -357,6 +357,29 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ),
     ("DELETE", "/api/caso/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
         "id", {"dono_id": "caso", "pasta_id": "pasta_caso"}
+    ),
+    ("GET", "/api/processos/<int:dono_id>/arquivos"): Rota("id", {"dono_id": "processo"}),
+    ("POST", "/api/processos/<int:dono_id>/arquivos"): Rota("id", {"dono_id": "processo"}, form=_pdf),
+    ("PUT", "/api/processos/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota(
+        "id", {"dono_id": "processo", "arquivo_id": "arquivo_caso"}, form=_pdf
+    ),
+    ("DELETE", "/api/processos/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota(
+        "id", {"dono_id": "processo", "arquivo_id": "arquivo_caso"}
+    ),
+    ("GET", "/api/processos/<int:dono_id>/arquivos/<int:arquivo_id>/download"): Rota(
+        "id", {"dono_id": "processo", "arquivo_id": "arquivo_caso"}
+    ),
+    ("PATCH", "/api/processos/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota(
+        "id", {"dono_id": "processo", "arquivo_id": "arquivo_caso"}, json=lambda _: {"nome": "Alterado"}
+    ),
+    ("GET", "/api/processos/<int:dono_id>/arquivos/zip"): Rota("id", {"dono_id": "processo"}),
+    ("GET", "/api/processos/<int:dono_id>/pastas"): Rota("id", {"dono_id": "processo"}),
+    ("POST", "/api/processos/<int:dono_id>/pastas"): Rota("id", {"dono_id": "processo"}, json=lambda _: {"nome": "Alterado"}),
+    ("PATCH", "/api/processos/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
+        "id", {"dono_id": "processo", "pasta_id": "pasta_caso"}, json=lambda _: {"nome": "Alterado"}
+    ),
+    ("DELETE", "/api/processos/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
+        "id", {"dono_id": "processo", "pasta_id": "pasta_caso"}
     ),
     ("GET", "/api/caso/<int:caso_id>/eventos"): Rota("id", _CASO),
     ("POST", "/api/caso/<int:caso_id>/eventos"): Rota("id", _CASO, form=_evento),

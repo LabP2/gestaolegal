@@ -14,7 +14,7 @@ from werkzeug.datastructures import FileStorage
 from gestaolegal.database.session import get_session, transaction
 from gestaolegal.exceptions import (ConflictException, DatabaseException, FileOperationException,
     ForbiddenException, GestaoLegalException, NotFoundException, ValidationException)
-from gestaolegal.models.arquivo_caso import AnexoEventoDoCaso, ArquivoCaso, PastaCaso
+from gestaolegal.models.arquivo_caso import ArquivoCaso, PastaCaso
 from gestaolegal.repositories.anexo_repository import AnexoRepository
 from gestaolegal.repositories.user_repository import UserRepository
 from gestaolegal.services import private_file_storage
@@ -232,22 +232,6 @@ class AnexoService:
             arquivo.criado_por = autores.get(arquivo.id_criado_por)
         return arquivos
 
-    def anexos_de_eventos(self, dono_id: int) -> list[AnexoEventoDoCaso]:
-        """Anexos dos eventos do caso, para a pasta virtual "Eventos" (somente leitura)."""
-        if not self._dono_visivel(dono_id):
-            raise NotFoundException(resource=self.politica.rotulo, resource_id=dono_id)
-        return [
-            AnexoEventoDoCaso(
-                id=row["id"],
-                id_evento=row["id_evento"],
-                nome=row["nome"] or private_file_storage.nome_original(row["link_arquivo"]),
-                indisponivel_origem=row["indisponivel_origem"],
-                evento_tipo=row["evento_tipo"],
-                evento_descricao=row["evento_descricao"],
-                data_evento=row["data_evento"],
-            )
-            for row in self.arquivo_repository.anexos_de_eventos(dono_id)
-        ]
 
     def find_arquivo_by_id(self, arquivo_id: int, dono_id: int) -> ArquivoCaso | None:
         """Anexo pelo id, **sempre** dentro de um caso da unidade ativa.

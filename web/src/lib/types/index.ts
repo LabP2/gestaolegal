@@ -29,7 +29,7 @@ export type { Atendido, ListAtendido, AtendidoNome, AtendidoSimplificadoInput } 
 export type { Paginated, PaginationMeta } from './paginated';
 export type { Endereco } from './endereco';
 export type { Unidade } from './unidade';
-export type { AnexoEventoDoCaso, ArquivoCaso, Caso, ListCaso, PastaCaso } from './caso';
+export type { ArquivoCaso, Caso, ListCaso, PastaCaso } from './caso';
 export type {
 	Carga,
 	Dashboard,

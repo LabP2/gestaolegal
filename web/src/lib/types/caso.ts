@@ -1,3 +1,4 @@
+import type { Anexo as ArquivoCaso } from './anexo.ts';
 import type { UsuarioResumo } from './user';
 import type { Atendido } from './atendido';
 import type { Processo } from './processo';
@@ -46,41 +47,7 @@ export interface ListCaso {
 	clientes: Atendido[];
 }
 
-export interface ArquivoCaso {
-	id: number;
-	link_arquivo: string;
-	indisponivel_origem: boolean;
-	/** Nome de exibição, com acentos; nos anexos antigos vem da referência. */
-	nome: string;
-	/** Nulos nos anexos anteriores aos metadados. */
-	tamanho: number | null;
-	criado_em: string | null;
-	id_criado_por: number | null;
-	criado_por: { id: number; nome: string } | null;
-	/** Pasta do caso; nulo = raiz. */
-	id_pasta?: number | null;
-}
-
-/** Pasta do caso (`GET caso/:id/pastas`), até cinco níveis. */
-export interface PastaCaso {
-	id: number;
-	id_pasta_pai?: number | null;
-	id_caso: number;
-	nome: string;
-	criado_em: string;
-	id_criado_por: number | null;
-}
-
-/** Anexo de evento listado na pasta virtual "Eventos" (`GET caso/:id/anexos-eventos`). */
-export interface AnexoEventoDoCaso {
-	id: number;
-	id_evento: number;
-	nome: string;
-	indisponivel_origem: boolean;
-	evento_tipo: string | null;
-	evento_descricao: string | null;
-	data_evento: string | null;
-}
+export type { Anexo as ArquivoCaso, Pasta as PastaCaso } from './anexo.ts';
 
 /** Papéis que anexam arquivos ao caso (mesma regra do backend). */
 export const CASO_PAPEIS_ANEXAM = ['admin', 'orient', 'prof', 'estag_direito', 'colab_ext'];

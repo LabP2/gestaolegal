@@ -2,6 +2,7 @@ import logging
 
 from werkzeug.datastructures import FileStorage
 
+from gestaolegal.services.processo_service import ProcessoService
 from gestaolegal.common import PageParams, PaginatedResult
 from gestaolegal.database.session import get_session, transaction
 from gestaolegal.exceptions import (
@@ -10,7 +11,7 @@ from gestaolegal.exceptions import (
     NotFoundException,
     ValidationException,
 )
-from gestaolegal.models.arquivo_caso import AnexoEventoDoCaso, ArquivoCaso, PastaCaso
+from gestaolegal.models.arquivo_caso import ArquivoCaso, PastaCaso
 from gestaolegal.models.caso import SITUACOES_EM_ANDAMENTO, Caso
 from gestaolegal.models.caso_input import CasoCreateInput, CasoUpdateInput
 from gestaolegal.models.user import User
@@ -393,8 +394,6 @@ class CasoService:
     def _completar(self, arquivos: list[ArquivoCaso]):
         return self.anexos._completar(arquivos)
 
-    def anexos_de_eventos(self, caso_id: int):
-        return self.anexos.anexos_de_eventos(caso_id)
 
     def find_arquivo_by_id(self, arquivo_id: int, caso_id: int):
         return self.anexos.find_arquivo_by_id(arquivo_id, caso_id)
@@ -473,7 +472,10 @@ class CasoService:
             atendido_ids = self.repository.get_atendido_ids_by_caso_id(caso.id)
             caso.clientes = self.atendido_repository.get_by_ids(atendido_ids)
 
-            processos = self.processo_repository.find_by_caso_id(caso.id)
+            processos = self.processo_repository.find_by_caso_id(
+                caso.id, unidade_id=RequestContext.get_unidades_visiveis(),
+                participante_id=ProcessoService._participante(RequestContext.get_current_user()),
+            )
             for processo in processos:
                 if processo.id_criado_por:
                     processo.criado_por = User.to_resumo_optional(

@@ -466,28 +466,22 @@ def test_anexos_de_eventos_do_caso(
         f"/api/caso/{caso_id}/eventos/{apagado['id']}", headers=auth_headers
     ).status_code == 200
 
-    resposta = client.get(f"/api/caso/{caso_id}/anexos-eventos", headers=headers)
+    resposta = client.get(f"/api/caso/{caso_id}/arvore?no=eventos", headers=headers)
     assert resposta.status_code == 200
-    anexos = get_success_data(resposta)["anexos"]
+    nos = get_success_data(resposta)["itens"]
+    assert [(n["dono"]["id"], n["arquivos"]) for n in nos] == [(novo["id"], 2), (antigo["id"], 1)]
+    assert nos[0]["rotulo"] == "Audiência de conciliação"
+    anexos = []
+    for no in nos:
+        dono = no["dono"]["id"]
+        anexos += get_success_data(client.get(f"/api/evento/{dono}/arquivos", headers=headers))["arquivos"]
     assert [(a["id_evento"], a["nome"]) for a in anexos] == [
-        (novo["id"], "foto.png"),
-        (novo["id"], "termo.pdf"),
-        (antigo["id"], "ata.pdf"),
-    ]
-    assert anexos[0]["evento_tipo"] == "audiencia"
-    assert anexos[0]["evento_descricao"] == "Audiência de conciliação"
-    # Mesmo formato das demais datas da API (o JSON padrão do Flask, RFC 1123).
-    assert "10 Mar 2026" in anexos[0]["data_evento"]
+        (novo["id"], "foto.png"), (novo["id"], "termo.pdf"), (antigo["id"], "ata.pdf")]
     assert anexos[0]["indisponivel_origem"] is False
-
-    # O anexo listado é baixado pela rota do evento.
-    download = client.get(
-        f"/api/evento/{anexos[2]['id_evento']}/arquivos/{anexos[2]['id']}/download",
-        headers=headers,
-    )
+    evento = get_success_data(client.get(f"/api/caso/{caso_id}/eventos/{novo['id']}", headers=headers))
+    assert evento["tipo"] == "audiencia"
+    assert "10 Mar 2026" in evento["data_evento"]
+    download = client.get(f"/api/evento/{anexos[2]['id_evento']}/arquivos/{anexos[2]['id']}/download", headers=headers)
     assert download.data == PDF
-
-    assert client.get(
-        f"/api/caso/{caso_id}/anexos-eventos", headers=auth_headers_nl
-    ).status_code == 404
-    assert client.get("/api/caso/999999/anexos-eventos", headers=auth_headers).status_code == 404
+    assert client.get(f"/api/caso/{caso_id}/arvore", headers=auth_headers_nl).status_code == 404
+    assert client.get("/api/caso/999999/arvore", headers=auth_headers).status_code == 404

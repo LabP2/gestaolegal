@@ -28,6 +28,16 @@ def _evento_visivel(dono_id: int, *, envio: bool = False):
     return None
 
 
+def _processo_visivel(dono_id: int, *, envio: bool = False):
+    from gestaolegal.services.processo_service import ProcessoService
+    from gestaolegal.exceptions import NotFoundException
+    unidades = RequestContext.get_unidade_ativa() if envio else RequestContext.get_unidades_visiveis()
+    try:
+        return ProcessoService()._visivel(dono_id, RequestContext.get_current_user(), unidades)
+    except NotFoundException:
+        return None
+
+
 def _sem_historico(*args):
     pass
 
@@ -52,6 +62,7 @@ class PoliticaAnexo:
 
 
 POLITICAS_ANEXO = {
+    "processo": PoliticaAnexo("id_processo", "processos", "Processo", _processo_visivel, _sem_historico),
     "evento": PoliticaAnexo("id_evento", "eventos", "Evento", _evento_visivel, _sem_historico,
                             autor_pode_excluir=True, gestor_adicional=_criador_evento, permite_pastas=False),
     "caso": PoliticaAnexo("id_caso", "casos", "Caso", _caso_visivel, _historico_caso),
