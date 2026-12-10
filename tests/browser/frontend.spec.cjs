@@ -4409,6 +4409,21 @@ async function setupArquivos(page, { urole = "admin", arquivos = ARQUIVOS_NAVEGA
   const contexto = await setup(page, { user: { ...user, urole }, caso: { ...caso, arquivos: structuredClone(arquivos) } });
   const chamadas = [];
   let proximoId = 100;
+  await page.route(/\/api\/caso\/21\/arvore(\?.*)?$/, (route) => {
+    const no = new URL(route.request().url()).searchParams.get('no') || '';
+    const eventos = [...new Set(anexos.map((a) => a.id_evento))];
+    const itens = no === 'eventos' ? eventos.map((id) => ({ chave: `evento:${id}`, tipo: 'dono', dono: { tipo: 'evento', id },
+      rotulo: `Evento ${id}`, arquivos: anexos.filter((a) => a.id_evento === id).length, filhos: false, pode_enviar: urole !== 'colab_proj' }))
+      : no === 'processos' ? [] : [{ chave: 'eventos', tipo: 'grupo', dono: null, rotulo: 'Eventos', arquivos: anexos.length, filhos: true, pode_enviar: false },
+        { chave: 'processos', tipo: 'grupo', dono: null, rotulo: 'Processos', arquivos: 0, filhos: true, pode_enviar: false }];
+    return route.fulfill({ json: { success: true, data: { no, itens, total: itens.length, page: 1, per_page: 50 } } });
+  });
+  await page.route(/\/api\/evento\/\d+\/arquivos$/, (route) => {
+    const id = Number(new URL(route.request().url()).pathname.split('/')[3]);
+    return route.fulfill({ json: { success: true, data: { arquivos: anexos.filter((a) => a.id_evento === id).map((a) => ({
+      ...arquivoFicticio(a.id, a.nome), id_evento: id, indisponivel_origem: a.indisponivel_origem,
+    })) } } });
+  });
   await page.route(/\/api\/evento\/\d+\/arquivos\/\d+\/download$/, (route) => {
     const caminho = new URL(route.request().url()).pathname.replace("/api/", "");
     chamadas.push(`GET ${caminho}`);
@@ -4605,12 +4620,13 @@ test("arquivos: pasta Eventos é somente leitura e baixa pela rota do evento", a
     { id: 51, id_evento: 9, nome: "foto.png", indisponivel_origem: false, evento_tipo: "documentos",
       evento_descricao: null, data_evento: "Tue, 10 Feb 2026 00:00:00 GMT" },
   ];
-  const { errors, chamadas } = await setupArquivos(page, { anexos });
+  const { errors, chamadas } = await setupArquivos(page, { anexos, urole: "colab_proj" });
   await page.goto("/casos/21?aba=arquivos");
-  await page.getByRole("button", { name: /Eventos.*2 anexo/ }).click();
+  await page.getByRole("button", { name: /Eventos.*2 arquivo/ }).click();
   await expect(page.getByText("Eventos (2)")).toBeVisible();
-  await expect(linhaArquivo(page, "Ata da audiência.pdf")).toContainText("audiencia · 10/03/2026");
-  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await page.getByRole("button", { name: /Evento 8.*1 arquivo/ }).click();
+  await expect(linhaArquivo(page, "Ata da audiência.pdf")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enviar", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Ações de Ata da audiência.pdf" }).click();
   await expect(page.getByRole("menuitem")).toHaveText(["Visualizar", "Baixar"]);
   const download = page.waitForEvent("download");
@@ -4778,7 +4794,7 @@ test("pastas: mover em lote pela barra de seleção", async ({ page }) => {
   await page.getByTestId("barra-selecao").getByRole("button", { name: "Mover" }).click();
   await expect(page.getByRole("dialog")).toContainText("Mover 2 arquivos para…");
   // Na raiz, a própria raiz não é destino.
-  await expect(page.getByRole("dialog").getByRole("button", { name: "Raiz do caso" })).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Raiz dos arquivos" })).toHaveCount(0);
   await page.getByRole("dialog").getByRole("button", { name: "Petições" }).click();
   await expect(linhaPasta(page, "Petições")).toContainText("2 arquivos");
   await expect(page.getByTestId("barra-selecao")).toHaveCount(0);
@@ -4887,7 +4903,7 @@ test("pastas: cria subpasta, mantém caminho na URL e envia no destino", async (
   const trilha = page.getByRole("navigation", { name: "Caminho dos arquivos" });
   await expect(trilha).toContainText("Provas");
   await expect(trilha).toContainText("Documentos");
-  await expect(page).toHaveURL(/caminho=9/);
+  await expect.poll(() => JSON.parse(new URL(page.url()).searchParams.get("caminho")).at(-1).id).toBe(9);
   await page.reload();
   await expect(trilha).toContainText("Documentos");
   await page.getByTestId("input-envio").setInputFiles({ name: "Na subpasta.pdf", mimeType: "application/pdf", buffer: PDF_FALSO });
@@ -4897,6 +4913,52 @@ test("pastas: cria subpasta, mantém caminho na URL e envia no destino", async (
   await expect(linhaArquivo(page, "Na subpasta.pdf")).toHaveCount(0);
   await page.goBack();
   await expect(linhaArquivo(page, "Na subpasta.pdf")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+
+test("árvore: upload conserva dono ao navegar com arquivos na fila", async ({ page }) => {
+  const { errors } = await setupPastas(page);
+  const enviados = [];
+  const arquivos = [];
+  let liberar;
+  const espera = new Promise((resolve) => { liberar = resolve; });
+  await page.route(/\/api\/caso\/21\/arvore(\?.*)?$/, (route) => {
+    const no = new URL(route.request().url()).searchParams.get('no') || '';
+    const itens = no === 'processos'
+      ? [{ chave: 'processo:37', tipo: 'dono', dono: { tipo: 'processo', id: 37 }, rotulo: 'Processo fictício', arquivos: arquivos.length, filhos: true, pode_enviar: true }]
+      : [{ chave: 'processos', tipo: 'grupo', dono: null, rotulo: 'Processos', arquivos: arquivos.length, filhos: true, pode_enviar: false }];
+    return route.fulfill({ json: { success: true, data: { no, itens, total: itens.length, page: 1, per_page: 50 } } });
+  });
+  await page.route('**/api/processos/37/pastas', (route) => route.fulfill({ json: { success: true, data: { pastas: [] } } }));
+  await page.route('**/api/processos/37/arquivos', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { success: true, data: { arquivos } } });
+    const nome = /filename="([^"]+)"/.exec(route.request().postDataBuffer().toString())[1];
+    enviados.push({ nome, url: route.request().url() });
+    await espera;
+    const arquivo = { ...arquivoFicticio(200 + arquivos.length, nome), id_processo: 37, id_pasta: null };
+    arquivos.push(arquivo);
+    return route.fulfill({ status: 201, json: { success: true, data: arquivo } });
+  });
+  await page.goto('/casos/21?aba=arquivos');
+  await page.getByRole('button', { name: /Processos.*0 arquivo/ }).click();
+  await page.getByRole('button', { name: /Processo fictício.*0 arquivo/ }).click();
+  await page.getByTestId('input-envio').setInputFiles([
+    { name: 'primeiro.pdf', mimeType: 'application/pdf', buffer: PDF_FALSO },
+    { name: 'segundo.pdf', mimeType: 'application/pdf', buffer: PDF_FALSO },
+  ]);
+  await expect.poll(() => enviados.length).toBe(1);
+  await page.getByRole('navigation', { name: 'Caminho dos arquivos' }).getByRole('button', { name: 'Arquivos', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Envios' })).toContainText('Processo fictício');
+  liberar();
+  await expect.poll(() => enviados.length).toBe(2);
+  await expect(page.getByRole('list', { name: 'Envios' })).toHaveCount(0);
+  expect(enviados.every((e) => e.url.endsWith('/api/processos/37/arquivos'))).toBe(true);
+  await expect(linhaArquivo(page, 'primeiro.pdf')).toHaveCount(0);
+  await page.getByRole('button', { name: /Processos.*arquivo/ }).click();
+  await page.getByRole('button', { name: /Processo fictício.*arquivo/ }).click();
+  await expect(linhaArquivo(page, 'primeiro.pdf')).toBeVisible();
+  await expect(linhaArquivo(page, 'segundo.pdf')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -4957,6 +5019,20 @@ test("pastas: conta arquivos descendentes e bloqueia excluir ancestral", async (
   expect(chamadas.filter(c => c.startsWith("DELETE"))).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+for (const urole of ["estag_direito", "colab_ext"]) {
+  test(`caso processos: ${urole} sem participação não recebe lista nem contador`, async ({ page }) => {
+    const { errors } = await setup(page, { user: { ...user, urole }, caso: { ...caso, processos: [] } });
+    await page.route(/\/api\/caso\/21\/processos(\?.*)?$/, route =>
+      route.fulfill({ json: { success: true, data: { items: [], total: 0, total_pages: 0, page: 1, per_page: 10 } } }));
+    await page.goto('/casos/21?aba=processos');
+    const aba = page.getByRole('navigation', { name: 'Seções do caso' }).getByRole('link', { name: /^Processos/ });
+    await expect(aba).toHaveText(/Processos\s*0/);
+    await expect(page.getByRole('link', { name: /0001002/ })).toHaveCount(0);
+    await expect(page.getByText('Nenhum processo', { exact: false })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
 
 test("arquivos: lista a 768 px mantém rolagem na tabela e ações acessíveis", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });

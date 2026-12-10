@@ -397,11 +397,14 @@ def delete_evento(caso_id: int, evento_id: int):
 registrar_rotas_anexos(caso_controller, POLITICAS_ANEXO["caso"], lambda: CasoService().anexos)
 
 
-@caso_controller.route("/<int:caso_id>/anexos-eventos", methods=["GET"])
+@caso_controller.route("/<int:caso_id>/arvore", methods=["GET"])
 @authenticated
-def get_anexos_eventos(caso_id: int):
-    anexos = CasoService().anexos_de_eventos(caso_id)
-    return success_response(data={"anexos": [asdict(a) for a in anexos]})
+def get_arvore_arquivos(caso_id: int):
+    from gestaolegal.services.anexo_arvore_service import AnexoArvoreService
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=50, type=int), 1), 100)
+    return success_response(data=AnexoArvoreService().caso(
+        caso_id, request.args.get("no", ""), PageParams(page=page, per_page=per_page)))
 
 
 # ----------------------------------------------------------------------------

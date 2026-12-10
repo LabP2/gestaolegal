@@ -152,3 +152,11 @@ def vincular_caso(id: int):
         RequestContext.get_unidade_ativa(),
     )
     return success_response(data=dados, message="Processo vinculado ao caso")
+
+
+# Antecipado para a árvore do caso: o mesmo contrato será usado na aba do processo.
+from gestaolegal.controllers.anexo_controller import registrar_rotas_anexos
+from gestaolegal.services.anexo_politicas import POLITICAS_ANEXO
+from gestaolegal.services.anexo_service import AnexoService
+registrar_rotas_anexos(processo_controller, POLITICAS_ANEXO["processo"],
+                       lambda: AnexoService(POLITICAS_ANEXO["processo"]))

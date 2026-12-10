@@ -34,29 +34,6 @@ class AnexoRepository(BaseRepository):
 
         return [from_dict(ArquivoCaso, dict(row._mapping)) for row in results]
 
-    def anexos_de_eventos(self, caso_id: int) -> list[dict[str, Any]]:
-        """Anexos dos eventos ativos do caso, do evento mais recente ao mais antigo."""
-        stmt = self.escopo(
-            select(
-                arquivos_evento.c.id,
-                arquivos_evento.c.id_evento,
-                arquivos_evento.c.link_arquivo,
-                arquivos_evento.c.nome,
-                arquivos_evento.c.indisponivel_origem,
-                eventos.c.tipo.label("evento_tipo"),
-                eventos.c.descricao.label("evento_descricao"),
-                eventos.c.data_evento,
-            )
-            .join(
-                eventos,
-                (eventos.c.id == arquivos_evento.c.id_evento)
-                & (eventos.c.tenant_id == arquivos_evento.c.tenant_id),
-            )
-            .where(eventos.c.id_caso == caso_id, eventos.c.status.is_(True)),
-            arquivos_evento,
-            eventos,
-        ).order_by(eventos.c.data_evento.desc(), arquivos_evento.c.id)
-        return [dict(row) for row in self.session.execute(stmt).mappings()]
 
     def create(self, data: dict[str, Any]) -> int:
         stmt = insert(arquivos_caso).values(**self.valores(data))

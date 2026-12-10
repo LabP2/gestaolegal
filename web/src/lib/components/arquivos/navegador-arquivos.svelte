@@ -9,7 +9,12 @@
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { nomeOriginalArquivo } from '#lib/utils/arquivos.ts';
 	import { api, apiFetch, enviarComProgresso, unwrapApiResponse } from '#lib/api-client.ts';
-	import type { AnexoEventoDoCaso, ArquivoCaso, PastaCaso } from '#lib/types/caso.ts';
+	import type {
+		Anexo as ArquivoCaso,
+		Pasta as PastaCaso,
+		NoArvore,
+		Arvore
+	} from '#lib/types/anexo.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
@@ -57,14 +62,18 @@
 	 */
 	let {
 		arquivos,
-		casoId,
+		casoId = 0,
+		baseInicial,
+		rotuloInicial = 'Arquivos',
 		podeAnexar,
-		podeGerirAnexos,
+		podeGerirAnexos: podeGerirInicial,
 		visivel = true,
 		onArquivosChange
 	}: {
 		arquivos: ArquivoCaso[];
-		casoId: number;
+		casoId?: number;
+		baseInicial?: string;
+		rotuloInicial?: string;
 		podeAnexar: boolean;
 		podeGerirAnexos: boolean;
 		visivel?: boolean;
@@ -87,6 +96,8 @@
 		estado: 'fila' | 'enviando' | 'feito' | 'erro' | 'cancelado';
 		/** Pasta aberta quando o arquivo entrou na fila; nulo = raiz. */
 		pasta: number | null;
+		base: string;
+		destino: string;
 		erro?: string;
 		cancelar?: () => void;
 	};
@@ -99,7 +110,8 @@
 		tamanho: 'Tamanho'
 	};
 
-	let lista = $derived(arquivos);
+	const baseRaiz = $derived(baseInicial ?? `caso/${casoId}`);
+	let cache = $state<Record<string, ArquivoCaso[]>>({});
 	let busca = $state('');
 	let ordem = $state<Ordem>('nome');
 	let crescente = $state(true);
@@ -109,28 +121,39 @@
 		id: number | string;
 		rotulo: string;
 		base?: string;
+		pode_enviar?: boolean;
+		pode_gerir?: boolean;
+		chave?: string;
 	};
 	const raiz = $derived<Segmento>({
 		tipo: 'dono',
 		id: casoId,
-		rotulo: 'Arquivos',
-		base: `caso/${casoId}`
+		rotulo: rotuloInicial,
+		base: baseRaiz
 	});
 	let caminho = $state<Segmento[]>([]);
-	const pasta = $derived<'caso' | 'eventos' | number>(
-		caminho.at(-1)?.tipo === 'pasta'
-			? Number(caminho.at(-1)?.id)
-			: caminho.at(-1)?.tipo === 'no'
-				? 'eventos'
-				: 'caso'
+	const donoAtual = $derived(caminho.findLast((s) => s.tipo === 'dono') ?? raiz);
+	const podeGerirAnexos = $derived(podeGerirInicial || (donoAtual.pode_gerir ?? false));
+	const baseAtual = $derived(donoAtual.base ?? baseRaiz);
+	let lista = $derived(cache[baseAtual] ?? (baseAtual === baseRaiz ? arquivos : []));
+	const noAtual = $derived(caminho.at(-1)?.tipo === 'no' ? (caminho.at(-1)?.chave ?? '') : null);
+	const pasta = $derived<number | 'caso'>(
+		caminho.at(-1)?.tipo === 'pasta' ? Number(caminho.at(-1)?.id) : 'caso'
 	);
+	const prefixoDono = $derived(
+		caminho.slice(0, caminho.findLastIndex((s) => s.tipo === 'dono') + 1)
+	);
+	const permitePastas = $derived(!baseAtual.startsWith('evento/'));
+	let arvore = $state<Arvore | null>(null);
+	let paginaArvore = $state(1);
+
 	let movendoPasta = $state<PastaCaso | null>(null);
 	let pastasCarregadas = $state(false);
 	let pastas = $state<PastaCaso[]>([]);
 	let editandoPasta = $state<{ id: number | null; nome: string } | null>(null);
 	let salvandoPasta = $state(false);
 	let movendo = $state<number[] | null>(null);
-	let anexosEventos = $state<AnexoEventoDoCaso[] | null>(null);
+
 	const selecionados = new SvelteSet<number>();
 	let fila = $state<Envio[]>([]);
 	let arrastando = $state(0);
@@ -146,8 +169,10 @@
 
 	const meId = $derived((page.data as { me?: { id?: number } }).me?.id ?? null);
 	const bloqueado = $derived(Boolean($soConsulta.disabled));
-	const podeEnviar = $derived(podeAnexar && !bloqueado);
-	const editavel = $derived(pasta !== 'eventos');
+	const podeEnviar = $derived(
+		podeAnexar && !bloqueado && noAtual === null && (donoAtual.pode_enviar ?? true)
+	);
+	const editavel = $derived(noAtual === null);
 	const pastasOrdenadas = $derived(
 		[...pastas].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }))
 	);
@@ -169,9 +194,9 @@
 		}
 	}
 
-	function atualizar(nova: ArquivoCaso[]) {
-		lista = nova;
-		onArquivosChange?.(nova);
+	function atualizar(nova: ArquivoCaso[], base = baseAtual) {
+		cache[base] = nova;
+		if (base === baseRaiz) onArquivosChange?.(nova);
 		for (const id of selecionados) if (!nova.some((a) => a.id === id)) selecionados.delete(id);
 	}
 
@@ -189,27 +214,15 @@
 			tamanho: a.tamanho,
 			indisponivel: a.indisponivel_origem,
 			detalhe: [dataCurta(a.criado_em), a.criado_por?.nome].filter(Boolean).join(' · '),
-			rota: `caso/${casoId}/arquivos/${a.id}/download`,
+			rota: `${baseAtual}/arquivos/${a.id}/download`,
 			arquivo: a
-		}))
-	);
-	const itensEventos = $derived<Item[]>(
-		(anexosEventos ?? []).map((a) => ({
-			id: a.id,
-			nome: a.nome,
-			tamanho: null,
-			indisponivel: a.indisponivel_origem,
-			detalhe: [a.evento_tipo, dataCurtaUtc(a.data_evento)].filter(Boolean).join(' · '),
-			rota: `evento/${a.id_evento}/arquivos/${a.id}/download`
 		}))
 	);
 	const visiveis = $derived.by(() => {
 		const termo = chave(busca.trim());
 		const idPasta = typeof pasta === 'number' ? pasta : null;
 		const base =
-			pasta === 'eventos'
-				? itensEventos
-				: itensCaso.filter((i) => (i.arquivo?.id_pasta ?? null) === idPasta);
+			noAtual !== null ? [] : itensCaso.filter((i) => (i.arquivo?.id_pasta ?? null) === idPasta);
 		const filtrados = termo ? base.filter((i) => chave(i.nome).includes(termo)) : base;
 		return ordenar(filtrados, ordem, crescente);
 	});
@@ -220,66 +233,121 @@
 		selecionaveis.length > 0 && selecionaveis.every((i) => selecionados.has(i.id))
 	);
 
-	function dataCurtaUtc(valor: string | null): string {
-		if (!valor) return '';
-		const d = new Date(valor);
-		return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
-	}
-
+	let carregamento = 0;
 	$effect(() => {
-		// Recarrega ao voltar para a aba: um evento novo pode ter trazido anexo.
-		if (visivel) untrack(() => (carregarEventos(), carregarPastas()));
+		if (visivel) {
+			const base = baseAtual;
+			const no = noAtual;
+			const pagina = paginaArvore;
+			untrack(() => carregar(base, no, pagina));
+		}
 	});
 
-	async function carregarPastas() {
+	async function carregar(base: string, no: string | null, pagina: number) {
+		const rodada = ++carregamento;
+		arvore = null;
 		try {
-			pastas = (await api.get<{ pastas: PastaCaso[] }>(`caso/${casoId}/pastas`)).pastas ?? [];
+			if (no !== null || (base === baseRaiz && baseRaiz.startsWith('caso/') && pasta === 'caso')) {
+				const dados = await api.get<Arvore>(
+					`${baseRaiz}/arvore?no=${encodeURIComponent(no ?? '')}&page=${pagina}`
+				);
+				if (rodada !== carregamento) return;
+				arvore = dados;
+			}
+			if (no !== null) {
+				pastas = [];
+				return;
+			}
+			const ps = base.startsWith('evento/')
+				? []
+				: ((await api.get<{ pastas: PastaCaso[] }>(`${base}/pastas`)).pastas ?? []);
+			const as =
+				base === baseRaiz
+					? (cache[base] ?? arquivos)
+					: (await api.get<{ arquivos: ArquivoCaso[] }>(`${base}/arquivos`)).arquivos;
+			if (rodada !== carregamento) return;
+			pastas = ps;
+			cache[base] = as;
+			pastasCarregadas = true;
 		} catch (err) {
-			toast.error(mensagemDeErro(err, 'Erro ao carregar as pastas'));
+			if (rodada === carregamento) toast.error(mensagemDeErro(err, 'Erro ao carregar arquivos'));
 		}
-		// Pasta excluída em outra aba do navegador: volta para a raiz.
-		pastasCarregadas = true;
 	}
 
-	function caminhoDaPasta(id: number): Segmento[] {
+	async function carregarPastas() {
+		pastas = (await api.get<{ pastas: PastaCaso[] }>(`${baseAtual}/pastas`)).pastas ?? [];
+	}
+
+	function caminhoDaPasta(id: number, prefixo = prefixoDono): Segmento[] {
 		const segmentos: Segmento[] = [];
 		const vistos = new Set<number>();
 		let atual: number | null = id;
 		while (atual !== null) {
-			if (vistos.has(atual) || segmentos.length >= 5) return [raiz];
+			if (vistos.has(atual) || segmentos.length >= 5) return prefixo.length ? prefixo : [raiz];
 			vistos.add(atual);
 			const item = pastas.find((p) => p.id === atual);
-			if (!item) return [raiz];
+			if (!item) return prefixo.length ? prefixo : [raiz];
 			segmentos.unshift({ tipo: 'pasta', id: item.id, rotulo: item.nome });
 			atual = item.id_pasta_pai ?? null;
 		}
-		return [raiz, ...segmentos];
+		return [...(prefixo.length ? prefixo : [raiz]), ...segmentos];
 	}
 
 	$effect(() => {
 		const valor = new URL((page.shallow?.url ?? page.url).href).searchParams.get('caminho');
-		if (!pastasCarregadas) return;
 		let destino: unknown = null;
 		try {
 			destino = valor ? JSON.parse(valor) : null;
 		} catch {
 			/* Link inválido: raiz. */
 		}
-		caminho =
-			typeof destino === 'number'
-				? caminhoDaPasta(destino)
-				: destino === 'eventos'
-					? [raiz, { tipo: 'no', id: 'eventos', rotulo: 'Eventos' }]
-					: [raiz];
-	});
-
-	function abrirPasta(destino: 'caso' | 'eventos' | number) {
-		const url = new URL((page.shallow?.url ?? page.url).href);
-		if (destino === 'caso') url.searchParams.delete('caminho');
-		else url.searchParams.set('caminho', JSON.stringify(destino));
-		void goto(url, { state: page.state, shallow: true, reset: false });
+		if (
+			Array.isArray(destino) &&
+			destino.length <= 10 &&
+			destino.every(
+				(s) =>
+					s &&
+					['dono', 'no', 'pasta'].includes(s.tipo) &&
+					typeof s.rotulo === 'string' &&
+					(!s.base || /^(caso|evento|processos|orientacao_juridica|atendido)\/\d+$/.test(s.base))
+			)
+		) {
+			caminho = [raiz, ...destino];
+		} else if (typeof destino === 'number' && pastasCarregadas)
+			caminho = caminhoDaPasta(destino, [raiz]);
+		else caminho = [raiz];
 		busca = '';
 		selecionados.clear();
+	});
+
+	function navegar(segmentos: Segmento[]) {
+		const url = new URL((page.shallow?.url ?? page.url).href);
+		if (segmentos.length <= 1) url.searchParams.delete('caminho');
+		else url.searchParams.set('caminho', JSON.stringify(segmentos.slice(1)));
+		paginaArvore = 1;
+		void goto(url, { state: page.state, shallow: true, reset: false });
+	}
+	function abrirPasta(destino: 'caso' | number) {
+		navegar(
+			destino === 'caso' ? (prefixoDono.length ? prefixoDono : [raiz]) : caminhoDaPasta(destino)
+		);
+	}
+	function abrirNo(no: NoArvore) {
+		const atual = caminho.length ? caminho : [raiz];
+		if (no.dono) {
+			const prefixo = no.dono.tipo === 'processo' ? 'processos' : no.dono.tipo;
+			navegar([
+				...atual,
+				{
+					tipo: 'dono',
+					id: no.dono.id,
+					rotulo: no.rotulo,
+					base: `${prefixo}/${no.dono.id}`,
+					pode_enviar: no.pode_enviar,
+					pode_gerir: no.pode_gerir
+				}
+			]);
+		} else navegar([...atual, { tipo: 'no', id: no.chave, chave: no.chave, rotulo: no.rotulo }]);
 	}
 
 	const pastasVisiveis = $derived(
@@ -298,7 +366,7 @@
 	async function moverPasta(destino: number | null) {
 		if (!movendoPasta) return;
 		try {
-			await api.patch(`caso/${casoId}/pastas/${movendoPasta.id}`, { id_pasta_pai: destino });
+			await api.patch(`${baseAtual}/pastas/${movendoPasta.id}`, { id_pasta_pai: destino });
 			movendoPasta = null;
 			await carregarPastas();
 			toast.success('Pasta movida');
@@ -328,14 +396,14 @@
 		const { id, nome } = editandoPasta;
 		try {
 			if (id === null) {
-				const nova = await api.post<PastaCaso>(`caso/${casoId}/pastas`, {
+				const nova = await api.post<PastaCaso>(`${baseAtual}/pastas`, {
 					nome,
 					id_pasta_pai: typeof pasta === 'number' ? pasta : null
 				});
 				pastas = [...pastas, nova];
 				toast.success('Pasta criada');
 			} else {
-				const salva = await api.patch<PastaCaso>(`caso/${casoId}/pastas/${id}`, { nome });
+				const salva = await api.patch<PastaCaso>(`${baseAtual}/pastas/${id}`, { nome });
 				pastas = pastas.map((p) => (p.id === id ? salva : p));
 				toast.success('Pasta renomeada');
 			}
@@ -350,7 +418,7 @@
 	async function excluirPasta(p: PastaCaso) {
 		// Pasta com arquivo não se exclui: o servidor recusa e a mensagem explica.
 		try {
-			await api.delete(`caso/${casoId}/pastas/${p.id}`);
+			await api.delete(`${baseAtual}/pastas/${p.id}`);
 			await carregarPastas();
 			if (pasta === p.id) abrirPasta('caso');
 			toast.success('Pasta excluída');
@@ -361,7 +429,7 @@
 
 	const destinosMover = $derived(
 		[
-			{ id: null as number | null, nome: 'Raiz do caso' },
+			{ id: null as number | null, nome: 'Raiz dos arquivos' },
 			...pastasOrdenadas.map((p) => ({ id: p.id as number | null, nome: rotuloPasta(p) }))
 		].filter((d) => d.id !== (typeof pasta === 'number' ? pasta : null))
 	);
@@ -373,7 +441,7 @@
 		let falhas = 0;
 		for (const id of ids) {
 			try {
-				const atualizado = await api.patch<ArquivoCaso>(`caso/${casoId}/arquivos/${id}`, {
+				const atualizado = await api.patch<ArquivoCaso>(`${baseAtual}/arquivos/${id}`, {
 					id_pasta: destino
 				});
 				novos = novos.map((a) => (a.id === id ? atualizado : a));
@@ -389,15 +457,6 @@
 			toast.error(
 				`${falhas} ${falhas === 1 ? 'arquivo não foi movido' : 'arquivos não foram movidos'} (sem permissão ou erro)`
 			);
-	}
-
-	async function carregarEventos() {
-		try {
-			const dados = await api.get<{ anexos: AnexoEventoDoCaso[] }>(`caso/${casoId}/anexos-eventos`);
-			anexosEventos = dados.anexos ?? [];
-		} catch (err) {
-			toast.error(mensagemDeErro(err, 'Erro ao carregar os anexos dos eventos'));
-		}
 	}
 
 	function ordenarPor(nova: Ordem) {
@@ -453,7 +512,7 @@
 		const ids = visiveis.filter((i) => selecionados.has(i.id) && !i.indisponivel);
 		if (ids.length === 1) return baixar(ids[0]);
 		return salvarBlob(
-			`caso/${casoId}/arquivos/zip?ids=${[...selecionados].join(',')}`,
+			`${baseAtual}/arquivos/zip?ids=${[...selecionados].join(',')}`,
 			`caso-${casoId}-arquivos.zip`
 		);
 	}
@@ -472,6 +531,8 @@
 				file,
 				progresso: 0,
 				pasta: destino,
+				base: baseAtual,
+				destino: caminho.map((s) => s.rotulo).join(' / '),
 				estado: erro ? 'erro' : 'fila',
 				erro: erro ?? undefined
 			});
@@ -494,14 +555,17 @@
 				if (atual.pasta !== null) dados.append('id_pasta', String(atual.pasta));
 				try {
 					const novo = await enviarComProgresso<ArquivoCaso>(
-						`caso/${casoId}/arquivos`,
+						`${atual.base}/arquivos`,
 						dados,
 						(p) => (atual.progresso = p),
 						controle.signal
 					);
 					atual.estado = 'feito';
 					enviados++;
-					atualizar([...lista, novo]);
+					atualizar(
+						[...(cache[atual.base] ?? (atual.base === baseRaiz ? arquivos : [])), novo],
+						atual.base
+					);
 				} catch (err) {
 					const cancelado = err instanceof DOMException && err.name === 'AbortError';
 					atual.estado = cancelado ? 'cancelado' : 'erro';
@@ -595,7 +659,7 @@
 		const dados = new FormData();
 		dados.append('arquivo', file);
 		try {
-			const atualizado = await api.put<ArquivoCaso>(`caso/${casoId}/arquivos/${id}`, dados);
+			const atualizado = await api.put<ArquivoCaso>(`${baseAtual}/arquivos/${id}`, dados);
 			atualizar(lista.map((a) => (a.id === id ? atualizado : a)));
 			toast.success('Arquivo substituído');
 		} catch (err) {
@@ -626,7 +690,7 @@
 		salvandoNome = true;
 		try {
 			const atualizado = await api.patch<ArquivoCaso>(
-				`caso/${casoId}/arquivos/${renomeando.arquivo.id}`,
+				`${baseAtual}/arquivos/${renomeando.arquivo.id}`,
 				{ nome: renomeando.nome }
 			);
 			atualizar(lista.map((a) => (a.id === atualizado.id ? atualizado : a)));
@@ -645,7 +709,7 @@
 		const removidos = new Set<number>();
 		for (const id of excluir) {
 			try {
-				await api.delete(`caso/${casoId}/arquivos/${id}`);
+				await api.delete(`${baseAtual}/arquivos/${id}`);
 				removidos.add(id);
 			} catch {
 				// Contado abaixo; segue com os demais.
@@ -682,7 +746,11 @@
 		// Mover segue a regra de renomear (servidor confere de novo).
 		if (a && podeRenomear(a) && destinosMover.length)
 			lista.push({ rotulo: 'Mover para…', icone: FolderInput, fazer: () => (movendo = [a.id]) });
-		if (a && podeGerirAnexos && !bloqueado) {
+		if (
+			a &&
+			!bloqueado &&
+			(podeGerirAnexos || (baseAtual.startsWith('evento/') && podeRenomear(a)))
+		) {
 			lista.push({ rotulo: 'Substituir', icone: RefreshCw, fazer: () => substituir(a.id) });
 			lista.push({
 				rotulo: 'Excluir',
@@ -834,7 +902,7 @@
 		<Card.Header class="gap-3">
 			<Card.Title>
 				<nav class="flex flex-wrap items-center gap-1" aria-label="Caminho dos arquivos">
-					{#each caminho as segmento, i (`${segmento.tipo}-${segmento.id}`)}
+					{#each caminho as segmento, i (`${segmento.tipo}-${segmento.base ?? segmento.id}`)}
 						{#if i === 1 && caminho.length > 3}<span class="sm:hidden" aria-hidden="true">
 								…
 							</span>{/if}
@@ -844,20 +912,13 @@
 								variant="ghost"
 								size="sm"
 								aria-label="{segmento.rotulo}{i === caminho.length - 1
-									? ` (${pasta === 'eventos' ? itensEventos.length : typeof pasta === 'number' ? arquivosNaPasta(pasta) : lista.length})`
+									? ` (${noAtual !== null ? (arvore?.total ?? 0) : typeof pasta === 'number' ? arquivosNaPasta(pasta) : lista.length})`
 									: ''}"
 								aria-current={i === caminho.length - 1 ? 'page' : undefined}
-								onclick={() =>
-									abrirPasta(
-										segmento.tipo === 'pasta'
-											? Number(segmento.id)
-											: segmento.tipo === 'no'
-												? 'eventos'
-												: 'caso'
-									)}
+								onclick={() => navegar(caminho.slice(0, i + 1))}
 							>
 								{segmento.rotulo}{i === caminho.length - 1
-									? ` (${pasta === 'eventos' ? itensEventos.length : typeof pasta === 'number' ? arquivosNaPasta(pasta) : lista.length})`
+									? ` (${noAtual !== null ? (arvore?.total ?? 0) : typeof pasta === 'number' ? arquivosNaPasta(pasta) : lista.length})`
 									: ''}
 							</Button>
 						</span>
@@ -921,7 +982,7 @@
 						<LayoutGrid class="h-4 w-4" />
 					</Button>
 				</div>
-				{#if podeAnexar && editavel && caminho.length <= 5}
+				{#if podeEnviar && permitePastas && caminho.filter((s) => s.tipo === 'pasta').length < 5}
 					<Button
 						size="sm"
 						variant="outline"
@@ -931,7 +992,7 @@
 						<FolderPlus class="mr-2 h-4 w-4" /> Nova pasta
 					</Button>
 				{/if}
-				{#if podeAnexar && editavel}
+				{#if podeEnviar && editavel}
 					<Button size="sm" onclick={() => fileInput?.click()} {...$soConsulta}>
 						<Upload class="mr-2 h-4 w-4" /> Enviar
 					</Button>
@@ -944,7 +1005,11 @@
 				<ul class="space-y-2 rounded-md border p-3" aria-label="Envios">
 					{#each fila as envio (envio.id)}
 						<li class="flex items-center gap-3 text-sm">
-							<span class="min-w-0 flex-1 truncate" title={envio.file.name}>{envio.file.name}</span>
+							<span class="min-w-0 flex-1 truncate" title={envio.destino}>
+								{envio.file.name}<span class="block text-xs text-muted-foreground">
+									{envio.destino}
+								</span>
+							</span>
 							{#if envio.estado === 'erro'}
 								<span class="text-destructive">{envio.erro}</span>
 							{:else if envio.estado === 'enviando'}
@@ -1042,29 +1107,39 @@
 				{/each}
 			{/if}
 
-			{#if pasta === 'caso' && itensEventos.length > 0 && !busca}
-				<button
-					type="button"
-					class="flex w-full items-center gap-3 rounded-lg border border-dashed p-3 text-left text-sm hover:bg-muted/50"
-					onclick={() => {
-						abrirPasta('eventos');
-						selecionados.clear();
-					}}
-				>
-					<Folder class="h-5 w-5 text-muted-foreground" />
-					<span class="flex-1">Eventos</span>
-					<span class="text-muted-foreground">
-						{itensEventos.length} anexo(s) · somente leitura
-					</span>
-				</button>
+			{#if arvore && !busca && pasta === 'caso'}
+				{#each arvore.itens as no (no.chave)}
+					<button
+						type="button"
+						class="flex w-full items-center gap-3 rounded-lg border border-dashed p-3 text-left text-sm hover:bg-muted/50"
+						onclick={() => abrirNo(no)}
+					>
+						<Folder class="h-5 w-5 text-muted-foreground" /><span class="flex-1">{no.rotulo}</span>
+						<span class="text-muted-foreground">{no.arquivos} arquivo(s)</span>
+					</button>
+				{/each}
+				{#if arvore.total > arvore.per_page}
+					<div class="flex gap-2">
+						<Button variant="outline" disabled={paginaArvore <= 1} onclick={() => paginaArvore--}>
+							Anterior
+						</Button>
+						<span>Página {paginaArvore}</span><Button
+							variant="outline"
+							disabled={paginaArvore * arvore.per_page >= arvore.total}
+							onclick={() => paginaArvore++}
+						>
+							Próxima
+						</Button>
+					</div>
+				{/if}
 			{/if}
 
 			{#if visiveis.length === 0}
 				<div class="py-8 text-center text-sm text-muted-foreground">
 					{#if busca}
 						Nenhum arquivo encontrado para “{busca}”.
-					{:else if pasta === 'eventos'}
-						Nenhum anexo nos eventos deste caso.
+					{:else if noAtual !== null}
+						Escolha um item para ver seus arquivos.
 					{:else if typeof pasta === 'number'}
 						<p>Pasta vazia.</p>
 						{#if podeEnviar}<p>Arraste arquivos para cá, use “Enviar” ou “Mover para…”.</p>{/if}
@@ -1377,7 +1452,7 @@
 >
 	<Dialog.Content class="max-w-md">
 		<Dialog.Header><Dialog.Title>Mover pasta para…</Dialog.Title></Dialog.Header>
-		<Button variant="outline" onclick={() => moverPasta(null)}>Raiz do caso</Button>
+		<Button variant="outline" onclick={() => moverPasta(null)}>Raiz dos arquivos</Button>
 		{#each pastasOrdenadas.filter((p) => movendoPasta && !descendente(p.id, movendoPasta.id)) as p (p.id)}
 			<Button variant="outline" onclick={() => moverPasta(p.id)}>{rotuloPasta(p)}</Button>
 		{/each}
@@ -1397,10 +1472,9 @@
 			</AlertDialog.Title>
 			<AlertDialog.Description>
 				{#if excluir?.length === 1}
-					“{itensCaso.find((i) => i.id === excluir?.[0])?.nome}” será apagado do caso. Não há como
-					desfazer.
+					“{itensCaso.find((i) => i.id === excluir?.[0])?.nome}” será apagado. Não há como desfazer.
 				{:else}
-					Os arquivos selecionados serão apagados do caso. Não há como desfazer.
+					Os arquivos selecionados serão apagados. Não há como desfazer.
 				{/if}
 			</AlertDialog.Description>
 		</AlertDialog.Header>

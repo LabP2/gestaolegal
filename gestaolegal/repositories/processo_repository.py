@@ -64,10 +64,15 @@ class ProcessoRepository(BaseRepository):
         )).one_or_none()
         return from_dict(Processo, dict(row._mapping)) if row else None
 
-    def find_by_caso_id(self, caso_id: int) -> list[Processo]:
+    def find_by_caso_id(self, caso_id: int, *, unidade_id: int | list[int],
+                        participante_id: int | None) -> list[Processo]:
         stmt = self.escopo(
             select(processos).where(processos.c.id_caso == caso_id), processos
         )
+        unidades = unidade_id if isinstance(unidade_id, list) else [unidade_id]
+        stmt = stmt.where(processos.c.unidade_id.in_(unidades))
+        if participante_id is not None:
+            stmt = stmt.where(processos.c.id_caso.in_(self._casos_do_participante(participante_id)))
         results = self.session.execute(stmt).all()
         return [from_dict(Processo, dict(row._mapping)) for row in results]
 

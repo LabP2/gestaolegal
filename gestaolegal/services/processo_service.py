@@ -108,8 +108,15 @@ class ProcessoService:
             logger.warning(f"Caso {caso_id} is not in the active unidade")
             raise NotFoundException(resource="Caso", resource_id=caso_id)
 
+        participante = self._participante(RequestContext.get_current_user())
+        if participante is not None and not self.repository.participa_do_caso(caso_id, participante):
+            return PaginatedResult(items=[], total=0, page=page_params["page"],
+                                   per_page=page_params["per_page"])
+        unidades = RequestContext.get_unidades_visiveis()
+        unidades = unidades if isinstance(unidades, list) else [unidades]
         clauses: list[WhereClause] = [
-            WhereClause(column="id_caso", operator="==", value=caso_id)
+            WhereClause(column="id_caso", operator="==", value=caso_id),
+            WhereClause(column="unidade_id", operator="in", value=unidades),
         ]
 
         if not show_inactive:
