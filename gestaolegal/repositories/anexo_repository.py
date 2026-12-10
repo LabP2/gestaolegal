@@ -5,7 +5,7 @@ from sqlalchemy import func, insert, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
-from gestaolegal.database.tables import arquivos_caso, arquivos_evento, eventos, pastas_caso
+from gestaolegal.database.tables import arquivos_caso, arquivos_evento, eventos, pastas_caso, metadata, DONOS_ANEXOS
 from gestaolegal.models.arquivo_caso import ArquivoCaso, PastaCaso
 from gestaolegal.repositories.repository import BaseRepository
 from gestaolegal.utils.dataclass_utils import from_dict
@@ -84,6 +84,19 @@ class AnexoRepository(BaseRepository):
             select(pastas_caso).where(pastas_caso.c[coluna] == dono_id), pastas_caso
         ).order_by(pastas_caso.c.id)
         return [from_dict(PastaCaso, dict(r._mapping)) for r in self.session.execute(stmt)]
+
+    def travar_pastas(self, coluna: str, dono_id: int) -> list[PastaCaso]:
+        # A trava no dono serializa também a criação da primeira pasta.
+        dono = metadata.tables[DONOS_ANEXOS[coluna.removeprefix("id_")]]
+        self.session.execute(self.escopo(select(dono.c.id).where(
+            dono.c.id == dono_id), dono).with_for_update()).all()
+        stmt = self.escopo(select(pastas_caso).where(
+            pastas_caso.c[coluna] == dono_id), pastas_caso).order_by(pastas_caso.c.id).with_for_update()
+        return [from_dict(PastaCaso, dict(r._mapping)) for r in self.session.execute(stmt)]
+
+    def mover_pasta(self, id: int, pai: int | None) -> None:
+        self.session.execute(self.escopo(sql_update(pastas_caso).where(
+            pastas_caso.c.id == id), pastas_caso).values(id_pasta_pai=pai))
 
     def pasta(self, id: int) -> PastaCaso | None:
         stmt = self.escopo(select(pastas_caso).where(pastas_caso.c.id == id), pastas_caso)

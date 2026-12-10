@@ -89,7 +89,7 @@ def registrar_rotas_anexos(blueprint, politica, service_factory):
     @authorized(*politica.papeis_anexam)
     def create_pasta_caso(dono_id: int):
         corpo = request.get_json(silent=True) or {}
-        pasta = service_factory().criar_pasta(dono_id, corpo.get("nome"))
+        pasta = service_factory().criar_pasta(dono_id, corpo.get("nome"), corpo.get("id_pasta_pai"))
         return success_response(data=asdict(pasta), message="Pasta criada", status_code=201)
 
 
@@ -97,6 +97,9 @@ def registrar_rotas_anexos(blueprint, politica, service_factory):
     @authorized(*politica.papeis_gerem)
     def rename_pasta_caso(dono_id: int, pasta_id: int):
         corpo = request.get_json(silent=True) or {}
+        if "id_pasta_pai" in corpo and "nome" not in corpo:
+            pasta = service_factory().mover_pasta(pasta_id, dono_id, corpo["id_pasta_pai"])
+            return success_response(data=asdict(pasta), message="Pasta movida")
         pasta = service_factory().renomear_pasta(pasta_id, dono_id, corpo.get("nome"))
         return success_response(data=asdict(pasta), message="Pasta renomeada")
 

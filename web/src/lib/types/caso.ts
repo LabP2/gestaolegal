@@ -61,9 +61,10 @@ export interface ArquivoCaso {
 	id_pasta?: number | null;
 }
 
-/** Pasta do caso (`GET caso/:id/pastas`): um nível só. */
+/** Pasta do caso (`GET caso/:id/pastas`), até cinco níveis. */
 export interface PastaCaso {
 	id: number;
+	id_pasta_pai?: number | null;
 	id_caso: number;
 	nome: string;
 	criado_em: string;

@@ -29,7 +29,7 @@
 	import { api } from '#lib/api-client.ts';
 	import { ApiException, CASO_PAPEIS_ANEXAM, CASO_PAPEIS_GEREM_ANEXOS } from '#lib/types/index.ts';
 	import LembreteDialog from '#lib/components/lembrete-dialog.svelte';
-	import ArquivosCaso from '#lib/components/casos/arquivos/navegador-arquivos.svelte';
+	import ArquivosCaso from '#lib/components/arquivos/navegador-arquivos.svelte';
 	import type { Lembrete } from '#lib/types/index.ts';
 	import { goto, refreshAll } from '$app/navigation';
 	import { onMount } from 'svelte';
