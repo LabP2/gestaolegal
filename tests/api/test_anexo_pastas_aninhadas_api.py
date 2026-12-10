@@ -68,3 +68,35 @@ def test_pai_invalido_ou_inexistente(client, auth_headers, caso_id):
     for pai in (True, False, 0, -1, '1', [], {}):
         assert criar(client, auth_headers, caso_id, 'Inválida', pai).status_code == 400
     assert criar(client, auth_headers, caso_id, 'Ausente', 999999999).status_code == 404
+
+
+def test_evento_lista_hierarquia_e_arquivo_da_subpasta(client, auth_headers, caso_id):
+    from io import BytesIO
+
+    evento = get_success_data(client.post(
+        f'/api/caso/{caso_id}/eventos', headers=auth_headers,
+        data={'tipo': 'Documento', 'data_evento': '2026-12-09'},
+    ))
+    base = f"/api/evento/{evento['id']}"
+    pai = get_success_data(client.post(
+        f'{base}/pastas', headers=auth_headers, json={'nome': 'Provas'},
+    ))
+    filho = get_success_data(client.post(
+        f'{base}/pastas', headers=auth_headers,
+        json={'nome': 'Audiência', 'id_pasta_pai': pai['id']},
+    ))
+    arquivo = get_success_data(client.post(
+        f'{base}/arquivos', headers=auth_headers,
+        data={'arquivo': (BytesIO(b'%PDF-prova'), 'prova.pdf'), 'id_pasta': filho['id']},
+    ))
+    pastas = get_success_data(client.get(f'{base}/pastas', headers=auth_headers))['pastas']
+    assert {p['id']: p['id_pasta_pai'] for p in pastas} == {
+        pai['id']: None, filho['id']: pai['id'],
+    }
+    arquivos = get_success_data(client.get(f'{base}/arquivos', headers=auth_headers))['arquivos']
+    assert [(a['id'], a['id_pasta']) for a in arquivos] == [(arquivo['id'], filho['id'])]
+    nos = get_success_data(client.get(
+        f'/api/caso/{caso_id}/arvore?no=eventos', headers=auth_headers,
+    ))['itens']
+    assert next(n for n in nos if n['dono']['id'] == evento['id'])['arquivos'] == 1
+    assert client.get(f"{base}/arquivos/{arquivo['id']}/download", headers=auth_headers).data == b'%PDF-prova'

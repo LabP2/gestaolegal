@@ -5440,3 +5440,76 @@ test('antivirus: evento recusa acima de 100 MB antes de transmitir', async ({ pa
   });
   expect(result).toBe('Arquivo acima de 100 MB');
 });
+
+for (const tela of [
+  { rota: '/casos/21?aba=arquivos', base: 'evento/8', papel: 'admin' },
+  { rota: '/casos/21?aba=arquivos', base: 'evento/8', papel: 'colab_proj' },
+  { rota: '/plantao/orientacoes-juridicas/41?aba=arquivos', base: 'orientacao_juridica/41' },
+  { rota: '/processos/51?aba=arquivos', base: 'processos/51' },
+  { rota: '/plantao/atendidos-assistidos/11?aba=arquivos', base: 'atendido/11' },
+]) {
+  test(`pastas aninhadas: ${tela.base} ${tela.papel || 'admin'} navega, recarrega e baixa`, async ({ page }) => {
+    const evento = tela.base.startsWith('evento/');
+    const contexto = evento
+      ? await setupArquivos(page, { urole: tela.papel, anexos: [{ id: 50, id_evento: 8, nome: 'Prova.pdf' }] })
+      : tela.base.startsWith('processos/') ? await setupProcesso(page) : await setup(page);
+    const pastas = [
+      { id: 71, nome: 'Provas', id_pasta_pai: null },
+      { id: 72, nome: 'Audiência', id_pasta_pai: 71 },
+    ];
+    const arquivos = [arquivoFicticio(50, 'Prova.pdf', { id_pasta: 72 })];
+    const escritas = [];
+    const downloads = [];
+    await page.route(`**/api/${tela.base}/**`, async (route) => {
+      const req = route.request();
+      if (req.method() !== 'GET') escritas.push(req.method() + ' ' + req.url());
+      if (req.url().endsWith('/download')) {
+        downloads.push(new URL(req.url()).pathname);
+        return route.fulfill({ body: PDF_FALSO, contentType: 'application/pdf' });
+      }
+      if (req.url().endsWith('/pastas')) return route.fulfill({ json: { success: true, data: { pastas } } });
+      if (req.url().endsWith('/arquivos')) return route.fulfill({ json: { success: true, data: { arquivos } } });
+      return route.fallback();
+    });
+    if (tela.base.startsWith('atendido/')) await page.route('**/api/atendido/11/arvore?*', (route) => route.fulfill({ json: { success: true, data: {
+      no: '', itens: [{ chave: 'atendido:11', tipo: 'dono', dono: { tipo: 'atendido', id: 11 }, rotulo: 'Documentos pessoais', arquivos: 1, filhos: true, pode_enviar: true }], total: 1, page: 1, per_page: 50,
+    } } }));
+    await page.goto(tela.rota);
+    if (evento) {
+      await page.getByRole('button', { name: /Eventos.*1 arquivo/ }).click();
+      await page.getByRole('button', { name: /Evento 8.*1 arquivo/ }).click();
+    }
+    if (tela.base.startsWith('atendido/')) await page.getByRole('button', { name: /Documentos pessoais.*1 arquivo/ }).click();
+    const navegador = page.getByTestId('navegador-arquivos');
+    const breadcrumb = page.getByRole('navigation', { name: 'Caminho dos arquivos' });
+    await expect(page.getByRole('group', { name: 'Pasta Provas', exact: true })).toContainText('1 arquivo');
+    await expect(linhaArquivo(page, 'Prova.pdf')).toHaveCount(0);
+    if (evento) {
+      await expect(navegador.getByRole('button', { name: 'Nova pasta', exact: true })).toHaveCount(0);
+      await expect(navegador.getByRole('button', { name: 'Ações da pasta Provas', exact: true })).toHaveCount(0);
+    }
+    await page.getByRole('group', { name: 'Pasta Provas', exact: true }).getByRole('button').first().click();
+    await page.getByRole('group', { name: 'Pasta Audiência', exact: true }).getByRole('button').first().click();
+    await expect(linhaArquivo(page, 'Prova.pdf')).toBeVisible();
+    await expect(breadcrumb).toContainText('Provas');
+    await expect(breadcrumb).toContainText('Audiência');
+    await page.reload();
+    await expect(linhaArquivo(page, 'Prova.pdf')).toBeVisible();
+    await page.getByRole('button', { name: 'Ações de Prova.pdf', exact: true }).click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('menuitem', { name: 'Baixar', exact: true }).click();
+    expect((await download).suggestedFilename()).toBe('Prova.pdf');
+    await breadcrumb.getByRole('button', { name: 'Provas', exact: true }).click();
+    await expect(page.getByRole('group', { name: 'Pasta Audiência', exact: true })).toBeVisible();
+    await expect(linhaArquivo(page, 'Prova.pdf')).toHaveCount(0);
+    if (evento) {
+      await breadcrumb.getByRole('button', { name: 'Evento 8', exact: true }).click();
+      await expect(page.getByRole('group', { name: 'Pasta Provas', exact: true })).toBeVisible();
+      await breadcrumb.getByRole('button', { name: 'Arquivos', exact: true }).click();
+      await expect(page.getByRole('group', { name: 'Pasta Provas', exact: true })).toHaveCount(0);
+    }
+    expect(downloads).toEqual([`/api/${tela.base}/arquivos/50/download`]);
+    expect(escritas).toEqual([]);
+    expect(contexto.errors).toEqual([]);
+  });
+}
