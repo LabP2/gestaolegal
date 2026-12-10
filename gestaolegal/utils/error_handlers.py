@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from werkzeug.exceptions import HTTPException
 
 from gestaolegal.exceptions import (
+    AntivirusException,
     BusinessLogicException,
     ConflictException,
     DatabaseException,
@@ -37,6 +38,11 @@ def register_error_handlers(app: Flask) -> None:
     Args:
         app: The Flask application instance
     """
+
+    @app.errorhandler(AntivirusException)
+    def handle_antivirus(e):
+        return error_response(message=e.message, error_code=e.error_code,
+                              details=e.details, status_code=e.status_code)
 
     @app.errorhandler(NotFoundException)
     def handle_not_found(e: NotFoundException) -> Response:

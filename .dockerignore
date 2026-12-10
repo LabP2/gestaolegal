@@ -53,3 +53,6 @@ dumps
 /uploads.anterior-*/
 /docs/.obsidian/
 /graft/
+
+# Auditoria restrita local nunca entra na imagem.
+/instance/

@@ -57,7 +57,7 @@ def test_implantacao_usa_imagens_volumes_externos_e_migracao(render):
 def test_desenvolvimento_independente_com_mailpit_e_fontes(render):
     model = render('docker-compose.dev.yml')
     services = model['services']
-    assert set(services) == {'api', 'web', 'migrate', 'db', 'mailpit', 'djen-worker', 'djen-ml-worker'}
+    assert set(services) == {'api', 'web', 'migrate', 'db', 'mailpit', 'djen-worker', 'djen-ml-worker', 'clamd'}
     for name in ('api', 'web', 'migrate', 'djen-worker', 'djen-ml-worker'):
         assert services[name]['build']['target'] == 'dev'
     assert services['api']['environment']['FLASK_ENV'] == 'development'
@@ -79,3 +79,24 @@ def test_worker_modelos_em_ambos_composes(render):
         assert worker['command'] == ['python', '-m', 'scripts.processar_djen_modelos']
         assert worker['depends_on']['migrate']['condition'] == 'service_completed_successfully'
         assert worker['environment']['DB_HOST'] == 'db'
+
+
+@pytest.mark.parametrize('file', ['docker-compose.yml', 'docker-compose.dev.yml'])
+def test_antivirus_isolamento_recursos_e_prontidao(render, file):
+    model = render(file)
+    scanner = model['services']['clamd']
+    assert scanner['image'] == 'clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56'
+    assert not scanner.get('ports')
+    assert int(scanner['mem_limit']) == 4 * 1024**3
+    assert int(scanner['mem_reservation']) == 3 * 1024**3
+    assert set(scanner['networks']) == {'default', 'antivirus'}
+    assert model['networks']['antivirus']['internal'] is True
+    assert scanner['environment']['FRESHCLAM_CHECKS'] == '12'
+    assert scanner['healthcheck']['test'] == ['CMD', 'clamdcheck.sh']
+    assert len(scanner['configs']) == 2
+    assert all(v['target'] != '/data/gestaolegal/uploads' for v in scanner['volumes'])
+    assert model['services']['api']['depends_on']['clamd']['condition'] == 'service_healthy'
+    for name, service in model['services'].items():
+        if name not in ('api', 'clamd'):
+            assert 'clamd' not in service.get('depends_on', {})
+            assert 'antivirus' not in service.get('networks', {})

@@ -727,3 +727,35 @@ def clean_db() -> Generator[None, None, None]:
 
     clean_tables("usuarios_unidades", "usuarios", "enderecos")
     ensure_admin_user_exists()
+
+
+@pytest.fixture(autouse=True)
+def antivirus_simulado(monkeypatch):
+    """Fake explícito: suite rápida não depende de rede; gate permanece ativo."""
+    from gestaolegal.services import antivirus_service
+    from gestaolegal.services.clamav_client import ScanResult
+    from unittest.mock import Mock
+    scanner = Mock()
+    scanner.scan.return_value = ScanResult("limpo")
+    scanner.version.return_value = {
+        "disponivel": True, "engine": "1.5.5", "base": "12345",
+        "atualizado_em": "2026-12-09T00:00:00+00:00",
+    }
+    monkeypatch.setattr(antivirus_service, "cliente", lambda timeout=None: scanner)
+    return scanner
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _antivirus_sem_rede_nas_fixtures():
+    """Fixtures de módulo também criam uploads, antes do fake por teste."""
+    from unittest.mock import Mock, patch
+    from gestaolegal.services import antivirus_service
+    from gestaolegal.services.clamav_client import ScanResult
+    scanner = Mock()
+    scanner.scan.return_value = ScanResult("limpo")
+    scanner.version.return_value = {
+        "disponivel": True, "engine": "1.5.5", "base": "12345",
+        "atualizado_em": "2026-12-09T00:00:00+00:00",
+    }
+    with patch.object(antivirus_service, "cliente", return_value=scanner):
+        yield

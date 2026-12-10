@@ -56,12 +56,45 @@ jobs:
       - name: Run tests
         run: uv run --no-sync pytest tests/ -v
 
+  antivirus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Preparar scanner com assinaturas oficiais
+        run: docker compose -p clamav-ci -f docker-compose.clamav-test.yml up -d --wait --wait-timeout 900 clamd
+      - name: Verificar protocolo, limites e persistência da API
+        run: docker compose -p clamav-ci -f docker-compose.clamav-test.yml run --build --rm runner
+      - name: Diagnosticar falha do scanner sintético
+        if: failure()
+        run: docker compose -p clamav-ci -f docker-compose.clamav-test.yml logs --no-color --tail 100 clamd
+      - name: Encerrar ambiente isolado
+        if: always()
+        run: docker compose -p clamav-ci -f docker-compose.clamav-test.yml down -v
+
+  antivirus-interface:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Testar estados e alertas no navegador
+        working-directory: web
+        run: |
+          npm ci
+          npm run check
+          npm run lint
+          npm test -- --grep 'antivirus:'
+
   build:
-    needs: [ci-local, test]
+    needs: [ci-local, test, antivirus, antivirus-interface]
     # `needs` sozinho barraria o build com o `test` pulado (skipped não é
     # sucesso). Exigir o `ci-local` verde impede que uma falha ao ler a
     # mensagem pule os testes e ainda assim publique a imagem.
-    if: ${{ !cancelled() && needs.ci-local.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.ci-local.result == 'success' && needs.antivirus.result == 'success' && needs.antivirus-interface.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       packages: write

@@ -19,6 +19,7 @@
 	let titulo = $state(arquivo?.titulo ?? '');
 	let descricao = $state(arquivo?.descricao ?? '');
 	let file = $state<File | null>(null);
+	let fileInput = $state<HTMLInputElement | null>(null);
 	let submitting = $state(false);
 
 	// O arquivo escolhido não entra no rascunho; só título e descrição.
@@ -41,24 +42,25 @@
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
-		if (!titulo.trim()) return toast.error('Informe o título do arquivo');
-		if (titulo.trim().length > TITULO_MAX)
-			return toast.error(`O título deve ter no máximo ${TITULO_MAX} caracteres`);
-		if (descricao.length > DESCRICAO_MAX)
-			return toast.error(`A descrição deve ter no máximo ${DESCRICAO_MAX} caracteres`);
-		if (!isEdit && !file) return toast.error('Você precisa adicionar um arquivo');
-		if (file && !EXTENSOES_ACEITAS.includes(extensao(file.name)))
-			return toast.error(`Tipo não aceito. Aceitos: ${EXTENSOES_ACEITAS.join(', ')}`);
-		if (file && file.size > TAMANHO_MAX)
-			return toast.error('O arquivo excede o tamanho máximo de 10 MB');
-
-		const fd = new FormData();
-		fd.append('titulo', titulo.trim());
-		fd.append('descricao', descricao);
-		if (file) fd.append('arquivo', file);
-
-		submitting = true;
+		if (submitting) return;
 		try {
+			if (!titulo.trim()) return toast.error('Informe o título do arquivo');
+			if (titulo.trim().length > TITULO_MAX)
+				return toast.error(`O título deve ter no máximo ${TITULO_MAX} caracteres`);
+			if (descricao.length > DESCRICAO_MAX)
+				return toast.error(`A descrição deve ter no máximo ${DESCRICAO_MAX} caracteres`);
+			if (!isEdit && !file) return toast.error('Você precisa adicionar um arquivo');
+			if (file && !EXTENSOES_ACEITAS.includes(extensao(file.name)))
+				return toast.error(`Tipo não aceito. Aceitos: ${EXTENSOES_ACEITAS.join(', ')}`);
+			if (file && file.size > TAMANHO_MAX)
+				return toast.error('O arquivo excede o tamanho máximo de 10 MB');
+
+			const fd = new FormData();
+			fd.append('titulo', titulo.trim());
+			fd.append('descricao', descricao);
+			if (file) fd.append('arquivo', file);
+
+			submitting = true;
 			const salvo = isEdit
 				? await api.put<Arquivo>(`arquivo/${arquivo!.id}`, fd, { headers: {} })
 				: await api.post<Arquivo>('arquivo/', fd, { headers: {} });
@@ -68,6 +70,8 @@
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Erro ao salvar arquivo'));
 		} finally {
+			if (fileInput) fileInput.value = '';
+			file = null;
 			submitting = false;
 		}
 	}
@@ -100,6 +104,8 @@
 		<Label for="arquivo-file">{isEdit ? 'Substituir arquivo' : 'Arquivo *'}</Label>
 		<Input
 			id="arquivo-file"
+			bind:ref={fileInput}
+			disabled={submitting}
 			type="file"
 			accept={EXTENSOES_ACEITAS.join(',')}
 			onchange={onFileChange}
@@ -113,6 +119,9 @@
 		</p>
 	</div>
 
+	<p class="text-sm text-muted-foreground">
+		Os arquivos são verificados por antivírus antes de serem salvos.
+	</p>
 	<div class="flex justify-end gap-2">
 		<Button
 			variant="outline"
@@ -121,8 +130,14 @@
 		>
 			Cancelar
 		</Button>
-		<Button type="submit" disabled={submitting}>
-			{submitting ? 'Salvando...' : isEdit ? 'Salvar' : 'Cadastrar'}
+		<Button type="submit" disabled={submitting} aria-live="polite">
+			{submitting
+				? file
+					? 'Verificando antivírus…'
+					: 'Salvando...'
+				: isEdit
+					? 'Salvar'
+					: 'Cadastrar'}
 		</Button>
 	</div>
 </form>

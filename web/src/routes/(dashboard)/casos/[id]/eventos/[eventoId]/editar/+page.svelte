@@ -38,6 +38,8 @@
 	let fileInputValue = $state('');
 
 	let progressoEnvio = $state('');
+	let anexosPendentes = $state<File[]>([]);
+	let enviando = $state(false);
 	const enviados = new Set<File>();
 
 	const form = superForm(initialForm, {
@@ -45,7 +47,18 @@
 		SPA: true,
 		validators: zod4Client(eventoUpdateFormSchema),
 		resetForm: false,
-		onSubmit: async ({ formData }) => {
+		onSubmit: async ({ formData, cancel }) => {
+			if (enviando) {
+				cancel();
+				return;
+			}
+			enviando = true;
+			const selecionados = formData
+				.getAll('arquivos')
+				.filter((item): item is File => item instanceof File && Boolean(item.name));
+			if (selecionados.length) anexosPendentes = selecionados;
+			formData.delete('arquivos');
+			for (const arquivo of anexosPendentes) formData.append('arquivos', arquivo);
 			try {
 				const submission = new FormData();
 
@@ -94,6 +107,12 @@
 					toast.error('Erro ao atualizar evento');
 					console.error(err);
 				}
+			} finally {
+				anexosPendentes = anexosPendentes.filter((arquivo) => !enviados.has(arquivo));
+				$eventoFile = new DataTransfer().files;
+				fileInputValue = '';
+				enviando = false;
+				progressoEnvio = '';
 			}
 		}
 	});
@@ -250,6 +269,7 @@
 							name="arquivos"
 							{form}
 							bind:files={$eventoFile}
+							disabled={enviando}
 							bind:value={fileInputValue}
 							type="file"
 							accept={EXTENSOES_ACEITAS.join(',')}
@@ -262,7 +282,13 @@
 							Os novos arquivos serão adicionados aos anexos existentes.
 						</p>
 					{/if}
-					<p aria-live="polite">{progressoEnvio}</p>
+					<p class="text-sm text-muted-foreground">
+						Os arquivos são verificados por antivírus antes de serem salvos.
+					</p>
+					{#if !enviando && anexosPendentes.length}
+						<p>Anexos pendentes: {anexosPendentes.map((arquivo) => arquivo.name).join(', ')}</p>
+					{/if}
+					<p role="status">{progressoEnvio}</p>
 					<AnexosEvento
 						casoId={caso.id}
 						eventoId={evento.id}
@@ -282,7 +308,7 @@
 					>
 						Cancelar
 					</Button>
-					<Button type="submit">Salvar Alterações</Button>
+					<Button disabled={enviando} type="submit">Salvar Alterações</Button>
 				</div>
 			</form>
 		</Card.Content>

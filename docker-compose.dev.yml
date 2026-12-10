@@ -57,6 +57,8 @@ services:
     env_file: [.env]
     environment:
       <<: *dev_environment
+      CLAMAV_HOST: clamd
+      SECURITY_LOG_DIR: /var/log/gestaolegal-security
       FLASK_DEBUG: "1"
       PYTHONUNBUFFERED: "1"
       CORS_ORIGINS: http://localhost:${WEB_PORT:-5001}
@@ -65,12 +67,16 @@ services:
     ports:
       - "127.0.0.1:${APP_PORT:-5000}:5000"
     volumes:
+      - security_logs:/var/log/gestaolegal-security
       - ./gestaolegal:/code/gestaolegal
       - ./migrations:/code/migrations
       - ./pyproject.toml:/code/pyproject.toml
       # Diretório local para inspecionar anexos durante o desenvolvimento.
       - ${DEV_UPLOADS_PATH:-./uploads}:/data/gestaolegal/uploads
+    networks: [default, antivirus]
     depends_on:
+      clamd:
+        condition: service_healthy
       db:
         condition: service_healthy
       migrate:
@@ -108,6 +114,30 @@ services:
       service: djen-worker
     command: ["python", "-m", "scripts.processar_djen_modelos"]
 
+  clamd:
+    image: clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+    restart: unless-stopped
+    mem_limit: 4g
+    mem_reservation: 3g
+    environment:
+      TZ: UTC
+      FRESHCLAM_CHECKS: "12"
+      CLAMD_STARTUP_TIMEOUT: "900"
+    networks: [default, antivirus]
+    volumes:
+      - clamav_db:/var/lib/clamav
+    configs:
+      - source: clamd_config
+        target: /etc/clamav/clamd.conf
+      - source: freshclam_config
+        target: /etc/clamav/freshclam.conf
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+
   db:
     image: mysql:8.0.42
     command: --authentication-policy=caching_sha2_password
@@ -138,4 +168,16 @@ services:
       - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
 
 volumes:
+  security_logs:
+  clamav_db:
   mysql_data:
+
+networks:
+  antivirus:
+    internal: true
+
+configs:
+  clamd_config:
+    file: ./docker/clamav/clamd.conf
+  freshclam_config:
+    file: ./docker/clamav/freshclam.conf

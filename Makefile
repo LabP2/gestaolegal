@@ -36,3 +36,10 @@ help:
 	@echo "  verify              Run the CI test gate locally (required before [ci-local])"
 	@echo "  test-cov            Run API tests with coverage report"
 	@echo "  test-watch          Run tests in watch mode"
+
+# Gate real adicional obrigatório para alterações do antivírus.
+.PHONY: verify-antivirus
+verify-antivirus:
+	@set -e; trap 'docker compose -p gl-clamav-test -f docker-compose.clamav-test.yml down -v' EXIT; \
+	docker compose -p gl-clamav-test -f docker-compose.clamav-test.yml up -d --wait --wait-timeout 900 clamd; \
+	docker compose -p gl-clamav-test -f docker-compose.clamav-test.yml run --build --rm runner

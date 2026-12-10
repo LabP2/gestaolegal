@@ -110,6 +110,11 @@ def _get_mail_config(env: Environment) -> _MailConfig:
 
 @final
 class Config:
+    CLAMAV_HOST = os.getenv("CLAMAV_HOST", "clamd")
+    CLAMAV_PORT = int(os.getenv("CLAMAV_PORT", "3310"))
+    CLAMAV_TIMEOUT = float(os.getenv("CLAMAV_TIMEOUT", "120"))
+    CLAMAV_TIMEZONE = os.getenv("CLAMAV_TIMEZONE", "UTC")
+
     FLASK_ENV: ClassVar[Environment] = _get_flask_env()
     COMPANY_NAME: ClassVar[str] = os.environ.get("COMPANY_NAME", "Gestão Legal")
     JWT_SECRET_KEY: ClassVar[str] = _get_or_generate_jwt_secret_key(FLASK_ENV)
