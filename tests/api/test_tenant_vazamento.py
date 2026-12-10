@@ -272,6 +272,8 @@ PERIODO = "data_inicio=2000-01-01&data_final=2100-12-31"
 _CASO = {"caso_id": "caso"}
 
 ROTAS: dict[tuple[str, str], Rota] = {
+    # Metadados operacionais compartilhados, autenticados e sem dados de tenant.
+    ("GET", "/api/antivirus/status"): Rota("colecao"),
     # --- públicas ---
     ("GET", "/static/<path:filename>"): Rota("publica"),
     ("POST", "/api/auth/login"): Rota("publica"),

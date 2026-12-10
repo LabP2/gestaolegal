@@ -5215,3 +5215,78 @@ test('arquivos gerais: criação e substituição mostram tipos e recusam extens
   }
   expect(errors).toEqual([]);
 });
+
+for (const [code, message, status] of [
+  ['ARQUIVO_AMEACA_DETECTADA', 'O arquivo foi recusado porque a verificação de segurança detectou uma ameaça.', 422],
+  ['ARQUIVO_NAO_VERIFICAVEL', 'Não foi possível verificar todo o conteúdo deste arquivo.', 422],
+  ['VERIFICACAO_INDISPONIVEL', 'A verificação de segurança está temporariamente indisponível.', 503],
+]) {
+  test(`antivirus: aguarda resposta e apresenta ${code}`, async ({ page }) => {
+    await setupArquivos(page, { arquivos: [] });
+    // A interceptação Playwright retém também os eventos de upload do Chromium.
+    // Controle explicitamente 50% e 100% sem liberar a resposta da API.
+    await page.addInitScript(() => {
+      const send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function(body) {
+        window.uploadUnderTest = this.upload;
+        return send.call(this, body);
+      };
+    });
+    let release;
+    const wait = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/caso/21/arquivos', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await wait;
+      await route.fulfill({ status, json: { success: false, error: { code, message } } });
+    });
+    await page.goto('/casos/21?aba=arquivos');
+    await expect(page.getByText('Os arquivos são verificados por antivírus antes de serem salvos.')).toBeVisible();
+    await page.getByTestId('input-envio').setInputFiles({name:'sintetico.txt',mimeType:'text/plain',buffer:Buffer.from('teste')});
+    await expect.poll(() => page.evaluate(() => Boolean(window.uploadUnderTest))).toBe(true);
+    await page.evaluate(() => window.uploadUnderTest.dispatchEvent(new ProgressEvent('progress', {lengthComputable:true,loaded:5,total:10})));
+    await expect(page.locator('progress')).toHaveAttribute('value', '0.5');
+    await page.evaluate(() => window.uploadUnderTest.dispatchEvent(new ProgressEvent('progress', {lengthComputable:true,loaded:10,total:10})));
+    await expect(page.getByText('Verificando antivírus…')).toBeVisible();
+    await expect(page.locator('progress')).not.toHaveAttribute('value');
+    await expect(page.getByText('Arquivo enviado', {exact:true})).toHaveCount(0);
+    release();
+    await expect(page.getByRole('alert').filter({hasText:message})).toBeVisible();
+    await expect(page.getByText('Verificando antivírus…')).toHaveCount(0);
+  });
+}
+
+test('antivirus: Sobre preserva página com status disponível ou indisponível', async ({page}) => {
+  await setup(page);
+  await page.route('**/api/antivirus/status', route => route.fulfill({json:{success:true,data:{
+    disponivel:true,engine:'1.5.5',base:'12345',atualizado_em:'2026-12-09T08:00:00+00:00',desatualizado:false
+  }}}));
+  await page.goto('/sobre');
+  await expect(page.getByText('ClamAV: 1.5.5')).toBeVisible();
+  await expect(page.getByText(/Data da última atualização das assinaturas:.*2026/)).toBeVisible();
+  await page.route('**/api/antivirus/status', route => route.abort());
+  await page.reload();
+  await expect(page.getByText('ClamAV: indisponível')).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Sobre',exact:true})).toBeVisible();
+});
+
+test('antivirus: substituição mostra espera, preservação e libera nova tentativa', async ({page}) => {
+  await setup(page);
+  let release;
+  const wait = new Promise(resolve => { release=resolve; });
+  await page.route('**/api/arquivo/91', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({json:{success:true,data:{
+      id:91,titulo:'Sintetico',descricao:'',nome:'original.txt'
+    }}});
+    await wait;
+    return route.fulfill({status:422,json:{success:false,error:{code:'ARQUIVO_AMEACA_DETECTADA',
+      message:'O arquivo foi recusado porque a verificação de segurança detectou uma ameaça. O arquivo original foi mantido.'}}});
+  });
+  await page.goto('/arquivos/91/editar');
+  await page.locator('#arquivo-file').setInputFiles({name:'substituto.txt',mimeType:'text/plain',buffer:Buffer.from('teste')});
+  await page.getByRole('button',{name:'Salvar',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Verificando antivírus…'})).toBeDisabled();
+  release();
+  await expect(page.getByText(/O arquivo original foi mantido\./)).toBeVisible();
+  await expect(page.getByRole('button',{name:'Salvar',exact:true})).toBeEnabled();
+  expect(await page.locator('#arquivo-file').evaluate(el => el.files[0].name)).toBe('substituto.txt');
+});

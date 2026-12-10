@@ -7,13 +7,14 @@ import tempfile
 import threading
 import time
 import uuid
+import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from flask import current_app, g, has_request_context
 
 from gestaolegal.exceptions import AntivirusException
-from gestaolegal.services.clamav_client import ClamAVClient, ClamAVUnavailable
+from gestaolegal.services.clamav_client import ClamAVClient, ClamAVUnavailable, ScanResult
 from gestaolegal.utils.request_context import RequestContext
 
 security_logger = logging.getLogger("upload_security")
@@ -75,6 +76,25 @@ def vaga_scan():
             slot.close()
 
 
+def _zip_nao_verificavel(stream):
+    # clamd 1.5.5 pode omitir membro ZIP maior que MaxFileSize sem FOUND,
+    # mesmo com AlertExceedsMax. Conferir antes de aceitar o OK do daemon;
+    # vale também para ZIPs com prefixo (por exemplo, um PDF políglota).
+    try:
+        if not zipfile.is_zipfile(stream):
+            return False
+        with zipfile.ZipFile(stream) as archive:
+            entries = archive.infolist()
+            return (len(entries) > 10000
+                    or sum(entry.file_size for entry in entries) > 400 * 1024 * 1024
+                    or any(entry.file_size > 100 * 1024 * 1024 or entry.flag_bits & 1
+                           for entry in entries))
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
+        raise ClamAVUnavailable("inspeção ZIP indisponível") from exc
+    finally:
+        stream.seek(0)
+
+
 def verificar_stream(stream, tamanho, *, dono="arquivo", operacao="envio", registro_id=None):
     started = time.monotonic()
     resultado, assinatura = "indisponivel", ""
@@ -82,9 +102,10 @@ def verificar_stream(stream, tamanho, *, dono="arquivo", operacao="envio", regis
     try:
         with vaga_scan():
             info = status()
-            scan = cliente().scan(stream, tamanho)
+            scan = (ScanResult("inconclusivo") if _zip_nao_verificavel(stream)
+                    else cliente().scan(stream, tamanho))
             resultado, assinatura = scan.resultado, scan.assinatura
-    except ClamAVUnavailable:
+    except (ClamAVUnavailable, OSError):
         resultado = "indisponivel"
     finally:
         try:
