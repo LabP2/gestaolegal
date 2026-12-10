@@ -88,7 +88,7 @@ class ArquivoService:
 
         nova_ref: str | None = None
         if file is not None and file.filename:
-            self._validar_arquivo(file)
+            self._validar_arquivo(file, operacao="substituicao", registro_id=id)
             nova_ref = private_file_storage.save(ARQUIVOS_CATEGORIA, file)
             data["nome"] = file.filename
             data["caminho"] = nova_ref
@@ -165,7 +165,7 @@ class ArquivoService:
         return titulo, descricao
 
     @staticmethod
-    def _validar_arquivo(file: FileStorage | None) -> None:
+    def _validar_arquivo(file: FileStorage | None, **contexto) -> None:
         if file is None or not file.filename:
             raise ValidationException("Você precisa adicionar um arquivo", field="arquivo")
         file.stream.seek(0)
@@ -173,4 +173,4 @@ class ArquivoService:
         file.stream.seek(0)
         if vazio:
             raise ValidationException("O arquivo está vazio", field="arquivo")
-        AnexoService._validar_anexo(file)
+        AnexoService._validar_anexo(file, dono="arquivos", **contexto)

@@ -17,7 +17,7 @@ from gestaolegal.exceptions import (ConflictException, DatabaseException, FileOp
 from gestaolegal.models.arquivo_caso import ArquivoCaso, PastaCaso
 from gestaolegal.repositories.anexo_repository import AnexoRepository
 from gestaolegal.repositories.user_repository import UserRepository
-from gestaolegal.services import private_file_storage
+from gestaolegal.services import private_file_storage, antivirus_service
 from gestaolegal.services.anexo_politicas import PoliticaAnexo
 from gestaolegal.utils.request_context import RequestContext
 from gestaolegal.utils.tempo import agora_utc
@@ -336,7 +336,7 @@ class AnexoService:
             raise ForbiddenException("Sem permissão para enviar arquivos")
         if id_pasta is not None:
             self._pasta_do_dono(id_pasta, dono_id)
-        tamanho = self._validar_anexo(file)
+        tamanho = self._validar_anexo(file, dono=self.politica.categoria, registro_id=dono_id)
         nome = self._nome_livre(
             dono_id, id_pasta, private_file_storage.nome_exibicao(file.filename)
         )
@@ -382,7 +382,7 @@ class AnexoService:
         return self._completar([arquivo])[0]
 
     @staticmethod
-    def _validar_anexo(file: FileStorage) -> int:
+    def _validar_anexo(file: FileStorage, **contexto) -> int:
         """Tipo (extensão e conteúdo) e tamanho do anexo. Devolve o tamanho."""
         if not file or not file.filename:
             logger.warning("Invalid file provided for upload")
@@ -404,7 +404,7 @@ class AnexoService:
         file.stream.seek(0)
         limite = _max_arquivo_bytes()
         if size > limite:
-            logger.warning(f"Rejected oversized upload ({size} bytes): {file.filename}")
+            logger.warning("Rejected oversized upload (%s bytes)", size)
             raise ValidationException(
                 f"O arquivo excede o tamanho máximo de {limite // (1024 * 1024)} MB",
                 field="arquivo",
@@ -414,11 +414,12 @@ class AnexoService:
         ) or (
             extensao in (".doc", ".xls") and not _ole_confere(file.stream)
         ):
-            logger.warning(f"Rejected caso upload with mismatched content: {file.filename}")
+            logger.warning("Rejected upload with mismatched content")
             raise ValidationException(
                 f"O conteúdo do arquivo não corresponde a um {extensao}",
                 field="arquivo",
             )
+        antivirus_service.verificar_stream(file.stream, size, **contexto)
         return size
 
     def replace_arquivo(
@@ -440,7 +441,8 @@ class AnexoService:
         elif RequestContext.get_current_user().urole not in self.politica.papeis_gerem:
             raise ForbiddenException("Sem permissão para gerir arquivos")
 
-        tamanho = self._validar_anexo(file)
+        tamanho = self._validar_anexo(file, dono=self.politica.categoria,
+                                      operacao="substituicao", registro_id=arquivo_id)
         nome = self._nome_livre(
             dono_id,
             arquivo.id_pasta,

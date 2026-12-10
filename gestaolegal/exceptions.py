@@ -153,3 +153,24 @@ class DatabaseException(GestaoLegalException):
     def __init__(self, message: str = "Erro ao acessar o banco de dados"):
         super().__init__(message=message, error_code="DATABASE_ERROR")
 
+
+
+class AntivirusException(GestaoLegalException):
+    CODIGOS = {
+        "detectado": "ARQUIVO_AMEACA_DETECTADA",
+        "inconclusivo": "ARQUIVO_NAO_VERIFICAVEL",
+        "indisponivel": "VERIFICACAO_INDISPONIVEL",
+    }
+    MENSAGENS = {
+        "detectado": "O arquivo foi recusado porque a verificação de segurança detectou uma ameaça.",
+        "inconclusivo": "Não foi possível verificar todo o conteúdo deste arquivo. Envie uma versão sem senha ou de menor complexidade, ou contate o suporte.",
+        "indisponivel": "A verificação de segurança está temporariamente indisponível. O arquivo não foi enviado. Tente novamente mais tarde.",
+    }
+
+    def __init__(self, resultado, *, substituicao=False):
+        resultado = resultado if resultado in self.CODIGOS else "indisponivel"
+        self.status_code = 503 if resultado == "indisponivel" else 422
+        message = self.MENSAGENS[resultado]
+        if substituicao:
+            message += " O arquivo original foi mantido."
+        super().__init__(message, self.CODIGOS[resultado], {"field": "arquivo"})

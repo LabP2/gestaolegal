@@ -1,3 +1,4 @@
+from .antivirus_controller import antivirus_controller
 from .ambiente_controller import ambiente_controller
 from .arquivo_controller import arquivo_controller
 from .assistencia_judiciaria_controller import assistencia_judiciaria_controller
@@ -24,6 +25,7 @@ from .unidade_controller import unidade_controller
 from .user_controller import user_controller
 
 routes = [
+    (antivirus_controller, "/api/antivirus"),
     (auth_controller, "/api/auth"),
     (ambiente_controller, "/api/ambiente"),
     (user_controller, "/api/user"),
