@@ -4965,6 +4965,7 @@ test("árvore: upload conserva dono ao navegar com arquivos na fila", async ({ p
 for (const tela of [
   { rota: '/plantao/orientacoes-juridicas/41', base: 'orientacao_juridica/41', principal: 'Orientação' },
   { rota: '/processos/51', base: 'processos/51', principal: 'Processo' },
+  { rota: '/plantao/atendidos-assistidos/11', base: 'atendido/11', principal: 'Atendido' },
 ]) {
   test(`aba Arquivos de ${tela.principal}: navega e mantém envio ao trocar de aba`, async ({ page }) => {
     const { errors } = tela.principal === 'Processo' ? await setupProcesso(page) : await setup(page);

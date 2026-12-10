@@ -28,6 +28,12 @@ def _evento_visivel(dono_id: int, *, envio: bool = False):
     return None
 
 
+def _atendido_visivel(dono_id: int, *, envio: bool = False):
+    from gestaolegal.repositories.atendido_repository import AtendidoRepository
+    unidades = RequestContext.get_unidade_ativa() if envio else RequestContext.get_unidades_visiveis()
+    return AtendidoRepository().find_by_id(dono_id, unidade_id=unidades)
+
+
 def _orientacao_visivel(dono_id: int, *, envio: bool = False):
     from gestaolegal.repositories.orientacao_juridica_repository import OrientacaoJuridicaRepository
     unidades = RequestContext.get_unidade_ativa() if envio else RequestContext.get_unidades_visiveis()
@@ -68,6 +74,7 @@ class PoliticaAnexo:
 
 
 POLITICAS_ANEXO = {
+    "atendido": PoliticaAnexo("id_atendido", "atendidos", "Atendido", _atendido_visivel, _sem_historico),
     "orientacao": PoliticaAnexo("id_orientacao", "orientacoes", "Orientação", _orientacao_visivel, _sem_historico),
     "processo": PoliticaAnexo("id_processo", "processos", "Processo", _processo_visivel, _sem_historico),
     "evento": PoliticaAnexo("id_evento", "eventos", "Evento", _evento_visivel, _sem_historico,

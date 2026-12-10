@@ -1,4 +1,9 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import Abas from '#lib/components/abas.svelte';
+	import ArquivosDoDono from '#lib/components/arquivos/arquivos-do-dono.svelte';
+	const abaArquivos = $derived(page.url.searchParams.get('aba') === 'arquivos');
+
 	import { soConsulta } from '#lib/stores/unidade.ts';
 	import type { PageData } from './$types';
 	import Button from '#lib/components/ui/button/button.svelte';
@@ -130,589 +135,607 @@
 	};
 </script>
 
-<div class="min-h-screen bg-background">
-	<div class="w-full min-w-0 py-1">
-		<div class="mb-8">
-			<div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-				<div class="min-w-0">
-					<div class="flex flex-wrap items-center gap-2">
-						<h1 class="text-3xl font-bold tracking-tight break-words text-foreground">
-							{atendido.nome}
-						</h1>
-						<Badge variant={atendido.status === 1 ? 'default' : 'secondary'}>
-							{atendido.status === 1 ? 'Ativo' : 'Inativo'}
-						</Badge>
-						{#if atendido.sem_triagem}
-							<Badge variant="secondary">Sem triagem</Badge>
-						{:else if atendido.assistido}
-							<Badge variant="default" class="bg-green-600">Assistido</Badge>
-						{:else}
-							<Badge variant="secondary">Atendido</Badge>
-						{/if}
+<Abas
+	itens={[
+		{ id: 'principal', nome: 'Atendido' },
+		{ id: 'arquivos', nome: 'Arquivos' }
+	]}
+	atual={abaArquivos ? 'arquivos' : 'principal'}
+	rotulo="Seções do atendido"
+/>
+{#if !abaArquivos}
+	<div class="min-h-screen bg-background">
+		<div class="w-full min-w-0 py-1">
+			<div class="mb-8">
+				<div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+					<div class="min-w-0">
+						<div class="flex flex-wrap items-center gap-2">
+							<h1 class="text-3xl font-bold tracking-tight break-words text-foreground">
+								{atendido.nome}
+							</h1>
+							<Badge variant={atendido.status === 1 ? 'default' : 'secondary'}>
+								{atendido.status === 1 ? 'Ativo' : 'Inativo'}
+							</Badge>
+							{#if atendido.sem_triagem}
+								<Badge variant="secondary">Sem triagem</Badge>
+							{:else if atendido.assistido}
+								<Badge variant="default" class="bg-green-600">Assistido</Badge>
+							{:else}
+								<Badge variant="secondary">Atendido</Badge>
+							{/if}
+						</div>
+						<p class="mt-2 text-muted-foreground">
+							Informações detalhadas do {atendido.assistido ? 'assistido' : 'atendido'}
+						</p>
 					</div>
-					<p class="mt-2 text-muted-foreground">
-						Informações detalhadas do {atendido.assistido ? 'assistido' : 'atendido'}
-					</p>
-				</div>
-				<div class="flex flex-wrap gap-2 lg:justify-end">
-					<Button variant="outline" href="/plantao/atendidos-assistidos">Voltar</Button>
-					<Button variant="default" onclick={() => (senhaModalOpen = true)} {...$soConsulta}>
-						<ListPlus class="mr-2 h-4 w-4" />
-						Incluir na Fila de Atendimento
-					</Button>
-					<Button
-						variant="default"
-						href="/plantao/atendidos-assistidos/{atendido.id}/editar"
-						{...$soConsulta}
-					>
-						<Edit class="mr-2 h-4 w-4" />
-						Editar
-					</Button>
-					{#if !atendido.assistido}
+					<div class="flex flex-wrap gap-2 lg:justify-end">
+						<Button variant="outline" href="/plantao/atendidos-assistidos">Voltar</Button>
+						<Button variant="default" onclick={() => (senhaModalOpen = true)} {...$soConsulta}>
+							<ListPlus class="mr-2 h-4 w-4" />
+							Incluir na Fila de Atendimento
+						</Button>
 						<Button
 							variant="default"
-							class="bg-green-600 hover:bg-green-700"
-							href="/plantao/atendidos-assistidos/{atendido.id}/tornar-assistido"
+							href="/plantao/atendidos-assistidos/{atendido.id}/editar"
 							{...$soConsulta}
 						>
-							<UserPlus class="mr-2 h-4 w-4" />
-							Tornar Assistido
+							<Edit class="mr-2 h-4 w-4" />
+							Editar
 						</Button>
-					{/if}
+						{#if !atendido.assistido}
+							<Button
+								variant="default"
+								class="bg-green-600 hover:bg-green-700"
+								href="/plantao/atendidos-assistidos/{atendido.id}/tornar-assistido"
+								{...$soConsulta}
+							>
+								<UserPlus class="mr-2 h-4 w-4" />
+								Tornar Assistido
+							</Button>
+						{/if}
+					</div>
 				</div>
 			</div>
-		</div>
 
-		<div class="space-y-6">
-			<Card.Root>
-				<Card.Header>
-					<Card.Title>Dados Pessoais</Card.Title>
-				</Card.Header>
-				<Card.Content class="grid gap-4 md:grid-cols-2">
-					<div>
-						<p class="text-sm text-muted-foreground">CPF</p>
-						<p class="font-medium">{atendido.cpf || 'Não informado'}</p>
-					</div>
-
-					<div>
-						<p class="text-sm text-muted-foreground">Data de Nascimento</p>
-						<p class="font-medium">{formatDate(atendido.data_nascimento)}</p>
-					</div>
-
-					{#if atendido.cnpj}
-						<div>
-							<p class="text-sm text-muted-foreground">CNPJ</p>
-							<p class="font-medium">{atendido.cnpj}</p>
-						</div>
-					{/if}
-
-					<div>
-						<p class="text-sm text-muted-foreground">Estado Civil</p>
-						<p class="font-medium">
-							{rotulo(estadoCivilLabels, atendido.estado_civil)}
-						</p>
-					</div>
-
-					<div>
-						<p class="text-sm text-muted-foreground">Email</p>
-						<p class="font-medium">{atendido.email || 'Não informado'}</p>
-					</div>
-
-					<div>
-						<p class="text-sm text-muted-foreground">Celular</p>
-						<p class="font-medium">{atendido.celular || 'Não informado'}</p>
-					</div>
-
-					{#if atendido.telefone}
-						<div>
-							<p class="text-sm text-muted-foreground">Telefone</p>
-							<p class="font-medium">{atendido.telefone}</p>
-						</div>
-					{/if}
-				</Card.Content>
-			</Card.Root>
-
-			<NomesDjen
-				base="atendido/{atendido.id}"
-				podeEditar={PROCESSO_PAPEIS_SEM_CASO.includes(data.me.urole)}
-			/>
-
-			{#if atendido.endereco}
+			<div class="space-y-6">
 				<Card.Root>
 					<Card.Header>
-						<Card.Title>Endereço</Card.Title>
+						<Card.Title>Dados Pessoais</Card.Title>
 					</Card.Header>
 					<Card.Content class="grid gap-4 md:grid-cols-2">
-						<div class="md:col-span-2">
-							<p class="text-sm text-muted-foreground">Logradouro</p>
+						<div>
+							<p class="text-sm text-muted-foreground">CPF</p>
+							<p class="font-medium">{atendido.cpf || 'Não informado'}</p>
+						</div>
+
+						<div>
+							<p class="text-sm text-muted-foreground">Data de Nascimento</p>
+							<p class="font-medium">{formatDate(atendido.data_nascimento)}</p>
+						</div>
+
+						{#if atendido.cnpj}
+							<div>
+								<p class="text-sm text-muted-foreground">CNPJ</p>
+								<p class="font-medium">{atendido.cnpj}</p>
+							</div>
+						{/if}
+
+						<div>
+							<p class="text-sm text-muted-foreground">Estado Civil</p>
 							<p class="font-medium">
-								{atendido.endereco.logradouro}, {atendido.endereco.numero}
-								{#if atendido.endereco.complemento}
-									- {atendido.endereco.complemento}
-								{/if}
+								{rotulo(estadoCivilLabels, atendido.estado_civil)}
 							</p>
 						</div>
 
 						<div>
-							<p class="text-sm text-muted-foreground">Bairro</p>
-							<p class="font-medium">{atendido.endereco.bairro}</p>
+							<p class="text-sm text-muted-foreground">Email</p>
+							<p class="font-medium">{atendido.email || 'Não informado'}</p>
 						</div>
 
 						<div>
-							<p class="text-sm text-muted-foreground">CEP</p>
-							<p class="font-medium">{atendido.endereco.cep}</p>
+							<p class="text-sm text-muted-foreground">Celular</p>
+							<p class="font-medium">{atendido.celular || 'Não informado'}</p>
 						</div>
 
-						<div>
-							<p class="text-sm text-muted-foreground">Cidade</p>
-							<p class="font-medium">{atendido.endereco.cidade}</p>
-						</div>
-
-						<div>
-							<p class="text-sm text-muted-foreground">Estado</p>
-							<p class="font-medium">{atendido.endereco.estado}</p>
-						</div>
+						{#if atendido.telefone}
+							<div>
+								<p class="text-sm text-muted-foreground">Telefone</p>
+								<p class="font-medium">{atendido.telefone}</p>
+							</div>
+						{/if}
 					</Card.Content>
 				</Card.Root>
-			{/if}
 
-			<Card.Root>
-				<Card.Header>
-					<Card.Title>Como conheceu {siglaNpj()}</Card.Title>
-				</Card.Header>
-				<Card.Content class="grid gap-4 md:grid-cols-2">
-					<div>
-						<p class="text-sm text-muted-foreground">Como conheceu</p>
-						<p class="font-medium">
-							{rotulo(comoConheceuLabels, atendido.como_conheceu)}
-						</p>
-					</div>
+				<NomesDjen
+					base="atendido/{atendido.id}"
+					podeEditar={PROCESSO_PAPEIS_SEM_CASO.includes(data.me.urole)}
+				/>
 
-					{#if atendido.indicacao_orgao}
-						<div>
-							<p class="text-sm text-muted-foreground">Indicação do Órgão</p>
-							<p class="font-medium">{atendido.indicacao_orgao}</p>
-						</div>
-					{/if}
-
-					<div>
-						<p class="text-sm text-muted-foreground">Procurou outro local?</p>
-						<p class="font-medium">
-							{atendido.procurou_outro_local
-								? atendido.procurou_outro_local === 'sim'
-									? 'Sim'
-									: 'Não'
-								: 'Não informado'}
-						</p>
-					</div>
-
-					{#if atendido.procurou_qual_local}
-						<div>
-							<p class="text-sm text-muted-foreground">Qual local procurou?</p>
-							<p class="font-medium">{atendido.procurou_qual_local}</p>
-						</div>
-					{/if}
-				</Card.Content>
-			</Card.Root>
-
-			{#if atendido.pj_constituida === 'sim'}
-				<Card.Root>
-					<Card.Header>
-						<Card.Title>Informações de Pessoa Jurídica</Card.Title>
-					</Card.Header>
-					<Card.Content class="grid gap-4 md:grid-cols-2">
-						<div>
-							<p class="text-sm text-muted-foreground">PJ Constituída</p>
-							<p class="font-medium">Sim</p>
-						</div>
-
-						<div>
-							<p class="text-sm text-muted-foreground">É o representante legal?</p>
-							<p class="font-medium">{atendido.repres_legal ? 'Sim' : 'Não'}</p>
-						</div>
-
-						{#if !atendido.repres_legal && atendido.nome_repres_legal}
+				{#if atendido.endereco}
+					<Card.Root>
+						<Card.Header>
+							<Card.Title>Endereço</Card.Title>
+						</Card.Header>
+						<Card.Content class="grid gap-4 md:grid-cols-2">
 							<div class="md:col-span-2">
-								<p class="text-sm text-muted-foreground">Nome do Representante Legal</p>
-								<p class="font-medium">{atendido.nome_repres_legal}</p>
+								<p class="text-sm text-muted-foreground">Logradouro</p>
+								<p class="font-medium">
+									{atendido.endereco.logradouro}, {atendido.endereco.numero}
+									{#if atendido.endereco.complemento}
+										- {atendido.endereco.complemento}
+									{/if}
+								</p>
 							</div>
 
-							{#if atendido.cpf_repres_legal}
-								<div>
-									<p class="text-sm text-muted-foreground">CPF do Representante</p>
-									<p class="font-medium">{atendido.cpf_repres_legal}</p>
-								</div>
-							{/if}
-
-							{#if atendido.rg_repres_legal}
-								<div>
-									<p class="text-sm text-muted-foreground">RG do Representante</p>
-									<p class="font-medium">{atendido.rg_repres_legal}</p>
-								</div>
-							{/if}
-
-							{#if atendido.contato_repres_legal}
-								<div>
-									<p class="text-sm text-muted-foreground">Contato do Representante</p>
-									<p class="font-medium">{atendido.contato_repres_legal}</p>
-								</div>
-							{/if}
-
-							{#if atendido.nascimento_repres_legal}
-								<div>
-									<p class="text-sm text-muted-foreground">Data de Nascimento do Representante</p>
-									<p class="font-medium">{formatDate(atendido.nascimento_repres_legal)}</p>
-								</div>
-							{/if}
-						{/if}
-					</Card.Content>
-				</Card.Root>
-			{/if}
-
-			{#if atendido.obs}
-				<Card.Root>
-					<Card.Header>
-						<Card.Title>Observações sobre o Atendido</Card.Title>
-					</Card.Header>
-					<Card.Content>
-						<p class="text-sm whitespace-pre-wrap">{atendido.obs}</p>
-					</Card.Content>
-				</Card.Root>
-			{/if}
-
-			<div class="grid gap-6 md:grid-cols-2">
-				<Card.Root>
-					<Card.Header>
-						<Card.Title class="flex items-center gap-2">
-							<Briefcase class="h-5 w-5" /> Casos
-						</Card.Title>
-					</Card.Header>
-					<Card.Content>
-						{#if casos.length === 0}
-							<p class="py-4 text-center text-sm text-muted-foreground">
-								Nenhum caso vinculado a esta pessoa.
-							</p>
-						{:else}
-							<div class="space-y-2">
-								{#each casos as caso (caso.id)}
-									<div class="flex items-center justify-between rounded-lg bg-muted/50 p-3">
-										<div class="min-w-0">
-											<p class="truncate font-medium">
-												Caso #{caso.id} — {capitalize(caso.area_direito)}
-											</p>
-											<p class="text-xs text-muted-foreground">
-												{capitalize(caso.situacao_deferimento)}
-												{#if caso.data_criacao}· {formatDateOnly(caso.data_criacao)}{/if}
-											</p>
-										</div>
-										<Button variant="ghost" size="sm" href="/casos/{caso.id}">
-											<Eye class="h-4 w-4" />
-										</Button>
-									</div>
-								{/each}
+							<div>
+								<p class="text-sm text-muted-foreground">Bairro</p>
+								<p class="font-medium">{atendido.endereco.bairro}</p>
 							</div>
-						{/if}
-					</Card.Content>
-				</Card.Root>
+
+							<div>
+								<p class="text-sm text-muted-foreground">CEP</p>
+								<p class="font-medium">{atendido.endereco.cep}</p>
+							</div>
+
+							<div>
+								<p class="text-sm text-muted-foreground">Cidade</p>
+								<p class="font-medium">{atendido.endereco.cidade}</p>
+							</div>
+
+							<div>
+								<p class="text-sm text-muted-foreground">Estado</p>
+								<p class="font-medium">{atendido.endereco.estado}</p>
+							</div>
+						</Card.Content>
+					</Card.Root>
+				{/if}
 
 				<Card.Root>
 					<Card.Header>
-						<Card.Title class="flex items-center gap-2">
-							<Scale class="h-5 w-5" /> Orientações Jurídicas
-						</Card.Title>
+						<Card.Title>Como conheceu {siglaNpj()}</Card.Title>
 					</Card.Header>
-					<Card.Content>
-						{#if orientacoes.length === 0}
-							<p class="py-4 text-center text-sm text-muted-foreground">
-								Nenhuma orientação jurídica vinculada a esta pessoa.
-							</p>
-						{:else}
-							<div class="space-y-2">
-								{#each orientacoes as orientacao (orientacao.id)}
-									<div class="flex items-center justify-between rounded-lg bg-muted/50 p-3">
-										<div class="min-w-0">
-											<p class="truncate font-medium">{capitalize(orientacao.area_direito)}</p>
-											<p class="text-xs text-muted-foreground">
-												{#if orientacao.sub_area}{capitalize(orientacao.sub_area)} ·
-												{/if}
-												{#if orientacao.data_criacao}{formatDateOnly(orientacao.data_criacao)}{/if}
-											</p>
-										</div>
-										<Button
-											variant="ghost"
-											size="sm"
-											href="/plantao/orientacoes-juridicas/{orientacao.id}"
-										>
-											<Eye class="h-4 w-4" />
-										</Button>
-									</div>
-								{/each}
-							</div>
-						{/if}
-					</Card.Content>
-				</Card.Root>
-			</div>
-
-			{#if atendido.pj_constituida === 'sim' && atendido.assistido?.assistido_pessoa_juridica}
-				{@const pj = atendido.assistido.assistido_pessoa_juridica}
-				<Card.Root>
-					<Card.Header><Card.Title>Dados Jurídicos</Card.Title></Card.Header>
 					<Card.Content class="grid gap-4 md:grid-cols-2">
 						<div>
-							<p class="text-sm text-muted-foreground">Enquadramento</p>
+							<p class="text-sm text-muted-foreground">Como conheceu</p>
 							<p class="font-medium">
-								{(
-									{
-										mei: 'Microempreendedor Individual',
-										microempresa: 'Microempresa',
-										pequeno_porte: 'Empresa de pequeno porte',
-										outros: 'Outros'
-									} as Record<string, string>
-								)[pj.enquadramento] ?? pj.enquadramento}
+								{rotulo(comoConheceuLabels, atendido.como_conheceu)}
 							</p>
 						</div>
-						{#if pj.enquadramento === 'outros' && pj.especificacao_enquadramento}
+
+						{#if atendido.indicacao_orgao}
 							<div>
-								<p class="text-sm text-muted-foreground">Especifique o enquadramento da PJ</p>
-								<p class="font-medium">{pj.especificacao_enquadramento}</p>
+								<p class="text-sm text-muted-foreground">Indicação do Órgão</p>
+								<p class="font-medium">{atendido.indicacao_orgao}</p>
 							</div>
 						{/if}
-						{#if pj.enquadramento !== 'mei'}
-							<div>
-								<p class="text-sm text-muted-foreground">
-									Sócios da Pessoa Jurídica ({pj.socios.length})
-								</p>
-								<ol class="list-inside list-decimal">
-									{#each pj.socios as nome}<li>{nome}</li>{/each}
-								</ol>
-							</div>
-						{/if}
+
 						<div>
-							<p class="text-sm text-muted-foreground">Situação perante a Receita Federal</p>
-							<p class="font-medium">{pj.situacao_receita ?? 'Não informada'}</p>
+							<p class="text-sm text-muted-foreground">Procurou outro local?</p>
+							<p class="font-medium">
+								{atendido.procurou_outro_local
+									? atendido.procurou_outro_local === 'sim'
+										? 'Sim'
+										: 'Não'
+									: 'Não informado'}
+							</p>
 						</div>
+
+						{#if atendido.procurou_qual_local}
+							<div>
+								<p class="text-sm text-muted-foreground">Qual local procurou?</p>
+								<p class="font-medium">{atendido.procurou_qual_local}</p>
+							</div>
+						{/if}
 					</Card.Content>
 				</Card.Root>
-			{/if}
 
-			{#if atendido.assistido}
-				<div class="border-t pt-6">
-					<h2 class="mb-6 text-2xl font-bold">Informações de Assistido</h2>
+				{#if atendido.pj_constituida === 'sim'}
+					<Card.Root>
+						<Card.Header>
+							<Card.Title>Informações de Pessoa Jurídica</Card.Title>
+						</Card.Header>
+						<Card.Content class="grid gap-4 md:grid-cols-2">
+							<div>
+								<p class="text-sm text-muted-foreground">PJ Constituída</p>
+								<p class="font-medium">Sim</p>
+							</div>
 
-					<div class="space-y-6">
-						<Card.Root>
-							<Card.Header>
-								<Card.Title>Dados Pessoais Complementares</Card.Title>
-							</Card.Header>
-							<Card.Content class="grid gap-4 md:grid-cols-2">
-								<div>
-									<p class="text-sm text-muted-foreground">Sexo</p>
-									<p class="font-medium">
-										{sexoLabels[atendido.assistido.sexo] || atendido.assistido.sexo}
-									</p>
-								</div>
+							<div>
+								<p class="text-sm text-muted-foreground">É o representante legal?</p>
+								<p class="font-medium">{atendido.repres_legal ? 'Sim' : 'Não'}</p>
+							</div>
 
-								<div>
-									<p class="text-sm text-muted-foreground">RG</p>
-									<p class="font-medium">{atendido.assistido.rg}</p>
-								</div>
-
-								<div>
-									<p class="text-sm text-muted-foreground">Profissão</p>
-									<p class="font-medium">{atendido.assistido.profissao}</p>
-								</div>
-
-								<div>
-									<p class="text-sm text-muted-foreground">Raça/Cor</p>
-									<p class="font-medium">
-										{racaLabels[atendido.assistido.raca] || atendido.assistido.raca}
-									</p>
-								</div>
-
+							{#if !atendido.repres_legal && atendido.nome_repres_legal}
 								<div class="md:col-span-2">
-									<p class="text-sm text-muted-foreground">Grau de Instrução</p>
-									<p class="font-medium">
-										{escolaridadeLabels[atendido.assistido.grau_instrucao] ||
-											atendido.assistido.grau_instrucao}
-									</p>
-								</div>
-							</Card.Content>
-						</Card.Root>
-
-						<Card.Root>
-							<Card.Header>
-								<Card.Title>Informações Financeiras</Card.Title>
-							</Card.Header>
-							<Card.Content class="grid gap-4 md:grid-cols-2">
-								<div>
-									<p class="text-sm text-muted-foreground">Salário</p>
-									<p class="font-medium">{formatCurrency(atendido.assistido.salario)}</p>
+									<p class="text-sm text-muted-foreground">Nome do Representante Legal</p>
+									<p class="font-medium">{atendido.nome_repres_legal}</p>
 								</div>
 
-								<div>
-									<p class="text-sm text-muted-foreground">Renda Familiar</p>
-									<p class="font-medium">{formatCurrency(atendido.assistido.renda_familiar)}</p>
-								</div>
-
-								<div>
-									<p class="text-sm text-muted-foreground">Benefício</p>
-									<p class="font-medium">
-										{beneficioLabels[atendido.assistido.beneficio] || atendido.assistido.beneficio}
-									</p>
-								</div>
-
-								{#if atendido.assistido.qual_beneficio}
+								{#if atendido.cpf_repres_legal}
 									<div>
-										<p class="text-sm text-muted-foreground">Qual benefício?</p>
-										<p class="font-medium">{atendido.assistido.qual_beneficio}</p>
+										<p class="text-sm text-muted-foreground">CPF do Representante</p>
+										<p class="font-medium">{atendido.cpf_repres_legal}</p>
 									</div>
 								{/if}
 
-								<div>
-									<p class="text-sm text-muted-foreground">Contribui com INSS?</p>
-									<p class="font-medium">
-										{atendido.assistido.contribui_inss === 'sim'
-											? 'Sim'
-											: atendido.assistido.contribui_inss === 'enq_trabalhava'
-												? 'Enquanto trabalhava'
-												: atendido.assistido.contribui_inss === 'nao'
-													? 'Não'
-													: 'Não informou'}
-									</p>
-								</div>
-
-								<div>
-									<p class="text-sm text-muted-foreground">Participação na Renda</p>
-									<p class="font-medium">
-										{participacaoRendaLabels[atendido.assistido.participacao_renda] ||
-											atendido.assistido.participacao_renda}
-									</p>
-								</div>
-
-								<div>
-									<p class="text-sm text-muted-foreground">Pessoas na Moradia</p>
-									<p class="font-medium">{atendido.assistido.qtd_pessoas_moradia}</p>
-								</div>
-							</Card.Content>
-						</Card.Root>
-
-						<Card.Root>
-							<Card.Header>
-								<Card.Title>Moradia e Patrimônio</Card.Title>
-							</Card.Header>
-							<Card.Content class="grid gap-4 md:grid-cols-2">
-								<div>
-									<p class="text-sm text-muted-foreground">Tipo de Moradia</p>
-									<p class="font-medium">
-										{moradiaLabels[atendido.assistido.tipo_moradia] ||
-											atendido.assistido.tipo_moradia}
-									</p>
-								</div>
-
-								<div>
-									<p class="text-sm text-muted-foreground">Possui outros imóveis?</p>
-									<p class="font-medium">
-										{atendido.assistido.possui_outros_imoveis
-											? `Sim (${atendido.assistido.quantos_imoveis})`
-											: 'Não'}
-									</p>
-								</div>
-
-								<div>
-									<p class="text-sm text-muted-foreground">Possui veículos?</p>
-									<p class="font-medium">
-										{atendido.assistido.possui_veiculos
-											? `Sim (${atendido.assistido.quantos_veiculos})`
-											: 'Não'}
-									</p>
-								</div>
-
-								{#if atendido.assistido.possui_veiculos && atendido.assistido.ano_veiculo}
+								{#if atendido.rg_repres_legal}
 									<div>
-										<p class="text-sm text-muted-foreground">Ano do(s) veículo(s)</p>
-										<p class="font-medium">{atendido.assistido.ano_veiculo}</p>
+										<p class="text-sm text-muted-foreground">RG do Representante</p>
+										<p class="font-medium">{atendido.rg_repres_legal}</p>
 									</div>
+								{/if}
 
-									{#if atendido.assistido.possui_veiculos_obs}
-										<div class="md:col-span-2">
-											<p class="text-sm text-muted-foreground">Observações sobre veículos</p>
-											<p class="text-sm whitespace-pre-wrap">
-												{atendido.assistido.possui_veiculos_obs}
-											</p>
+								{#if atendido.contato_repres_legal}
+									<div>
+										<p class="text-sm text-muted-foreground">Contato do Representante</p>
+										<p class="font-medium">{atendido.contato_repres_legal}</p>
+									</div>
+								{/if}
+
+								{#if atendido.nascimento_repres_legal}
+									<div>
+										<p class="text-sm text-muted-foreground">Data de Nascimento do Representante</p>
+										<p class="font-medium">{formatDate(atendido.nascimento_repres_legal)}</p>
+									</div>
+								{/if}
+							{/if}
+						</Card.Content>
+					</Card.Root>
+				{/if}
+
+				{#if atendido.obs}
+					<Card.Root>
+						<Card.Header>
+							<Card.Title>Observações sobre o Atendido</Card.Title>
+						</Card.Header>
+						<Card.Content>
+							<p class="text-sm whitespace-pre-wrap">{atendido.obs}</p>
+						</Card.Content>
+					</Card.Root>
+				{/if}
+
+				<div class="grid gap-6 md:grid-cols-2">
+					<Card.Root>
+						<Card.Header>
+							<Card.Title class="flex items-center gap-2">
+								<Briefcase class="h-5 w-5" /> Casos
+							</Card.Title>
+						</Card.Header>
+						<Card.Content>
+							{#if casos.length === 0}
+								<p class="py-4 text-center text-sm text-muted-foreground">
+									Nenhum caso vinculado a esta pessoa.
+								</p>
+							{:else}
+								<div class="space-y-2">
+									{#each casos as caso (caso.id)}
+										<div class="flex items-center justify-between rounded-lg bg-muted/50 p-3">
+											<div class="min-w-0">
+												<p class="truncate font-medium">
+													Caso #{caso.id} — {capitalize(caso.area_direito)}
+												</p>
+												<p class="text-xs text-muted-foreground">
+													{capitalize(caso.situacao_deferimento)}
+													{#if caso.data_criacao}· {formatDateOnly(caso.data_criacao)}{/if}
+												</p>
+											</div>
+											<Button variant="ghost" size="sm" href="/casos/{caso.id}">
+												<Eye class="h-4 w-4" />
+											</Button>
 										</div>
-									{/if}
-								{/if}
-							</Card.Content>
-						</Card.Root>
+									{/each}
+								</div>
+							{/if}
+						</Card.Content>
+					</Card.Root>
 
-						{#if atendido.assistido.doenca_grave_familia === 'sim'}
+					<Card.Root>
+						<Card.Header>
+							<Card.Title class="flex items-center gap-2">
+								<Scale class="h-5 w-5" /> Orientações Jurídicas
+							</Card.Title>
+						</Card.Header>
+						<Card.Content>
+							{#if orientacoes.length === 0}
+								<p class="py-4 text-center text-sm text-muted-foreground">
+									Nenhuma orientação jurídica vinculada a esta pessoa.
+								</p>
+							{:else}
+								<div class="space-y-2">
+									{#each orientacoes as orientacao (orientacao.id)}
+										<div class="flex items-center justify-between rounded-lg bg-muted/50 p-3">
+											<div class="min-w-0">
+												<p class="truncate font-medium">{capitalize(orientacao.area_direito)}</p>
+												<p class="text-xs text-muted-foreground">
+													{#if orientacao.sub_area}{capitalize(orientacao.sub_area)} ·
+													{/if}
+													{#if orientacao.data_criacao}{formatDateOnly(
+															orientacao.data_criacao
+														)}{/if}
+												</p>
+											</div>
+											<Button
+												variant="ghost"
+												size="sm"
+												href="/plantao/orientacoes-juridicas/{orientacao.id}"
+											>
+												<Eye class="h-4 w-4" />
+											</Button>
+										</div>
+									{/each}
+								</div>
+							{/if}
+						</Card.Content>
+					</Card.Root>
+				</div>
+
+				{#if atendido.pj_constituida === 'sim' && atendido.assistido?.assistido_pessoa_juridica}
+					{@const pj = atendido.assistido.assistido_pessoa_juridica}
+					<Card.Root>
+						<Card.Header><Card.Title>Dados Jurídicos</Card.Title></Card.Header>
+						<Card.Content class="grid gap-4 md:grid-cols-2">
+							<div>
+								<p class="text-sm text-muted-foreground">Enquadramento</p>
+								<p class="font-medium">
+									{(
+										{
+											mei: 'Microempreendedor Individual',
+											microempresa: 'Microempresa',
+											pequeno_porte: 'Empresa de pequeno porte',
+											outros: 'Outros'
+										} as Record<string, string>
+									)[pj.enquadramento] ?? pj.enquadramento}
+								</p>
+							</div>
+							{#if pj.enquadramento === 'outros' && pj.especificacao_enquadramento}
+								<div>
+									<p class="text-sm text-muted-foreground">Especifique o enquadramento da PJ</p>
+									<p class="font-medium">{pj.especificacao_enquadramento}</p>
+								</div>
+							{/if}
+							{#if pj.enquadramento !== 'mei'}
+								<div>
+									<p class="text-sm text-muted-foreground">
+										Sócios da Pessoa Jurídica ({pj.socios.length})
+									</p>
+									<ol class="list-inside list-decimal">
+										{#each pj.socios as nome}<li>{nome}</li>{/each}
+									</ol>
+								</div>
+							{/if}
+							<div>
+								<p class="text-sm text-muted-foreground">Situação perante a Receita Federal</p>
+								<p class="font-medium">{pj.situacao_receita ?? 'Não informada'}</p>
+							</div>
+						</Card.Content>
+					</Card.Root>
+				{/if}
+
+				{#if atendido.assistido}
+					<div class="border-t pt-6">
+						<h2 class="mb-6 text-2xl font-bold">Informações de Assistido</h2>
+
+						<div class="space-y-6">
 							<Card.Root>
 								<Card.Header>
-									<Card.Title>Saúde</Card.Title>
+									<Card.Title>Dados Pessoais Complementares</Card.Title>
 								</Card.Header>
 								<Card.Content class="grid gap-4 md:grid-cols-2">
 									<div>
-										<p class="text-sm text-muted-foreground">Doença grave na família</p>
-										<p class="font-medium">Sim</p>
+										<p class="text-sm text-muted-foreground">Sexo</p>
+										<p class="font-medium">
+											{sexoLabels[atendido.assistido.sexo] || atendido.assistido.sexo}
+										</p>
 									</div>
 
-									{#if atendido.assistido.pessoa_doente}
-										<div>
-											<p class="text-sm text-muted-foreground">Quem é a pessoa doente?</p>
-											<p class="font-medium">
-												{atendido.assistido.pessoa_doente === 'propria_pessoa'
-													? 'Própria pessoa'
-													: atendido.assistido.pessoa_doente === 'companheira_companheiro'
-														? 'Cônjuge ou Companheiro(a)'
-														: atendido.assistido.pessoa_doente === 'filhos'
-															? 'Filhos'
-															: atendido.assistido.pessoa_doente === 'pais'
-																? 'Pais'
-																: atendido.assistido.pessoa_doente === 'avos'
-																	? 'Avós'
-																	: atendido.assistido.pessoa_doente === 'sogros'
-																		? 'Sogros'
-																		: 'Outros'}
-											</p>
-										</div>
-									{/if}
+									<div>
+										<p class="text-sm text-muted-foreground">RG</p>
+										<p class="font-medium">{atendido.assistido.rg}</p>
+									</div>
 
-									{#if atendido.assistido.gastos_medicacao !== null}
-										<div>
-											<p class="text-sm text-muted-foreground">Gastos com Medicação</p>
-											<p class="font-medium">
-												{formatCurrency(atendido.assistido.gastos_medicacao)}
-											</p>
-										</div>
-									{/if}
+									<div>
+										<p class="text-sm text-muted-foreground">Profissão</p>
+										<p class="font-medium">{atendido.assistido.profissao}</p>
+									</div>
 
-									{#if atendido.assistido.pessoa_doente_obs}
-										<div class="md:col-span-2">
-											<p class="text-sm text-muted-foreground">Observações sobre a doença</p>
-											<p class="text-sm whitespace-pre-wrap">
-												{atendido.assistido.pessoa_doente_obs}
-											</p>
-										</div>
-									{/if}
+									<div>
+										<p class="text-sm text-muted-foreground">Raça/Cor</p>
+										<p class="font-medium">
+											{racaLabels[atendido.assistido.raca] || atendido.assistido.raca}
+										</p>
+									</div>
+
+									<div class="md:col-span-2">
+										<p class="text-sm text-muted-foreground">Grau de Instrução</p>
+										<p class="font-medium">
+											{escolaridadeLabels[atendido.assistido.grau_instrucao] ||
+												atendido.assistido.grau_instrucao}
+										</p>
+									</div>
 								</Card.Content>
 							</Card.Root>
-						{/if}
 
-						{#if atendido.assistido.obs}
 							<Card.Root>
 								<Card.Header>
-									<Card.Title>Observações sobre o Assistido</Card.Title>
+									<Card.Title>Informações Financeiras</Card.Title>
 								</Card.Header>
-								<Card.Content>
-									<p class="text-sm whitespace-pre-wrap">{atendido.assistido.obs}</p>
+								<Card.Content class="grid gap-4 md:grid-cols-2">
+									<div>
+										<p class="text-sm text-muted-foreground">Salário</p>
+										<p class="font-medium">{formatCurrency(atendido.assistido.salario)}</p>
+									</div>
+
+									<div>
+										<p class="text-sm text-muted-foreground">Renda Familiar</p>
+										<p class="font-medium">{formatCurrency(atendido.assistido.renda_familiar)}</p>
+									</div>
+
+									<div>
+										<p class="text-sm text-muted-foreground">Benefício</p>
+										<p class="font-medium">
+											{beneficioLabels[atendido.assistido.beneficio] ||
+												atendido.assistido.beneficio}
+										</p>
+									</div>
+
+									{#if atendido.assistido.qual_beneficio}
+										<div>
+											<p class="text-sm text-muted-foreground">Qual benefício?</p>
+											<p class="font-medium">{atendido.assistido.qual_beneficio}</p>
+										</div>
+									{/if}
+
+									<div>
+										<p class="text-sm text-muted-foreground">Contribui com INSS?</p>
+										<p class="font-medium">
+											{atendido.assistido.contribui_inss === 'sim'
+												? 'Sim'
+												: atendido.assistido.contribui_inss === 'enq_trabalhava'
+													? 'Enquanto trabalhava'
+													: atendido.assistido.contribui_inss === 'nao'
+														? 'Não'
+														: 'Não informou'}
+										</p>
+									</div>
+
+									<div>
+										<p class="text-sm text-muted-foreground">Participação na Renda</p>
+										<p class="font-medium">
+											{participacaoRendaLabels[atendido.assistido.participacao_renda] ||
+												atendido.assistido.participacao_renda}
+										</p>
+									</div>
+
+									<div>
+										<p class="text-sm text-muted-foreground">Pessoas na Moradia</p>
+										<p class="font-medium">{atendido.assistido.qtd_pessoas_moradia}</p>
+									</div>
 								</Card.Content>
 							</Card.Root>
-						{/if}
+
+							<Card.Root>
+								<Card.Header>
+									<Card.Title>Moradia e Patrimônio</Card.Title>
+								</Card.Header>
+								<Card.Content class="grid gap-4 md:grid-cols-2">
+									<div>
+										<p class="text-sm text-muted-foreground">Tipo de Moradia</p>
+										<p class="font-medium">
+											{moradiaLabels[atendido.assistido.tipo_moradia] ||
+												atendido.assistido.tipo_moradia}
+										</p>
+									</div>
+
+									<div>
+										<p class="text-sm text-muted-foreground">Possui outros imóveis?</p>
+										<p class="font-medium">
+											{atendido.assistido.possui_outros_imoveis
+												? `Sim (${atendido.assistido.quantos_imoveis})`
+												: 'Não'}
+										</p>
+									</div>
+
+									<div>
+										<p class="text-sm text-muted-foreground">Possui veículos?</p>
+										<p class="font-medium">
+											{atendido.assistido.possui_veiculos
+												? `Sim (${atendido.assistido.quantos_veiculos})`
+												: 'Não'}
+										</p>
+									</div>
+
+									{#if atendido.assistido.possui_veiculos && atendido.assistido.ano_veiculo}
+										<div>
+											<p class="text-sm text-muted-foreground">Ano do(s) veículo(s)</p>
+											<p class="font-medium">{atendido.assistido.ano_veiculo}</p>
+										</div>
+
+										{#if atendido.assistido.possui_veiculos_obs}
+											<div class="md:col-span-2">
+												<p class="text-sm text-muted-foreground">Observações sobre veículos</p>
+												<p class="text-sm whitespace-pre-wrap">
+													{atendido.assistido.possui_veiculos_obs}
+												</p>
+											</div>
+										{/if}
+									{/if}
+								</Card.Content>
+							</Card.Root>
+
+							{#if atendido.assistido.doenca_grave_familia === 'sim'}
+								<Card.Root>
+									<Card.Header>
+										<Card.Title>Saúde</Card.Title>
+									</Card.Header>
+									<Card.Content class="grid gap-4 md:grid-cols-2">
+										<div>
+											<p class="text-sm text-muted-foreground">Doença grave na família</p>
+											<p class="font-medium">Sim</p>
+										</div>
+
+										{#if atendido.assistido.pessoa_doente}
+											<div>
+												<p class="text-sm text-muted-foreground">Quem é a pessoa doente?</p>
+												<p class="font-medium">
+													{atendido.assistido.pessoa_doente === 'propria_pessoa'
+														? 'Própria pessoa'
+														: atendido.assistido.pessoa_doente === 'companheira_companheiro'
+															? 'Cônjuge ou Companheiro(a)'
+															: atendido.assistido.pessoa_doente === 'filhos'
+																? 'Filhos'
+																: atendido.assistido.pessoa_doente === 'pais'
+																	? 'Pais'
+																	: atendido.assistido.pessoa_doente === 'avos'
+																		? 'Avós'
+																		: atendido.assistido.pessoa_doente === 'sogros'
+																			? 'Sogros'
+																			: 'Outros'}
+												</p>
+											</div>
+										{/if}
+
+										{#if atendido.assistido.gastos_medicacao !== null}
+											<div>
+												<p class="text-sm text-muted-foreground">Gastos com Medicação</p>
+												<p class="font-medium">
+													{formatCurrency(atendido.assistido.gastos_medicacao)}
+												</p>
+											</div>
+										{/if}
+
+										{#if atendido.assistido.pessoa_doente_obs}
+											<div class="md:col-span-2">
+												<p class="text-sm text-muted-foreground">Observações sobre a doença</p>
+												<p class="text-sm whitespace-pre-wrap">
+													{atendido.assistido.pessoa_doente_obs}
+												</p>
+											</div>
+										{/if}
+									</Card.Content>
+								</Card.Root>
+							{/if}
+
+							{#if atendido.assistido.obs}
+								<Card.Root>
+									<Card.Header>
+										<Card.Title>Observações sobre o Assistido</Card.Title>
+									</Card.Header>
+									<Card.Content>
+										<p class="text-sm whitespace-pre-wrap">{atendido.assistido.obs}</p>
+									</Card.Content>
+								</Card.Root>
+							{/if}
+						</div>
 					</div>
-				</div>
-			{/if}
+				{/if}
+			</div>
 		</div>
 	</div>
-</div>
 
-<SenhaModal bind:open={senhaModalOpen} atendidoId={atendido.id} atendidoNome={atendido.nome} />
+	<SenhaModal bind:open={senhaModalOpen} atendidoId={atendido.id} atendidoNome={atendido.nome} />
+{/if}
+<ArquivosDoDono
+	base={`atendido/${atendido.id}`}
+	visivel={abaArquivos}
+	rotulo="Documentos pessoais"
+/>
