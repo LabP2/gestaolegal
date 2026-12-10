@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { TAMANHO_MAXIMO } from '#lib/components/arquivos/arquivos.ts';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import * as Form from '#lib/components/ui/form/index.js';
@@ -61,7 +62,6 @@
 
 	// PDF attachments are only collected while creating a new caso; they are
 	// uploaded to the caso's /arquivos endpoint right after it is created.
-	const MAX_ARQUIVO_BYTES = 10 * 1024 * 1024; // 10 MB
 	let selectedFiles = $state<File[]>([]);
 	let fileInput = $state<HTMLInputElement | null>(null);
 
@@ -75,8 +75,8 @@
 				toast.error(`"${file.name}" não é um PDF. Apenas arquivos .pdf são permitidos.`);
 				continue;
 			}
-			if (file.size > MAX_ARQUIVO_BYTES) {
-				toast.error(`"${file.name}" excede o tamanho máximo de 10 MB.`);
+			if (file.size > TAMANHO_MAXIMO) {
+				toast.error(`"${file.name}" excede o tamanho máximo de 100 MB.`);
 				continue;
 			}
 			if (!selectedFiles.some((f) => f.name === file.name && f.size === file.size)) {
@@ -389,7 +389,7 @@
 	{#if isCreateMode && podeAnexar}
 		<FormSection
 			title="Arquivos"
-			description="Anexe arquivos PDF (máx. 10 MB cada) a este caso"
+			description="Anexe arquivos PDF (máx. 100 MB cada) a este caso"
 			columns="1"
 		>
 			<div class="space-y-4">

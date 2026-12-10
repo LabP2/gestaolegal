@@ -115,3 +115,28 @@ def test_vagas_compartilhadas_recusam_terceiro():
                 pytest.fail('terceiro scan')
     with antivirus_service.vaga_scan():
         pass
+
+
+@pytest.mark.parametrize('size,accepted', [(100 * 1024 * 1024, True),
+                                         (100 * 1024 * 1024 + 1, False)])
+def test_limite_arquivo_independente_do_envelope(app, monkeypatch, size, accepted):
+    import tempfile
+    from werkzeug.datastructures import FileStorage
+    from gestaolegal.services.anexo_service import AnexoService
+    from gestaolegal.services import antivirus_service
+    from gestaolegal.exceptions import ValidationException
+
+    scanned = []
+    monkeypatch.setattr(antivirus_service, 'verificar_stream', lambda stream, count, **kw: scanned.append(count))
+    with app.app_context(), tempfile.TemporaryFile() as stream:
+        stream.write(b'%PDF-1.4\n')
+        stream.truncate(size)
+        file = FileStorage(stream=stream, filename='limite.pdf')
+        if accepted:
+            assert AnexoService._validar_anexo(file) == size
+            assert stream.tell() == 0
+            assert scanned == [size]
+        else:
+            with pytest.raises(ValidationException, match='100 MB'):
+                AnexoService._validar_anexo(file)
+            assert scanned == []

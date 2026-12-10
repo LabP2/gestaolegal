@@ -1,3 +1,4 @@
+import tempfile
 import os
 from io import BytesIO
 from typing import Any
@@ -1631,7 +1632,8 @@ def test_upload_arquivo_too_large_returns_portuguese_message(
     caso_id = get_success_data(
         client.post("/api/caso/", json=sample_caso_data, headers=auth_headers)
     )["id"]
-    grande = BytesIO(b"0" * (10 * 1024 * 1024 + 1024))
+    grande = tempfile.TemporaryFile()
+    grande.truncate(105 * 1024 * 1024)
     response = client.post(
         f"/api/caso/{caso_id}/arquivos",
         data={"arquivo": (grande, "grande.pdf")},
@@ -1639,7 +1641,7 @@ def test_upload_arquivo_too_large_returns_portuguese_message(
         content_type="multipart/form-data",
     )
     assert response.status_code == 413
-    assert response.json["error"]["message"] == "O arquivo excede o tamanho máximo de 10 MB"
+    assert response.json["error"]["message"] == "O arquivo excede o tamanho máximo de 100 MB"
 
 
 def test_caso_listagem_isolada_por_unidade(

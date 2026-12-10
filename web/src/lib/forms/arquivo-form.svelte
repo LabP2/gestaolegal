@@ -1,5 +1,9 @@
 <script lang="ts">
-	import { EXTENSOES_ACEITAS, extensao } from '#lib/components/arquivos/arquivos.ts';
+	import {
+		EXTENSOES_ACEITAS,
+		extensao,
+		TAMANHO_MAXIMO
+	} from '#lib/components/arquivos/arquivos.ts';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { goto } from '$app/navigation';
@@ -34,7 +38,6 @@
 
 	const TITULO_MAX = 150;
 	const DESCRICAO_MAX = 8000;
-	const TAMANHO_MAX = 10 * 1024 * 1024;
 
 	function onFileChange(e: Event) {
 		file = (e.currentTarget as HTMLInputElement).files?.[0] ?? null;
@@ -52,8 +55,8 @@
 			if (!isEdit && !file) return toast.error('Você precisa adicionar um arquivo');
 			if (file && !EXTENSOES_ACEITAS.includes(extensao(file.name)))
 				return toast.error(`Tipo não aceito. Aceitos: ${EXTENSOES_ACEITAS.join(', ')}`);
-			if (file && file.size > TAMANHO_MAX)
-				return toast.error('O arquivo excede o tamanho máximo de 10 MB');
+			if (file && file.size > TAMANHO_MAXIMO)
+				return toast.error('O arquivo excede o tamanho máximo de 100 MB');
 
 			const fd = new FormData();
 			fd.append('titulo', titulo.trim());
@@ -115,7 +118,7 @@
 				Arquivo atual: <span class="font-medium">{arquivo.nome}</span>. Envie um novo apenas se
 				quiser substituí-lo.
 			{/if}
-			Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 10 MB por arquivo.
+			Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 100 MB por arquivo.
 		</p>
 	</div>
 

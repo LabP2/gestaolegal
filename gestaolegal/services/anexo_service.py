@@ -70,7 +70,7 @@ PACOTES_ODF: Final = {".odt": MIMETYPE_ODT, ".ods": MIMETYPE_ODS, ".odp": MIMETY
 CONTEUDO_ATIVO: Final = "Arquivo com macro ou conteúdo executável não é aceito."
 
 
-# Limites de inspeção independentes do limite de upload de 10 MB.
+# Limites de inspeção independentes do limite de upload de 100 MB.
 PACOTE_MAX_BYTES: Final = 200 * 1024 * 1024
 PACOTE_MAX_ENTRADAS: Final = 10_000
 PACOTE_MAX_TAXA: Final = 100
@@ -199,7 +199,7 @@ def _sem_repetir(nome: str, usados: set[str]) -> str:
 
 
 def _max_arquivo_bytes() -> int:
-    return int(current_app.config["MAX_CONTENT_LENGTH"])
+    return int(current_app.config["MAX_FILE_SIZE"])
 
 
 class AnexoService:
