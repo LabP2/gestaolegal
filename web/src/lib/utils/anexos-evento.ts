@@ -12,7 +12,9 @@ export async function enviarAnexosEvento(
 		const corpo = new FormData();
 		corpo.append('arquivo', arquivo);
 		await enviarComProgresso(`evento/${eventoId}/arquivos`, corpo, (fracao) =>
-			progresso(`${arquivo.name}: ${Math.round(fracao * 100)}%`)
+			progresso(
+				fracao >= 1 ? 'Verificando antivírus…' : `${arquivo.name}: ${Math.round(fracao * 100)}%`
+			)
 		);
 		enviados.add(arquivo);
 	}

@@ -38,6 +38,7 @@
 	let fileInputValue = $state('');
 
 	let progressoEnvio = $state('');
+	let enviando = $state(false);
 	const enviados = new Set<File>();
 
 	const form = superForm(initialForm, {
@@ -45,7 +46,12 @@
 		SPA: true,
 		validators: zod4Client(eventoUpdateFormSchema),
 		resetForm: false,
-		onSubmit: async ({ formData }) => {
+		onSubmit: async ({ formData, cancel }) => {
+			if (enviando) {
+				cancel();
+				return;
+			}
+			enviando = true;
 			try {
 				const submission = new FormData();
 
@@ -94,6 +100,9 @@
 					toast.error('Erro ao atualizar evento');
 					console.error(err);
 				}
+			} finally {
+				enviando = false;
+				progressoEnvio = '';
 			}
 		}
 	});
@@ -262,7 +271,10 @@
 							Os novos arquivos serão adicionados aos anexos existentes.
 						</p>
 					{/if}
-					<p aria-live="polite">{progressoEnvio}</p>
+					<p class="text-sm text-muted-foreground">
+						Os arquivos são verificados por antivírus antes de serem salvos.
+					</p>
+					<p role="status">{progressoEnvio}</p>
 					<AnexosEvento
 						casoId={caso.id}
 						eventoId={evento.id}
@@ -282,7 +294,7 @@
 					>
 						Cancelar
 					</Button>
-					<Button type="submit">Salvar Alterações</Button>
+					<Button disabled={enviando} type="submit">Salvar Alterações</Button>
 				</div>
 			</form>
 		</Card.Content>

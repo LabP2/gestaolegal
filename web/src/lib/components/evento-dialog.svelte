@@ -36,6 +36,7 @@
 
 	let eventoSalvoId = $state<number | null>(null);
 	let progressoEnvio = $state('');
+	let enviando = $state(false);
 	const enviados = new Set<File>();
 	$effect(() => {
 		if (!open) {
@@ -49,7 +50,12 @@
 		SPA: true,
 		validators: zod4Client(eventoCreateFormSchema),
 		resetForm: false,
-		onSubmit: async ({ formData }) => {
+		onSubmit: async ({ formData, cancel }) => {
+			if (enviando) {
+				cancel();
+				return;
+			}
+			enviando = true;
 			try {
 				const casoId = page.params.id;
 
@@ -80,7 +86,11 @@
 				await onSuccess();
 			} catch (err) {
 				if (eventoSalvoId !== null) {
-					toast.error('Evento salvo. Falha no envio dos anexos; tente enviar novamente.');
+					toast.error(
+						err instanceof ApiException
+							? `Evento salvo. ${err.message}`
+							: 'Evento salvo. Falha no envio dos anexos; tente enviar novamente.'
+					);
 					await onSuccess();
 					return;
 				}
@@ -90,6 +100,9 @@
 					toast.error('Erro ao criar evento');
 					console.error(err);
 				}
+			} finally {
+				enviando = false;
+				progressoEnvio = '';
 			}
 		}
 	});
@@ -215,13 +228,18 @@
 						Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 10 MB por arquivo.
 					</p>
 				{/if}
-				<p aria-live="polite">{progressoEnvio}</p>
+				<p class="text-sm text-muted-foreground">
+					Os arquivos são verificados por antivírus antes de serem salvos.
+				</p>
+				<p role="status">{progressoEnvio}</p>
 
 				<div class="flex justify-end gap-2">
 					<Button variant="outline" onclick={() => (rascunho.apagar(), (open = false))}>
 						Cancelar
 					</Button>
-					<Button type="submit">{eventoSalvoId ? 'Tentar enviar anexos' : 'Criar Evento'}</Button>
+					<Button disabled={enviando} type="submit">
+						{eventoSalvoId ? 'Tentar enviar anexos' : 'Criar Evento'}
+					</Button>
 				</div>
 			</form>
 		</div>

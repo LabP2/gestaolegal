@@ -1,4 +1,22 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { api } from '#lib/api-client.ts';
+	let antivirus = $state<{
+		disponivel: boolean;
+		engine: string | null;
+		atualizado_em: string | null;
+		desatualizado: boolean;
+	} | null>(null);
+	onMount(() => {
+		api
+			.get<NonNullable<typeof antivirus>>('antivirus/status')
+			.then((value) => {
+				antivirus = value;
+			})
+			.catch(() => {
+				antivirus = null;
+			});
+	});
 	import * as Card from '#lib/components/ui/card/index.ts';
 
 	const versao = __VERSAO__;
@@ -51,6 +69,22 @@
 					LabP2
 				</a>, da Faculdade de Direito da Universidade Federal de Minas Gerais (UFMG).
 			</p>
+		</Card.Content>
+	</Card.Root>
+	<Card.Root>
+		<Card.Header><Card.Title>Antivírus</Card.Title></Card.Header>
+		<Card.Content class="space-y-2 text-sm" aria-live="polite">
+			<p>ClamAV: {antivirus?.disponivel ? antivirus.engine : 'indisponível'}</p>
+			<p>
+				Data da última atualização das assinaturas: {antivirus?.disponivel &&
+				antivirus.atualizado_em
+					? new Date(antivirus.atualizado_em).toLocaleString('pt-BR')
+					: 'indisponível'}
+			</p>
+			{#if antivirus?.desatualizado}<p role="alert">
+					As assinaturas carregadas têm mais de 24 horas. A atualização precisa ser conferida pelo
+					suporte.
+				</p>{/if}
 		</Card.Content>
 	</Card.Root>
 </div>

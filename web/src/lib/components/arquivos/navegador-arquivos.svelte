@@ -95,7 +95,7 @@
 		id: number;
 		file: File;
 		progresso: number;
-		estado: 'fila' | 'enviando' | 'feito' | 'erro' | 'cancelado';
+		estado: 'fila' | 'enviando' | 'verificando' | 'feito' | 'erro' | 'cancelado';
 		/** Pasta aberta quando o arquivo entrou na fila; nulo = raiz. */
 		pasta: number | null;
 		base: string;
@@ -166,6 +166,7 @@
 	let salvandoNome = $state(false);
 	let excluir = $state<number[] | null>(null);
 	let excluindo = $state(false);
+	let verificandoSubstituto = $state(false);
 	let substituindo = $state<number | null>(null);
 	let fileInput: HTMLInputElement;
 	let replaceInput: HTMLInputElement;
@@ -571,7 +572,10 @@
 					const novo = await enviarComProgresso<ArquivoCaso>(
 						`${atual.base}/arquivos`,
 						dados,
-						(p) => (atual.progresso = p),
+						(p) => {
+							atual.progresso = p;
+							if (p >= 1) atual.estado = 'verificando';
+						},
 						controle.signal
 					);
 					atual.estado = 'feito';
@@ -600,7 +604,7 @@
 	}
 
 	function cancelarEnvio(envio: Envio) {
-		if (envio.estado === 'enviando') envio.cancelar?.();
+		if (envio.estado === 'enviando' || envio.estado === 'verificando') envio.cancelar?.();
 		else envio.estado = 'cancelado';
 	}
 
@@ -656,6 +660,7 @@
 	// --- substituir, renomear, excluir ---------------------------------------
 
 	function substituir(id: number) {
+		if (verificandoSubstituto) return;
 		substituindo = id;
 		replaceInput?.click();
 	}
@@ -663,7 +668,6 @@
 	async function aoEscolherSubstituto() {
 		const file = replaceInput.files?.[0];
 		const id = substituindo;
-		replaceInput.value = '';
 		if (!file || id === null) return;
 		const erro = motivoRecusa(file);
 		if (erro) {
@@ -673,12 +677,15 @@
 		const dados = new FormData();
 		dados.append('arquivo', file);
 		try {
+			verificandoSubstituto = true;
 			const atualizado = await api.put<ArquivoCaso>(`${baseAtual}/arquivos/${id}`, dados);
 			atualizar(lista.map((a) => (a.id === id ? atualizado : a)));
 			toast.success('Arquivo substituído');
+			replaceInput.value = '';
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Erro ao substituir arquivo'));
 		} finally {
+			verificandoSubstituto = false;
 			substituindo = null;
 		}
 	}
@@ -1015,6 +1022,10 @@
 		</Card.Header>
 
 		<Card.Content class="space-y-3">
+			<p class="text-sm text-muted-foreground">
+				Os arquivos são verificados por antivírus antes de serem salvos.
+			</p>
+			{#if verificandoSubstituto}<p role="status">Verificando antivírus…</p>{/if}
 			{#if fila.length}
 				<ul class="space-y-2 rounded-md border p-3" aria-label="Envios">
 					{#each fila as envio (envio.id)}
@@ -1025,7 +1036,10 @@
 								</span>
 							</span>
 							{#if envio.estado === 'erro'}
-								<span class="text-destructive">{envio.erro}</span>
+								<span role="alert" class="text-destructive">{envio.erro}</span>
+							{:else if envio.estado === 'verificando'}
+								<progress class="h-2 w-24 sm:w-40" aria-label="Verificando antivírus"></progress>
+								<span role="status">Verificando antivírus…</span>
 							{:else if envio.estado === 'enviando'}
 								<progress
 									class="h-2 w-24 sm:w-40"
