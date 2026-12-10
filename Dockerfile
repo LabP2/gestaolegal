@@ -46,4 +46,4 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 ENV PATH="/code/.venv/bin:$PATH"
 
-ENTRYPOINT ["gunicorn", "-w", "4", "-b", "0.0.0.0:5000", "gestaolegal:create_app()"]
+ENTRYPOINT ["gunicorn", "-w", "4", "--timeout", "180", "-b", "0.0.0.0:5000", "gestaolegal:create_app()"]
