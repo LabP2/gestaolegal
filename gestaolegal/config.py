@@ -126,8 +126,10 @@ class Config:
     )
     # Subpastas da raiz privada, uma por fluxo de anexo.
     PRIVATE_FILE_CATEGORIES: ClassVar[tuple[str, ...]] = ("casos", "eventos", "arquivos", "processos", "orientacoes", "atendidos")
-    # Fonte única do tamanho máximo de upload (Flask devolve 413 acima disto).
-    MAX_CONTENT_LENGTH: ClassVar[int] = 10 * 1024 * 1024  # 10 MB
+    # Teto por arquivo, separado do corpo HTTP limitado pelo Flask (413).
+    MAX_FILE_SIZE: ClassVar[int] = 100 * 1024 * 1024  # MB na interface = MiB
+    # Um arquivo por pedido, com 1 MiB para campos e envelope multipart.
+    MAX_CONTENT_LENGTH: ClassVar[int] = MAX_FILE_SIZE + 1024 * 1024
 
     DB_USER: ClassVar[str] = _get_required_env("DB_USER")
     DB_PASSWORD: ClassVar[str] = _get_required_env("DB_PASSWORD")

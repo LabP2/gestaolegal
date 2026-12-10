@@ -5400,3 +5400,43 @@ test('antivirus: editar evento limpa seleção e repete apenas pendentes', async
   await expect(page).toHaveURL(/casos\/21\/eventos\/7$/);
   expect(enviados).toEqual(['primeiro.pdf','segundo.pdf','segundo.pdf']);
 });
+
+test('antivirus: limite de 100 MB validado antes de enviar', async ({ page }) => {
+  await setupArquivos(page, { arquivos: [] });
+  await page.addInitScript(() => {
+    const original = Object.getOwnPropertyDescriptor(Blob.prototype, 'size').get;
+    Object.defineProperty(File.prototype, 'size', { get() {
+      if (this.name === 'grande.txt') return 105 * 1024 * 1024;
+      if (this.name === 'limite.txt') return 100 * 1024 * 1024;
+      return original.call(this);
+    }});
+  });
+  let uploads = 0;
+  await page.route('**/api/caso/21/arquivos', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    uploads++;
+    return route.fulfill({ status: 503, json: { success: false, error: {
+      code: 'VERIFICACAO_INDISPONIVEL', message: 'Scanner de teste indisponível'
+    }}});
+  });
+  await page.goto('/casos/21?aba=arquivos');
+  await page.getByTestId('input-envio').setInputFiles({name:'grande.txt',mimeType:'text/plain',buffer:Buffer.from('teste')});
+  await expect(page.getByText('Arquivo acima de 100 MB', {exact:false}).first()).toBeVisible();
+  expect(uploads).toBe(0);
+  await page.getByTestId('input-envio').setInputFiles({name:'limite.txt',mimeType:'text/plain',buffer:Buffer.from('teste')});
+  await expect.poll(() => uploads).toBe(1);
+});
+
+test('antivirus: evento recusa acima de 100 MB antes de transmitir', async ({ page }) => {
+  await setup(page);
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const { enviarAnexosEvento } = await import('/src/lib/utils/anexos-evento.ts');
+    const file = new File(['teste'], 'grande.txt');
+    Object.defineProperty(file, 'size', { value: 105 * 1024 * 1024 });
+    const data = new FormData(); data.append('arquivos', file);
+    try { await enviarAnexosEvento(21, data, new Set(), () => {}); }
+    catch (error) { return error.message; }
+  });
+  expect(result).toBe('Arquivo acima de 100 MB');
+});

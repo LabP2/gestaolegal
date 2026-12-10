@@ -2,7 +2,6 @@ import logging
 import os
 from typing import Final, cast
 
-from flask import current_app
 from werkzeug.datastructures import FileStorage
 
 from gestaolegal.common import PageParams, PaginatedResult
@@ -40,10 +39,6 @@ EXTENSOES_ANEXO_EVENTO: Final[frozenset[str]] = EXTENSOES_ANEXO
 
 # Campos que vêm da publicação do DJEN e não mudam no evento (plano, §6).
 CAMPOS_TRAVADOS_DJEN: Final[tuple[str, ...]] = ("tipo", "data_evento", "descricao", "id_caso")
-
-
-def _max_arquivo_bytes() -> int:
-    return int(current_app.config["MAX_CONTENT_LENGTH"])
 
 
 class EventoService:

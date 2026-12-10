@@ -25,7 +25,7 @@ DESCRICAO_MAX = 8000
 class ArquivoService:
     """Arquivos gerais da organização (módulo "Arquivos" da v2).
 
-    Usa os mesmos tipos e validação dos anexos, até 10 MB. O arquivo mora na raiz
+    Usa os mesmos tipos e validação dos anexos, até 100 MB. O arquivo mora na raiz
     privada (categoria "arquivos") e `caminho` guarda a **referência relativa**
     à categoria, nunca um caminho absoluto; o nome original fica em `nome`,
     para o download.

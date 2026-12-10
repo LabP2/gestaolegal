@@ -3,7 +3,7 @@ import FileImage from '@lucide/svelte/icons/file-image';
 import FileType from '@lucide/svelte/icons/file-type';
 import File from '@lucide/svelte/icons/file';
 
-/** Mesmos tipos e teto do servidor (`ASSINATURAS_ANEXO`, `MAX_CONTENT_LENGTH`). */
+/** Mesmos tipos e teto do servidor (`ASSINATURAS_ANEXO`, `MAX_FILE_SIZE`). */
 export const EXTENSOES_ACEITAS = [
 	'.pdf',
 	'.png',
@@ -20,7 +20,7 @@ export const EXTENSOES_ACEITAS = [
 	'.rtf',
 	'.txt'
 ];
-export const TAMANHO_MAXIMO = 10 * 1024 * 1024;
+export const TAMANHO_MAXIMO = 100 * 1024 * 1024;
 
 export type Ordem = 'nome' | 'tipo' | 'data' | 'tamanho';
 
@@ -88,6 +88,6 @@ export function ordenar<T extends Ordenavel>(lista: T[], ordem: Ordem, crescente
 export function motivoRecusa(file: { name: string; size: number }): string | null {
 	if (!EXTENSOES_ACEITAS.includes(extensao(file.name)))
 		return `Tipo não aceito. Aceitos: ${EXTENSOES_ACEITAS.join(', ')}`;
-	if (file.size > TAMANHO_MAXIMO) return 'Arquivo acima de 10 MB';
+	if (file.size > TAMANHO_MAXIMO) return 'Arquivo acima de 100 MB';
 	return null;
 }

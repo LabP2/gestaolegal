@@ -54,3 +54,41 @@ def test_zip_membro_acima_do_limite_recusado_antes_do_ok_do_daemon(
     assert response.status_code == 422
     assert response.json['error']['code'] == 'ARQUIVO_NAO_VERIFICAVEL'
     assert not [p for p in tmp_path.rglob('*') if p.is_file()]
+
+
+@pytest.mark.parametrize('size,status', [(95 * 1024 * 1024, 201),
+                                         (100 * 1024 * 1024, 201),
+                                         (100 * 1024 * 1024 + 1, 400),
+                                         (105 * 1024 * 1024, 413)])
+def test_upload_grande_real(client, auth_headers, monkeypatch, app, tmp_path,
+                           antivirus_simulado, size, status):
+    """Multipart em disco e scanner real, incluindo a fronteira do arquivo."""
+    import hashlib
+    import tempfile
+    import time
+    monkeypatch.setattr(antivirus_service, 'cliente', lambda timeout=None: ClamAVClient(timeout=timeout or 120))
+    monkeypatch.setitem(app.config, 'PRIVATE_FILES_ROOT', str(tmp_path))
+    app.extensions.pop('antivirus_status', None)
+    digest = hashlib.sha256()
+    started = time.monotonic()
+    with tempfile.TemporaryFile() as stream:
+        remaining = size
+        while remaining:
+            chunk = b'a' * min(65536, remaining)
+            stream.write(chunk)
+            digest.update(chunk)
+            remaining -= len(chunk)
+        stream.seek(0)
+        response = client.post('/api/arquivo/', headers=auth_headers,
+            data={'titulo': 'Limite sintético', 'arquivo': (stream, 'limite.txt')})
+    assert response.status_code == status, response.json
+    files = [p for p in tmp_path.rglob('*') if p.is_file()]
+    if status == 201:
+        assert len(files) == 1
+        assert files[0].stat().st_size == size
+        with files[0].open('rb') as saved:
+            assert hashlib.file_digest(saved, 'sha256').digest() == digest.digest()
+    else:
+        assert response.json['error']['message'] == 'O arquivo excede o tamanho máximo de 100 MB'
+        assert files == []
+    print(f'upload {size} bytes: HTTP {status}, {time.monotonic() - started:.2f}s')

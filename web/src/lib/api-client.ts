@@ -134,7 +134,7 @@ export async function unwrapApiResponse<T>(response: Response): Promise<T> {
 			response.status === 403
 				? 'Você não tem permissão para executar esta ação. Contate o administrador.'
 				: response.status === 413
-					? 'O arquivo excede o tamanho máximo de 10 MB'
+					? 'O arquivo excede o tamanho máximo de 100 MB'
 					: 'Erro na requisição',
 			undefined,
 			undefined,

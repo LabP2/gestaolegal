@@ -1,3 +1,5 @@
+> Atualização: o limite atual é 100 MB (100 MiB), conforme [antivírus](antivirus.md). Os 10 MB abaixo registram a validação histórica.
+
 # Paridade 2.0 → 3.0: análise, plano e roteiro de testes
 
 Documento de trabalho da migração de funcionalidades da versão 2.0 (tag `v2.0.2`,

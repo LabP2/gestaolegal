@@ -160,7 +160,7 @@ def register_error_handlers(app: Flask) -> None:
     mensagens_http = {
         404: "Recurso não encontrado",
         405: "Método não permitido",
-        413: "O arquivo excede o tamanho máximo de 10 MB",
+        413: "O arquivo excede o tamanho máximo de 100 MB",
         415: "Tipo de conteúdo não suportado",
     }
 

@@ -237,7 +237,7 @@
 						multiple
 					/>
 					<p class="text-sm text-muted-foreground">
-						Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 10 MB por arquivo.
+						Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 100 MB por arquivo.
 					</p>
 				{/if}
 				<p class="text-sm text-muted-foreground">

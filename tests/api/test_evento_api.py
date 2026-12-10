@@ -1,3 +1,4 @@
+import tempfile
 import os
 from io import BytesIO
 from typing import Any
@@ -828,7 +829,8 @@ def test_upload_de_evento_maior_que_o_limite_e_recusado(
     sample_caso_data: dict[str, Any],
 ) -> None:
     caso_id = _criar_caso(client, auth_headers, sample_caso_data)
-    grande = BytesIO(b"0" * (10 * 1024 * 1024 + 1024))
+    grande = tempfile.TemporaryFile()
+    grande.truncate(105 * 1024 * 1024)
 
     response = client.post(
         f"/api/caso/{caso_id}/eventos",
@@ -844,22 +846,23 @@ def test_upload_de_evento_maior_que_o_limite_e_recusado(
     assert response.status_code == 413
     assert (
         response.json["error"]["message"]
-        == "O arquivo excede o tamanho máximo de 10 MB"
+        == "O arquivo excede o tamanho máximo de 100 MB"
     )
 
 
 def test_validacao_de_tamanho_do_anexo_no_service(app: Flask) -> None:
-    """O limite do service, alcançável só por chamada direta.
+    """O limite do arquivo é independente do envelope multipart.
 
-    Pela API o `MAX_CONTENT_LENGTH` do próprio Flask barra antes, com 413;
+    Acima do envelope, `MAX_CONTENT_LENGTH` barra com 413;
     quem chama o service (o migrador, por exemplo) passa por aqui.
     """
     with app.app_context():
-        limite = app.config["MAX_CONTENT_LENGTH"]
+        limite = app.config["MAX_FILE_SIZE"]
         arquivo = FileStorage(
-            stream=BytesIO(b"0" * (limite + 1)), filename="grande.pdf"
+            stream=tempfile.TemporaryFile(), filename="grande.pdf"
         )
-        with pytest.raises(ValidationException) as excinfo:
+        arquivo.stream.truncate(limite + 1)
+        with arquivo.stream, pytest.raises(ValidationException) as excinfo:
             EventoService._validar_anexo(arquivo)
     assert "excede o tamanho máximo" in str(excinfo.value)
 

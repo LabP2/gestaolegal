@@ -3,7 +3,36 @@
 Todos os anexos (atendido, orientação, processo, evento e caso) e arquivos gerais
 passam pelas validações de formato e pelo ClamAV antes da persistência privada.
 Somente `stream: OK` libera. Temporários HTTP/proxy podem existir antes do scan.
-O teto público continua **10 MiB**; 100 MiB e varredura do acervo ficam para outros PRs.
+O teto é **100 MiB por arquivo** (`MAX_FILE_SIZE`); a interface chama MiB de MB
+por convenção histórica. Cada pedido envia um arquivo. `MAX_CONTENT_LENGTH`
+permite 101 MiB para incluir campos e envelope multipart; nginx permite 102 MiB.
+Acima do teto por arquivo a API retorna 400; acima do corpo, 413. Ambos informam
+“100 MB”, e o nginx também devolve JSON em português no 413.
+
+O navegador valida o tamanho antes de transmitir (inclusive anexos de eventos).
+Werkzeug usa spool temporário para arquivos grandes; validação lê cabeçalho de
+8 KiB, clamd recebe blocos de 64 KiB e a persistência copia por blocos. Não há
+cópia integral do upload em memória. Reserve espaço em disco para temporários
+do nginx, Werkzeug e armazenamento privado.
+
+O proxy mantém `proxy_request_buffering on`: recebe o upload em disco antes de
+ocupar o Gunicorn. `client_body_timeout 210s` limita inatividade entre leituras,
+não a duração total do upload; um envio contínuo lento pode durar mais.
+Gunicorn mantém 180s, cliente ClamAV 120s totais, nginx espera resposta por 210s.
+Assim o scan e a gravação têm margem depois do upload. A API direta não tem essa
+proteção contra conexão lenta: usar o proxy na implantação. TI deve espelhar os
+limites e buffering no proxy externo e reservar disco para o corpo de 102 MiB.
+
+Clamd mantém `StreamMaxLength 100M`, `MaxFileSize 100M`, `MaxScanSize 400M`,
+`MaxScanTime 90000`, `ReadTimeout 30` e `CommandReadTimeout 5`. O validador Office
+continua limitado a 200 MiB expandidos, 10000 membros e taxa 100; esses tetos
+independentes não aumentam com o upload. XML de metadados continua limitado a
+1 MiB. A defesa adicional ZIP recusa membros acima de 100 MiB, expansão acima
+de 400 MiB e cifragem antes de confiar no OK do daemon.
+
+O gate real cobre 95 e 100 MiB aprovados com persistência, 100 MiB + 1 byte
+recusado pelo arquivo e 105 MiB recusado pelo envelope, sem gravar. A varredura
+do acervo continua fora deste escopo.
 
 | Resultado | HTTP | Código |
 | --- | --- | --- |
@@ -153,3 +182,24 @@ upload retornou 201. Rede dedicada sem portas publicadas e limites efetivos de
 Referências: [Docker oficial](https://docs.clamav.net/manual/Installing/Docker.html),
 [protocolo](https://docs.clamav.net/manual/Usage/ClamdProtocol.html),
 [configuração 1.5.5](https://raw.githubusercontent.com/Cisco-Talos/clamav/clamav-1.5.5/etc/clamd.conf.sample).
+
+### Ensaio do limite de 100 MB em 10/12/2026
+
+Gate isolado com scanner real: 8 testes passaram, incluindo multipart de 95 e
+100 MiB com hash dos bytes persistidos, 100 MiB + 1 byte recusado com 400 e
+105 MiB com 413, sem arquivos gravados nas recusas. A fronteira direta INSTREAM,
+EICAR e a expansão excessiva continuam cobertas.
+
+Na stack local com nginx de produção, quatro workers Gunicorn e ClamAV 1.5.5
+(base 28206), 95 MiB retornaram 201 em 3,49 s; 105 MiB retornaram 413 do nginx
+com JSON em português. No Chromium, 105 MiB foram recusados antes do envio e
+95 MiB foram salvos. Um multipart de 100 MiB durante RELOAD retornou 201 em
+3,58 s, enquanto o daemon carregava as assinaturas (03:40:29–03:40:35 UTC).
+São medições de arquivos sintéticos locais, não garantia de latência em produção.
+
+O upload contínuo de 95 MiB limitado a 400 KiB/s retornou 201 em 246,90 s,
+acima dos 180 s do worker e dos 210 s entre leituras do proxy: o buffering
+permitiu concluir a transmissão antes de ocupar o worker. `/health` respondeu
+200 durante o envio. Pico cgroup do scanner ao longo dos ensaios e reload:
+2.156.118.016 bytes, sem OOM, dentro do limite de 4 GiB. Cgroup inclui cache de
+arquivos; essa medida não equivale a RSS nem substitui ensaio de carga.
