@@ -5686,3 +5686,31 @@ test("modal de fila: botão diz só Incluir na fila (não há cadastro ali)", as
   await expect(page.getByText("Cadastrar e Incluir na Fila")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("390 px: orientações e fila (com atendido incluído) sem rolagem horizontal", async ({ page }) => {
+  const { errors } = await setup(page);
+  const item = { id: 1, id_atendido: 11, nome: "Pessoa Teste com Nome Bem Comprido", senha: "N001",
+    prioridade: 0, psicologia: 1, status: 0, data_criacao: "2026-12-10T09:30:00", data_saida: null };
+  await page.route(/\/api\/fila_atendimento$/, (r) => r.fulfill({ json: { success: true,
+    data: { data: "2026-12-10", fila: [item], atendidos_cancelados: [{ ...item, id: 2, status: 2 }] } } }));
+  await page.route(/\/api\/orientacao_juridica\?/, (r) => r.fulfill({ json: { success: true,
+    data: { items: [{ ...orientacao, status: true, data_criacao: "2026-03-02T14:30:00" }], total: 1, total_pages: 1, page: 1, per_page: 20 } } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Diagnóstico: quem passa da borda direita da janela.
+  const largos = () => page.evaluate(() => [...document.querySelectorAll("body *")]
+    .filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest(".overflow-x-auto, [data-slot=sidebar]"))
+    .slice(0, 5).map((e) => `${e.tagName}.${e.className}`.slice(0, 90)));
+  const semRolagem = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+  await page.goto("/plantao/orientacoes-juridicas");
+  await expect(page.getByRole("link", { name: "Nova Orientação Jurídica" })).toBeVisible();
+  expect(await semRolagem(), (await largos()).join("\n")).toBe(true);
+  const botao = await page.getByRole("link", { name: "Nova Orientação Jurídica" }).boundingBox();
+  expect(botao.x + botao.width).toBeLessThanOrEqual(390);
+
+  await page.goto("/plantao/fila-atendimento");
+  await expect(page.getByText("N001")).toBeVisible();
+  await page.getByRole("button", { name: "Expandir" }).click();
+  expect(await semRolagem(), (await largos()).join("\n")).toBe(true);
+  expect(errors).toEqual([]);
+});
