@@ -146,7 +146,8 @@
 	const prefixoDono = $derived(
 		caminho.slice(0, caminho.findLastIndex((s) => s.tipo === 'dono') + 1)
 	);
-	const permitePastas = $derived(!baseAtual.startsWith('evento/'));
+	// Pastas de evento são navegáveis; sua gestão continua indisponível aqui.
+	const permiteGerirPastas = $derived(!baseAtual.startsWith('evento/'));
 	let arvore = $state<Arvore | null>(null);
 	let paginaArvore = $state(1);
 
@@ -268,9 +269,7 @@
 				pastas = [];
 				return;
 			}
-			const ps = base.startsWith('evento/')
-				? []
-				: ((await api.get<{ pastas: PastaCaso[] }>(`${base}/pastas`)).pastas ?? []);
+			const ps = (await api.get<{ pastas: PastaCaso[] }>(`${base}/pastas`)).pastas ?? [];
 			const as =
 				base === baseRaiz && !arvoreInicial
 					? (cache[base] ?? arquivos)
@@ -1015,7 +1014,7 @@
 						<LayoutGrid class="h-4 w-4" />
 					</Button>
 				</div>
-				{#if podeEnviar && permitePastas && caminho.filter((s) => s.tipo === 'pasta').length < 5}
+				{#if podeEnviar && permiteGerirPastas && caminho.filter((s) => s.tipo === 'pasta').length < 5}
 					<Button
 						size="sm"
 						variant="outline"
@@ -1110,7 +1109,7 @@
 								{quantos === 1 ? '1 arquivo' : `${quantos} arquivos`}
 							</span>
 						</button>
-						{#if podeGerirAnexos && !bloqueado}
+						{#if permiteGerirPastas && podeGerirAnexos && !bloqueado}
 							<DropdownMenu.Root>
 								<DropdownMenu.Trigger>
 									{#snippet child({ props })}
