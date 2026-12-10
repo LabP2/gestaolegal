@@ -1,12 +1,12 @@
 <script lang="ts">
+	import { aposSalvar, voltar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import ProcessoForm from '#lib/forms/processo-form.svelte';
 	import PartesEditor, {
 		partesParaApi,
 		type ParteEditavel
 	} from '#lib/components/processos/partes-editor.svelte';
-	import { Button } from '#lib/components/ui/button/index.ts';
 	import { api } from '#lib/api-client.ts';
-	import { goto } from '$app/navigation';
 	import { ApiException, type Processo } from '#lib/types/index.ts';
 	import type { PageProps } from './$types';
 
@@ -30,15 +30,15 @@
 				busca o histórico de publicações.
 			</p>
 		</div>
-		<Button variant="outline" href="/processos">Voltar</Button>
+		<BotaoVoltar padrao="/processos" />
 	</div>
 
 	<ProcessoForm
 		data={data.form}
 		{salvar}
 		bind:partes
-		onUpdate={(processo) => goto(`/processos/${processo.id}`)}
-		onCancel={() => goto('/processos')}
+		onUpdate={(processo) => aposSalvar(`/processos/${processo.id}`)}
+		onCancel={() => voltar('/processos')}
 	>
 		{#snippet extra()}
 			<PartesEditor bind:partes />

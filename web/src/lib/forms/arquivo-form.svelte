@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { aposSalvar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import {
 		EXTENSOES_ACEITAS,
 		extensao,
@@ -6,7 +8,6 @@
 	} from '#lib/components/arquivos/arquivos.ts';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
-	import { goto } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
 	import { api } from '#lib/api-client.ts';
 	import type { Arquivo } from '#lib/types/index.ts';
@@ -69,7 +70,7 @@
 				: await api.post<Arquivo>('arquivo/', fd, { headers: {} });
 			rascunho.apagar();
 			toast.success(isEdit ? 'Arquivo editado' : 'Arquivo adicionado');
-			await goto(`/arquivos/${salvo.id}`);
+			await aposSalvar(`/arquivos/${salvo.id}`);
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Erro ao salvar arquivo'));
 		} finally {
@@ -126,13 +127,12 @@
 		Os arquivos são verificados por antivírus antes de serem salvos.
 	</p>
 	<div class="flex justify-end gap-2">
-		<Button
-			variant="outline"
-			href={isEdit && arquivo ? `/arquivos/${arquivo.id}` : '/arquivos'}
+		<BotaoVoltar
+			padrao={isEdit && arquivo ? `/arquivos/${arquivo.id}` : '/arquivos'}
 			onclick={() => rascunho.apagar()}
 		>
 			Cancelar
-		</Button>
+		</BotaoVoltar>
 		<Button type="submit" disabled={submitting} aria-live="polite">
 			{submitting
 				? file

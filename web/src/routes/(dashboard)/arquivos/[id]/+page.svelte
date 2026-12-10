@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { goto } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
 	import Download from '@lucide/svelte/icons/download';
@@ -50,7 +51,7 @@
 			</p>
 		</div>
 		<div class="flex flex-wrap gap-2">
-			<Button variant="outline" href="/arquivos">Voltar</Button>
+			<BotaoVoltar padrao="/arquivos" />
 			<Button onclick={baixar}><Download class="mr-2 h-4 w-4" /> Baixar</Button>
 			{#if podeEditar}
 				<Button variant="outline" href={`/arquivos/${arquivo.id}/editar`}>

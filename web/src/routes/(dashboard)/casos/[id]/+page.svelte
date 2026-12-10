@@ -8,6 +8,10 @@
 	import ConfirmAction from '#lib/components/confirm-action.svelte';
 	import { cn } from '#lib/utils.ts';
 	import InfoCard from '#lib/components/ui/info-card.svelte';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
+	import CabecalhoDetalhe from '#lib/components/detalhe/cabecalho-detalhe.svelte';
+	import CardDescricao from '#lib/components/detalhe/card-descricao.svelte';
+	import CardDefinicoes from '#lib/components/detalhe/card-definicoes.svelte';
 	import type { PageProps } from './$types';
 	import { SITUACAO_DEFERIMENTO_BADGE_MAP } from '#lib/constants/situacao-deferimento.ts';
 	import { ABAS_CASO, abaCaso, sufixoAba, type AbaCaso } from '#lib/constants/caso-abas.ts';
@@ -147,12 +151,18 @@
 	);
 
 	// #324: cada nome abre o contato da pessoa, autorizado pelo vínculo com este caso.
-	const responsaveis = $derived([
-		{ label: 'Usuário responsável', pessoa: caso.usuario_responsavel },
-		{ label: 'Orientador', pessoa: caso.orientador },
-		{ label: 'Estagiário', pessoa: caso.estagiario },
-		{ label: 'Colaborador', pessoa: caso.colaborador }
-	]);
+	const responsaveis = $derived(
+		[
+			{ rotulo: 'Usuário responsável', pessoa: caso.usuario_responsavel },
+			{ rotulo: 'Orientador', pessoa: caso.orientador },
+			{ rotulo: 'Estagiário', pessoa: caso.estagiario },
+			{ rotulo: 'Colaborador', pessoa: caso.colaborador }
+		].map(({ rotulo, pessoa }) => ({
+			rotulo,
+			valor: pessoa?.id ? pessoa.nome : null,
+			href: pessoa?.id ? hrefContato(pessoa.id) : null
+		}))
+	);
 
 	function hrefContato(id: number) {
 		// Responsáveis só aparecem na aba Caso, a padrão: o retorno é o próprio caso.
@@ -337,39 +347,31 @@
 </script>
 
 <div class="min-w-0 space-y-6">
-	<div class="flex flex-wrap items-start justify-between gap-4">
-		<div class="min-w-0 space-y-1">
-			<div class="flex flex-wrap items-center gap-2">
-				<h1 class="text-3xl font-bold tracking-tight">Caso #{caso.id}</h1>
-				<Badge variant={caso.status ? 'default' : 'secondary'} data-testid="selo-status">
-					Status: {caso.status ? 'Ativo' : 'Inativo'}
-				</Badge>
-				<Badge
-					variant={deferimento.variant}
-					class={deferimento.class}
-					data-testid="selo-deferimento"
-				>
-					Deferimento: {deferimento.text}
-				</Badge>
-			</div>
-			{#if caso.clientes?.length}
-				<p class="text-lg font-medium break-words" data-testid="atendidos-caso">
-					{caso.clientes.map((cliente) => cliente.nome).join(', ')}
-				</p>
-			{/if}
-			<p class="text-muted-foreground">
-				{area}{#if caso.sub_area}&nbsp;· {caso.sub_area}{/if}
-			</p>
+	<CabecalhoDetalhe
+		titulo="Caso #{caso.id}"
+		atendidos={caso.clientes?.map((cliente) => cliente.nome)}
+		{area}
+		subArea={caso.sub_area}
+	>
+		{#snippet selos()}
+			<Badge variant={caso.status ? 'default' : 'secondary'} data-testid="selo-status">
+				Status: {caso.status ? 'Ativo' : 'Inativo'}
+			</Badge>
+			<Badge variant={deferimento.variant} class={deferimento.class} data-testid="selo-deferimento">
+				Deferimento: {deferimento.text}
+			</Badge>
+		{/snippet}
+		{#snippet extra()}
 			<p class="font-medium">Unidade: {unidadeCaso?.nome ?? 'Não informada'}</p>
-		</div>
-		<div class="flex gap-2">
-			<Button variant="outline" href="/casos">Voltar</Button>
+		{/snippet}
+		{#snippet acoes()}
+			<BotaoVoltar padrao="/casos" />
 			<Button href="/casos/{caso.id}/editar{sufixoAba(aba)}" {...$soConsulta}>
 				<Edit class="mr-2 h-4 w-4" />
 				Editar
 			</Button>
-		</div>
-	</div>
+		{/snippet}
+	</CabecalhoDetalhe>
 
 	<Abas
 		itens={ABAS_CASO}
@@ -384,51 +386,16 @@
 	{#if aba === 'caso'}
 		<div class="space-y-6">
 			<div class="grid gap-6 md:grid-cols-3">
-				<Card.Root class="min-w-0 md:col-span-2">
-					<Card.Header>
-						<Card.Title>Descrição</Card.Title>
-					</Card.Header>
-					<Card.Content class="space-y-4">
-						{#if caso.descricao}
-							<p class="text-sm break-words whitespace-pre-line">{caso.descricao}</p>
-						{:else}
-							<p class="text-sm text-muted-foreground">Sem descrição informada.</p>
-						{/if}
-						{#if caso.justif_indeferimento}
-							<div class="rounded-md border-l-4 border-pink-700 bg-muted/50 p-3">
-								<p class="text-sm font-medium">Justificativa de Indeferimento</p>
-								<p class="text-sm break-words whitespace-pre-line">{caso.justif_indeferimento}</p>
-							</div>
-						{/if}
-					</Card.Content>
-				</Card.Root>
+				<CardDescricao texto={caso.descricao} class="md:col-span-2">
+					{#if caso.justif_indeferimento}
+						<div class="rounded-md border-l-4 border-pink-700 bg-muted/50 p-3">
+							<p class="text-sm font-medium">Justificativa de Indeferimento</p>
+							<p class="text-sm break-words whitespace-pre-line">{caso.justif_indeferimento}</p>
+						</div>
+					{/if}
+				</CardDescricao>
 
-				<Card.Root class="min-w-0">
-					<Card.Header>
-						<Card.Title>Responsáveis</Card.Title>
-					</Card.Header>
-					<Card.Content>
-						<dl class="space-y-3">
-							{#each responsaveis as responsavel (responsavel.label)}
-								<div>
-									<dt class="text-sm text-muted-foreground">{responsavel.label}</dt>
-									<dd class="font-medium break-words">
-										{#if responsavel.pessoa?.id}
-											<a
-												href={hrefContato(responsavel.pessoa.id)}
-												class="text-primary underline-offset-4 hover:underline"
-											>
-												{responsavel.pessoa.nome}
-											</a>
-										{:else}
-											--
-										{/if}
-									</dd>
-								</div>
-							{/each}
-						</dl>
-					</Card.Content>
-				</Card.Root>
+				<CardDefinicoes titulo="Responsáveis" itens={responsaveis} />
 			</div>
 
 			<Card.Root>

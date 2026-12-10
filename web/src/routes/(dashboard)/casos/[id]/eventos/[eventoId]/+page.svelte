@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { soConsulta } from '#lib/stores/unidade.ts';
 	import AnexosEvento from '#lib/components/anexos-evento.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -103,7 +104,7 @@
 			</p>
 		</div>
 		<div class="flex gap-2">
-			<Button variant="outline" href="/casos/{caso.id}?aba=eventos">Voltar</Button>
+			<BotaoVoltar padrao="/casos/{caso.id}?aba=eventos" />
 			{#if doDjen && evento.id_djen_comunicacao && data.me?.tenant?.djen_ativo}
 				<Button variant="outline" href="/djen/publicacoes/{evento.id_djen_comunicacao}">
 					<Newspaper class="mr-2 h-4 w-4" />

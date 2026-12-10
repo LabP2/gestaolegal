@@ -3545,7 +3545,8 @@ test("#326 descartar rascunho volta ao registro salvo; cancelar apaga", async ({
   await campo.fill("Texto abandonado no cancelar");
   await expect.poll(() => rascunhosGuardados(page)).toHaveLength(1);
   await page.getByRole("link", { name: "Cancelar" }).click();
-  await expect(page).toHaveURL("/plantao/orientacoes-juridicas");
+  // Aberto direto (sem tela anterior): Cancelar cai no detalhe da orientação.
+  await expect(page).toHaveURL("/plantao/orientacoes-juridicas/41");
   expect(await rascunhosGuardados(page)).toEqual([]);
 });
 
@@ -4372,7 +4373,7 @@ test("caso abas: cabeçalho mostra o nome dos atendidos, separados por vírgula"
   const { errors } = await setup(page, { caso: { ...caso, sub_area: "familia",
     clientes: [atendido, { ...atendido, id: 12, nome: "Segunda Pessoa" }] } });
   await page.goto("/casos/21?aba=eventos");
-  const atendidos = page.getByTestId("atendidos-caso");
+  const atendidos = page.getByTestId("atendidos-detalhe");
   await expect(atendidos).toHaveText("Pessoa Teste, Segunda Pessoa");
   // Logo abaixo do número e antes de área e subárea, fixo acima das abas.
   const y = async (l) => (await l.boundingBox()).y;
@@ -4382,7 +4383,7 @@ test("caso abas: cabeçalho mostra o nome dos atendidos, separados por vírgula"
   await page.route("**/api/caso/21", (r) => r.fulfill({ json: { success: true, data: { ...caso, clientes: [] } } }));
   await page.reload();
   await expect(page.getByRole("heading", { name: "Caso #21" })).toBeVisible();
-  await expect(page.getByTestId("atendidos-caso")).toHaveCount(0);
+  await expect(page.getByTestId("atendidos-detalhe")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -5513,3 +5514,175 @@ for (const tela of [
     expect(contexto.errors).toEqual([]);
   });
 }
+
+// --- Voltar contextual e detalhe da orientação ----------------------------
+test("helper voltar: tela anterior, padrão e salvamento sem o formulário no histórico", async () => {
+  const { build } = require("../../web/node_modules/esbuild");
+  const path = require("node:path");
+  const bundle = await build({
+    entryPoints: [path.resolve(__dirname, "../../web/src/lib/navegacao.ts")],
+    bundle: true, write: false, format: "cjs", platform: "neutral",
+    plugins: [{ name: "app-navigation", setup(b) {
+      b.onResolve({ filter: /^\$app\/navigation$/ }, (a) => ({ path: a.path, namespace: "teste" }));
+      b.onLoad({ filter: /.*/, namespace: "teste" }, () => ({ contents:
+        "export const goto = async (url, o) => { globalThis.chamadas.push(['goto', url, o ?? {}]); };" +
+        "export const refreshAll = async () => { globalThis.chamadas.push(['refreshAll']); };" }));
+    } }],
+  });
+  const mod = { exports: {} };
+  new Function("module", "exports", bundle.outputFiles[0].text)(mod, mod.exports);
+  const { telaAnterior, voltar, aposSalvar, aoNavegar } = mod.exports;
+  const base = "http://app.test";
+  const hist = (urls, index = urls.length - 1) => ({
+    currentEntry: { index, url: base + urls[index] },
+    entries: () => urls.map((u) => ({ url: base + u })),
+  });
+  globalThis.chamadas = [];
+  globalThis.history = { back: () => globalThis.chamadas.push(["back"]) };
+
+  // Sem Navigation API, link direto ou anterior do outro lado (login): sem tela anterior.
+  expect(telaAnterior(undefined)).toBeNull();
+  expect(telaAnterior(hist(["/casos/1"]))).toBeNull();
+  expect(telaAnterior(hist(["/login", "/casos/1"]))).toBeNull();
+  expect(telaAnterior(hist(["/casos?page=2", "/casos/1"]))).toBe(base + "/casos?page=2");
+  expect(telaAnterior(hist(["/plataforma", "/plataforma/novo"]))).toBe(base + "/plataforma");
+
+  globalThis.navigation = hist(["/casos/1"]);
+  await voltar("/casos");
+  globalThis.navigation = hist(["/plantao/orientacoes-juridicas/41", "/plantao/atendidos-assistidos/11"]);
+  await voltar("/plantao/atendidos-assistidos");
+  expect(chamadas.splice(0)).toEqual([["goto", "/casos", {}], ["back"]]);
+
+  // Editar aberto do detalhe: salvar volta ao detalhe (com a query que tinha) e recarrega.
+  globalThis.navigation = hist(["/orient", "/orient/41?aba=x", "/orient/41/editar"]);
+  await aposSalvar("/orient/41");
+  await aoNavegar({ type: "popstate" });
+  await aoNavegar({ type: "popstate" });
+  expect(chamadas.splice(0)).toEqual([["back"], ["refreshAll"]]);
+  // Criação (anterior é a lista) ou link direto: troca o formulário pelo destino.
+  globalThis.navigation = hist(["/orient", "/orient/nova"]);
+  await aposSalvar("/orient/77");
+  globalThis.navigation = undefined;
+  await aposSalvar("/orient/77");
+  const trocar = ["goto", "/orient/77", { replace: true, refreshAll: true }];
+  expect(chamadas.splice(0)).toEqual([trocar, trocar]);
+  delete globalThis.navigation;
+  delete globalThis.history;
+});
+
+async function setupOrientacaoNavegacao(page) {
+  const orientacaoCompleta = { ...orientacao, status: true, data_criacao: "2026-03-02T14:30:00",
+    usuario: { id: 1, nome: "Admin Teste" }, atendidos: [{ id: 11, nome: "Pessoa Teste" }] };
+  const estado = await setup(page, { orientacao: orientacaoCompleta });
+  const lista = { items: [orientacaoCompleta], total: 1, total_pages: 1, page: 1, per_page: 20 };
+  await page.route(/\/api\/orientacao_juridica\?/, (r) => r.fulfill({ json: { success: true, data: lista } }));
+  await page.route(/\/api\/atendido\?/, (r) => r.fulfill({ json: { success: true, data: { ...lista, items: [atendido] } } }));
+  return estado;
+}
+
+test("orientação: cabeçalho no padrão do caso; Editar → Cancelar/Salvar volta ao detalhe", async ({ page }) => {
+  const { errors, writes } = await setupOrientacaoNavegacao(page);
+  await page.goto("/plantao/orientacoes-juridicas");
+  await page.getByRole("link", { name: "Visualizar" }).first().click();
+  await expect(page).toHaveURL(/\/orientacoes-juridicas\/41$/);
+
+  // Número com o selo ao lado; atendido logo abaixo; depois área · subárea.
+  const titulo = page.getByRole("heading", { name: "Orientação #41" });
+  const atendidos = page.getByTestId("atendidos-detalhe");
+  const area = page.getByText("Cível · Família");
+  await expect(page.getByTestId("selo-status")).toHaveText("Ativo");
+  await expect(atendidos).toHaveText("Pessoa Teste");
+  const y = async (l) => (await l.boundingBox()).y;
+  expect(await y(titulo)).toBeLessThan(await y(atendidos));
+  expect(await y(atendidos)).toBeLessThan(await y(area));
+  // Descrição primeiro, em 2 de 3 colunas; Informações gerais à direita, só data e autor.
+  const descricao = page.locator('[data-slot="card"]', { hasText: "Orientação original" });
+  const info = page.locator('[data-slot="card"]', { hasText: "Informações gerais" });
+  const [bd, bi] = [await descricao.boundingBox(), await info.boundingBox()];
+  expect(bd.x).toBeLessThan(bi.x);
+  expect(bd.width).toBeGreaterThan(bi.width * 1.8);
+  expect(Math.abs(bd.y - bi.y)).toBeLessThan(2);
+  await expect(info.locator("dt")).toHaveText(["Data de criação", "Criado por"]);
+  await expect(info).toContainText("Admin Teste");
+
+  // Editar → Cancelar volta ao detalhe.
+  await page.getByRole("link", { name: "Editar" }).click();
+  await expect(page).toHaveURL(/\/41\/editar$/);
+  await page.getByRole("link", { name: "Cancelar" }).click();
+  await expect(page).toHaveURL(/\/orientacoes-juridicas\/41$/);
+
+  // Editar → Salvar volta ao detalhe atualizado, e o Voltar seguinte vai à lista
+  // (o formulário não fica no histórico).
+  await page.getByRole("link", { name: "Editar" }).click();
+  await page.locator("[name=descricao]").fill("Descrição revisada");
+  await page.getByRole("button", { name: "Salvar Alterações" }).click();
+  await expect(page).toHaveURL(/\/orientacoes-juridicas\/41$/);
+  await expect(page.getByText("Descrição revisada")).toBeVisible();
+  expect(writes.at(-1).body.descricao).toBe("Descrição revisada");
+  await page.getByRole("link", { name: "Voltar" }).click();
+  await expect(page).toHaveURL(/\/orientacoes-juridicas$/);
+  expect(errors).toEqual([]);
+});
+
+test("orientação: detalhes do atendido → Voltar volta à orientação; link direto cai na lista", async ({ page }) => {
+  const { errors } = await setupOrientacaoNavegacao(page);
+  await page.goto("/plantao/orientacoes-juridicas/41");
+  // Aberto direto: Voltar não tem tela anterior do app e vai à listagem.
+  await page.getByRole("link", { name: "Voltar" }).click();
+  await expect(page).toHaveURL(/\/orientacoes-juridicas$/);
+  await page.getByRole("link", { name: "Visualizar" }).first().click();
+  await page.getByRole("link", { name: "Ver Detalhes" }).first().click();
+  await expect(page).toHaveURL(/\/atendidos-assistidos\/11$/);
+  await page.getByRole("link", { name: "Voltar" }).click();
+  await expect(page).toHaveURL(/\/orientacoes-juridicas\/41$/);
+  await expect(page.getByRole("heading", { name: "Orientação #41" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("nova orientação: Cadastrar novo atendido preserva o preenchido e associa o criado", async ({ page }) => {
+  const { errors } = await setupOrientacaoNavegacao(page);
+  const criados = [];
+  await page.route(/\/api\/atendido$/, async (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    criados.push(r.request().postDataJSON());
+    await r.fulfill({ json: { success: true, data: { ...atendido, id: 99, nome: "Pessoa Nova" } } });
+  });
+  await page.goto("/plantao/orientacoes-juridicas");
+  await page.getByRole("link", { name: "Nova Orientação" }).first().click();
+  await page.locator("[name=descricao]").fill("Dúvida sobre pensão");
+
+  // Cancelar o cadastro volta sem perder a descrição.
+  await page.getByRole("link", { name: "Cadastrar novo atendido" }).click();
+  await expect(page).toHaveURL(/novo-atendido\?retorno=/);
+  await page.getByRole("link", { name: "Cancelar" }).click();
+  await expect(page).toHaveURL(/nova-orientacao-juridica$/);
+  await expect(page.locator("[name=descricao]")).toHaveValue("Dúvida sobre pensão");
+
+  // Salvar o cadastro volta com a descrição e o atendido associado.
+  // O cadastro chega preenchido pelo próprio rascunho (#326), sem digitar campo a campo.
+  await page.evaluate((dados) => localStorage.setItem(
+    "gl:rascunho:v1:ENS:1:/plantao/atendidos-assistidos/novo-atendido#atendido:novo",
+    JSON.stringify({ dados, salvoEm: Date.now() })), {
+    nome: "Pessoa Nova", data_nascimento: "1990-01-15", cpf: "529.982.247-25",
+    celular: "(31) 99999-1111", email: "", estado_civil: "solteiro", logradouro: "Rua Teste",
+    numero: "10", bairro: "Centro", cep: "30130-110", cidade: "Belo Horizonte", estado: "MG",
+    como_conheceu: "assist", procurou_outro_local: "nao", pj_constituida: "nao" });
+  await page.getByRole("link", { name: "Cadastrar novo atendido" }).click();
+  await expect(page.getByTestId("aviso-rascunho")).toBeVisible();
+  await page.getByRole("button", { name: "Criar Atendido" }).click();
+  await expect.poll(() => criados.length, { message: "POST /atendido" }).toBe(1);
+  await expect(page).toHaveURL(/nova-orientacao-juridica$/);
+  await expect(page.locator("[name=descricao]")).toHaveValue("Dúvida sobre pensão");
+  await expect(page.getByText("Pessoa Nova", { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("modal de fila: botão diz só Incluir na fila (não há cadastro ali)", async ({ page }) => {
+  const { errors } = await setup(page);
+  await page.goto("/plantao/atendidos-assistidos/11");
+  await page.getByRole("button", { name: /fila/i }).first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Incluir na fila", exact: true })).toBeVisible();
+  await expect(page.getByText("Cadastrar e Incluir na Fila")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

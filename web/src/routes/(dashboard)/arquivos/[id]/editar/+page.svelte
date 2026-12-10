@@ -1,6 +1,6 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import ArquivoForm from '#lib/forms/arquivo-form.svelte';
-	import Button from '#lib/components/ui/button/button.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -12,7 +12,7 @@
 			<h1 class="text-3xl font-bold tracking-tight text-foreground">Editar Arquivo</h1>
 			<p class="mt-2 text-muted-foreground">Altere o título, a descrição ou substitua o arquivo.</p>
 		</div>
-		<Button variant="outline" href={`/arquivos/${data.arquivo.id}`}>Voltar</Button>
+		<BotaoVoltar padrao={`/arquivos/${data.arquivo.id}`} />
 	</div>
 	{#key data.arquivo.id}
 		<ArquivoForm arquivo={data.arquivo} />

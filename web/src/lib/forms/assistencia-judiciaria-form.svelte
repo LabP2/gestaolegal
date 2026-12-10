@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { aposSalvar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
@@ -16,7 +18,6 @@
 	import { AREA_DIREITO_OPTIONS, REGION_OPTIONS } from '#lib/constants/index.ts';
 	import { toast } from 'svelte-sonner';
 	import { api } from '#lib/api-client.ts';
-	import { goto } from '$app/navigation';
 
 	let {
 		data,
@@ -60,7 +61,7 @@
 					? '/plantao/assistencias-judiciarias'
 					: `/plantao/assistencias-judiciarias/${response.id}`;
 
-				await goto(redirectTo);
+				await aposSalvar(redirectTo);
 			} catch (error) {
 				console.error('Assistencia judiciaria form error:', error);
 				toast.error(
@@ -175,14 +176,9 @@
 	</Card.Root>
 
 	<div class="flex justify-end gap-4">
-		<Button
-			type="button"
-			variant="outline"
-			href="/plantao/assistencias-judiciarias"
-			onclick={() => rascunho.apagar()}
-		>
+		<BotaoVoltar padrao="/plantao/assistencias-judiciarias" onclick={() => rascunho.apagar()}>
 			Cancelar
-		</Button>
+		</BotaoVoltar>
 		<Button type="submit">
 			{isCreateMode ? 'Criar Assistência Judiciária' : 'Salvar Alterações'}
 		</Button>

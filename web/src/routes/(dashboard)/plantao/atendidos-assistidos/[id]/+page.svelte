@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { page } from '$app/state';
 	import Abas from '#lib/components/abas.svelte';
 	import ArquivosDoDono from '#lib/components/arquivos/arquivos-do-dono.svelte';
@@ -169,7 +170,7 @@
 						</p>
 					</div>
 					<div class="flex flex-wrap gap-2 lg:justify-end">
-						<Button variant="outline" href="/plantao/atendidos-assistidos">Voltar</Button>
+						<BotaoVoltar padrao="/plantao/atendidos-assistidos" />
 						<Button variant="default" onclick={() => (senhaModalOpen = true)} {...$soConsulta}>
 							<ListPlus class="mr-2 h-4 w-4" />
 							Incluir na Fila de Atendimento

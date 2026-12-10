@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import type { Snippet } from 'svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -85,7 +86,7 @@
 			</p>
 		</div>
 		<div class="flex flex-wrap gap-2">
-			<Button variant="outline" href={voltar}>Voltar</Button>
+			<BotaoVoltar padrao={voltar} />
 			{#if publicacao.id_caso}
 				<Button variant="outline" href="/casos/{publicacao.id_caso}">Abrir caso</Button>
 			{/if}

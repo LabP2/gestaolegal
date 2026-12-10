@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { aposSalvar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -15,6 +17,7 @@
 	import type { Atendido, OrientacaoJuridica } from '#lib/types/index.ts';
 	import X from '@lucide/svelte/icons/x';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
+	import UserRoundPlus from '@lucide/svelte/icons/user-round-plus';
 	import {
 		AREA_DIREITO_OPTIONS,
 		SUB_AREA_DIREITO_ADMINISTRATIVO_OPTIONS,
@@ -22,8 +25,10 @@
 	} from '#lib/constants/index.ts';
 	import { toast } from 'svelte-sonner';
 	import { api } from '#lib/api-client.ts';
-	import { goto } from '$app/navigation';
 	import { get } from 'svelte/store';
+	import { onMount, tick } from 'svelte';
+	import { page } from '$app/state';
+	import { receberAtendidoNovo } from '#lib/utils/atendido-novo.ts';
 
 	let {
 		data,
@@ -75,7 +80,7 @@
 
 				// After creating or editing, land on the record's detail page so the
 				// user can review what they just saved (issue: redirect to view).
-				await goto(`/plantao/orientacoes-juridicas/${response.id}`, { refreshAll: true });
+				await aposSalvar(`/plantao/orientacoes-juridicas/${response.id}`);
 			} catch (error) {
 				console.error('Orientacao juridica form error:', error);
 				toast.error(
@@ -117,6 +122,16 @@
 		selectedAtendidos = atendidos;
 		$formData.atendidos_ids = atendidos.map((a) => a.id);
 	}
+
+	// Volta do atalho "Cadastrar novo atendido": associa o recém-criado. Espera um tick,
+	// como o rascunho, para somar ao que ele restaurou em vez de ser sobrescrito.
+	onMount(async () => {
+		const novo = receberAtendidoNovo(page.url.pathname);
+		if (!novo) return;
+		await tick();
+		if (!selectedAtendidos.some((a) => a.id === novo.id))
+			handleAtendidosSelected([...selectedAtendidos, novo as Atendido]);
+	});
 
 	function removeAtendido(atendidoId: number) {
 		selectedAtendidos = selectedAtendidos.filter((a) => a.id !== atendidoId);
@@ -171,17 +186,31 @@
 			</Card.Description>
 		</Card.Header>
 		<Card.Content class="space-y-4">
-			<AtendidoSelectorDialog
-				{form}
-				name="atendidos_ids"
-				bind:selectedAtendidosIds={$formData.atendidos_ids}
-				onSelect={handleAtendidosSelected}
-			>
-				{#snippet trigger()}
-					<UserPlus class="mr-2 h-4 w-4" />
-					Adicionar Atendidos
-				{/snippet}
-			</AtendidoSelectorDialog>
+			<div class="flex flex-wrap gap-2">
+				<!-- Envolto: o campo oculto do seletor não pode virar item do flex (gap sobrando). -->
+				<div>
+					<AtendidoSelectorDialog
+						{form}
+						name="atendidos_ids"
+						bind:selectedAtendidosIds={$formData.atendidos_ids}
+						onSelect={handleAtendidosSelected}
+					>
+						{#snippet trigger()}
+							<UserPlus class="mr-2 h-4 w-4" />
+							Adicionar Atendidos
+						{/snippet}
+					</AtendidoSelectorDialog>
+				</div>
+				<Button
+					variant="outline"
+					href="/plantao/atendidos-assistidos/novo-atendido?retorno={encodeURIComponent(
+						page.url.pathname
+					)}"
+				>
+					<UserRoundPlus class="mr-2 h-4 w-4" />
+					Cadastrar novo atendido
+				</Button>
+			</div>
 
 			{#if selectedAtendidos.length > 0}
 				<div class="space-y-2">
@@ -213,14 +242,14 @@
 
 	{#if !hideSubmitButton}
 		<div class="flex justify-end gap-4">
-			<Button
-				type="button"
-				variant="outline"
-				href="/plantao/orientacoes-juridicas"
+			<BotaoVoltar
+				padrao={orientacaoId
+					? `/plantao/orientacoes-juridicas/${orientacaoId}`
+					: '/plantao/orientacoes-juridicas'}
 				onclick={() => rascunho.apagar()}
 			>
 				Cancelar
-			</Button>
+			</BotaoVoltar>
 			<Button type="submit">
 				{isCreateMode ? 'Criar Orientação Jurídica' : 'Salvar Alterações'}
 			</Button>

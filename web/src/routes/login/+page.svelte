@@ -55,7 +55,8 @@
 				toast.success('Login realizado com sucesso!');
 
 				const redirectTo = destinoInterno(page.url.searchParams.get('redirectTo'));
-				goto(redirectTo);
+				// replace: o login não vira "tela anterior" para o Voltar.
+				goto(redirectTo, { replace: true });
 			} catch (err) {
 				if (err instanceof ApiException) {
 					// 401 = e-mail não cadastrado ou senha incorreta. A API não

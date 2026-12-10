@@ -1,8 +1,8 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import AssistenciaJudiciariaForm from '#lib/forms/assistencia-judiciaria-form.svelte';
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
-	import Button from '#lib/components/ui/button/button.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -22,7 +22,7 @@
 					Cadastre um novo órgão de assistência judiciária no sistema
 				</p>
 			</div>
-			<Button variant="outline" href="/plantao/assistencias-judiciarias">Voltar</Button>
+			<BotaoVoltar padrao="/plantao/assistencias-judiciarias" />
 		</div>
 	</div>
 	<AssistenciaJudiciariaForm data={data.form} isCreateMode={true} {onError} />

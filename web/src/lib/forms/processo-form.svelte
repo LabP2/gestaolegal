@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { aposSalvar } from '#lib/navegacao.ts';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
@@ -17,7 +18,6 @@
 	import { zod4Client } from 'sveltekit-superforms/adapters';
 	import { api } from '#lib/api-client.ts';
 	import { toast } from 'svelte-sonner';
-	import { goto } from '$app/navigation';
 	import { get } from 'svelte/store';
 	import type { Caso } from '#lib/types/index.ts';
 	import type { Snippet } from 'svelte';
@@ -77,7 +77,7 @@
 				if (onUpdate) {
 					onUpdate(response);
 				} else {
-					await goto(`/processos/${response.id}`, { refreshAll: true });
+					await aposSalvar(`/processos/${response.id}`);
 				}
 			} catch (error) {
 				console.error('Processo form error:', error);

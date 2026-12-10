@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { aposSalvar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -8,7 +10,6 @@
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { api } from '#lib/api-client.ts';
 	import { toast } from 'svelte-sonner';
-	import { goto } from '$app/navigation';
 
 	let {
 		data,
@@ -46,7 +47,7 @@
 				});
 
 				toast.success('Senha alterada com sucesso!');
-				await goto(`/usuarios/${userId}`);
+				await aposSalvar(`/usuarios/${userId}`);
 			} catch (error) {
 				console.error('Password change error:', error);
 				toast.error(mensagemDeErro(error, 'Erro ao alterar senha. Por favor, tente novamente.'));
@@ -119,7 +120,7 @@
 	</Card.Root>
 
 	<div class="flex justify-end gap-4">
-		<Button type="button" variant="outline" href={`/usuarios/${userId}`}>Cancelar</Button>
+		<BotaoVoltar padrao={`/usuarios/${userId}`}>Cancelar</BotaoVoltar>
 		<Button type="submit">Alterar Senha</Button>
 	</div>
 </form>

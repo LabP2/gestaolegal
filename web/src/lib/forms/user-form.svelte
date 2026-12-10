@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { aposSalvar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { avisarErro, mensagemDeErro } from '#lib/utils/erros.ts';
@@ -27,7 +29,6 @@
 	import { fetchCepData } from '#lib/utils/cep.ts';
 	import { toast } from 'svelte-sonner';
 	import { api } from '#lib/api-client.ts';
-	import { goto } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import type { Unidade, User } from '#lib/types/index.ts';
 	import { siglaNpj } from '#lib/utils/npj.ts';
@@ -72,9 +73,7 @@
 					isCreateMode ? 'Usuário criado com sucesso!' : 'Usuário atualizado com sucesso!'
 				);
 
-				// refreshAll so the destination view reloads fresh data instead of
-				// showing the pre-edit values from SvelteKit's cached load.
-				await goto(`/usuarios/${response.id}`, { refreshAll: true });
+				await aposSalvar(`/usuarios/${response.id}`);
 			} catch (error) {
 				console.error('User form error:', error);
 				avisarErro(
@@ -481,9 +480,7 @@
 	</FormSection>
 
 	<div class="flex items-center justify-between border-t border-border pt-6">
-		<Button type="button" variant="outline" href="/usuarios" onclick={() => rascunho.apagar()}>
-			Cancelar
-		</Button>
+		<BotaoVoltar padrao="/usuarios" onclick={() => rascunho.apagar()}>Cancelar</BotaoVoltar>
 		<div class="flex gap-3">
 			{#if !isCreateMode}
 				<Form.Button type="button" variant="outline">Visualizar</Form.Button>

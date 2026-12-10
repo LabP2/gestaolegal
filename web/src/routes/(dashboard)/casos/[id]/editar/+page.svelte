@@ -1,8 +1,8 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import CasoForm from '#lib/forms/caso-form.svelte';
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
-	import Button from '#lib/components/ui/button/button.svelte';
 	import { PAPEIS_DEFERIMENTO } from '#lib/constants/user-roles.ts';
 	import { sufixoAba } from '#lib/constants/caso-abas.ts';
 	import { page } from '$app/state';
@@ -26,7 +26,7 @@
 			<h1 class="text-3xl font-bold tracking-tight">Editar Caso #{data.caso.id}</h1>
 			<p class="text-muted-foreground">Atualize as informações do caso no sistema</p>
 		</div>
-		<Button variant="outline" href={voltar}>Voltar</Button>
+		<BotaoVoltar padrao={voltar} />
 	</div>
 
 	<div class="rounded-lg border bg-card p-6">
