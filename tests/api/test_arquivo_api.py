@@ -15,6 +15,7 @@ from tests.api.conftest import (
     get_success_data,
     headers_para,
 )
+from tests.office_fixtures import pacote
 from tests.api.test_tenant_isolamento import OUTRO_EMAIL, OUTRO_SENHA
 
 
@@ -42,7 +43,9 @@ def arquivo_existe(arquivos_dir, ref: str) -> bool:
     return os.path.isfile(caminho_do_arquivo(arquivos_dir, ref))
 
 
-def _criar(client: FlaskClient, headers: dict[str, str], titulo="Regimento", nome="regimento.docx", conteudo=b"conteudo", descricao="Descrição do regimento"):
+def _criar(client: FlaskClient, headers: dict[str, str], titulo="Regimento", nome="regimento.docx", conteudo=None, descricao="Descrição do regimento"):
+    if conteudo is None:
+        conteudo = pacote(**{"[Content_Types].xml": b"<Types/>", "word/document.xml": b"<document/>"})
     data = {"titulo": titulo, "descricao": descricao, "arquivo": (BytesIO(conteudo), nome)}
     return client.post("/api/arquivo/", data=data, headers=headers, content_type="multipart/form-data")
 
@@ -84,9 +87,9 @@ class TestCriar:
         response = _criar(client, auth_headers, titulo="a" * 151)
         assert response.status_code == 400
 
-    def test_aceita_qualquer_tipo(self, client, auth_headers):
-        assert _criar(client, auth_headers, nome="planilha.xlsx").status_code == 201
-        assert _criar(client, auth_headers, nome="foto.png").status_code == 201
+    def test_aceita_tipos_permitidos(self, client, auth_headers):
+        assert _criar(client, auth_headers, nome="planilha.xlsx", conteudo=pacote(**{"[Content_Types].xml": b"<Types/>", "xl/workbook.xml": b"<workbook/>"})).status_code == 201
+        assert _criar(client, auth_headers, nome="foto.png", conteudo=b"\x89PNG\r\n\x1a\nfoto").status_code == 201
 
 
 class TestListar:
@@ -135,7 +138,7 @@ class TestEditar:
         criado = get_success_data(_criar(client, auth_headers))
         response = client.put(
             f"/api/arquivo/{criado['id']}",
-            data={"titulo": "Regimento", "arquivo": (BytesIO(b"novo"), "regimento_v2.pdf")},
+            data={"titulo": "Regimento", "arquivo": (BytesIO(b"%PDF-1.4 novo"), "regimento_v2.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
@@ -238,7 +241,7 @@ class TestTenant:
         headers_outro = headers_para(client, OUTRO_EMAIL, OUTRO_SENHA, unidade=UNIDADE_OUTRO)
 
         do_outro = get_success_data(
-            _criar(client, headers_outro, conteudo=b"sigiloso do outro NPJ")
+            _criar(client, headers_outro, conteudo=b"sigiloso do outro NPJ", nome="outro.txt")
         )
         raiz = arquivos_dir.parent.parent
         pasta_outro = raiz / str(TENANT_OUTRO) / "arquivos"
@@ -290,9 +293,49 @@ def test_arquivo_so_sai_do_disco_depois_do_commit(client, auth_headers, monkeypa
     else:
         r = client.put(
             url,
-            data={"titulo": "Regimento", "arquivo": (BytesIO(b"v2"), "v2.pdf")},
+            data={"titulo": "Regimento", "arquivo": (BytesIO(b"%PDF-1.4 v2"), "v2.pdf")},
             headers=auth_headers,
             content_type="multipart/form-data",
         )
     assert r.status_code == 200
     assert transacao_aberta == [False]
+
+
+from tests.api.test_anexo_office_api import LIMPOS, ATIVOS
+from gestaolegal.services.anexo_service import CONTEUDO_ATIVO
+
+
+@pytest.mark.parametrize(('ext', 'conteudo'), LIMPOS)
+def test_formatos_limpos_na_criacao_e_substituicao(client, auth_headers, ext, conteudo):
+    criado = get_success_data(_criar(client, auth_headers, nome='limpo' + ext, conteudo=conteudo))
+    resposta = client.put(f"/api/arquivo/{criado['id']}", headers=auth_headers,
+        data={'titulo': 'Substituído', 'arquivo': (BytesIO(conteudo), 'novo' + ext)})
+    assert resposta.status_code == 200
+    download = client.get(f"/api/arquivo/{criado['id']}/download", headers=auth_headers)
+    assert download.status_code == 200
+    assert download.data == conteudo
+
+
+RECUSADOS = [('.exe', b'MZ executavel'), ('.zip', pacote(**{'texto.txt': b'texto'})),
+             ('.pdf', b'MZ executavel'), ('.xls', b'MZ executavel'),
+             ('.xlsx', pacote(**{'texto.txt': b'texto'})), ('.ods', pacote(**{'texto.txt': b'texto'}))]
+
+
+@pytest.mark.parametrize(('ext', 'conteudo'), RECUSADOS + ATIVOS)
+def test_recusa_na_criacao_e_substituicao_preserva_original(client, auth_headers, arquivos_dir, ext, conteudo):
+    resposta = _criar(client, auth_headers, nome='recusado' + ext, conteudo=conteudo)
+    assert resposta.status_code == 400
+    if (ext, conteudo) in ATIVOS:
+        assert resposta.json['error']['message'] == CONTEUDO_ATIVO
+    assert os.listdir(arquivos_dir) == []
+    criado = get_success_data(_criar(client, auth_headers, nome='original.txt', conteudo=b'original'))
+    resposta = client.put(f"/api/arquivo/{criado['id']}", headers=auth_headers,
+        data={'titulo': 'Não deve mudar', 'arquivo': (BytesIO(conteudo), 'recusado' + ext)})
+    assert resposta.status_code == 400
+    if (ext, conteudo) in ATIVOS:
+        assert resposta.json['error']['message'] == CONTEUDO_ATIVO
+    atual = get_success_data(client.get(f"/api/arquivo/{criado['id']}", headers=auth_headers))
+    assert atual['titulo'] == criado['titulo']
+    assert atual['caminho'] == criado['caminho']
+    assert len(os.listdir(arquivos_dir)) == 1
+    assert client.get(f"/api/arquivo/{criado['id']}/download", headers=auth_headers).data == b'original'

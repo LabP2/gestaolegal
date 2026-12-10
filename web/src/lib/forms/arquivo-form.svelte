@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EXTENSOES_ACEITAS, extensao } from '#lib/components/arquivos/arquivos.ts';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { goto } from '$app/navigation';
@@ -46,6 +47,8 @@
 		if (descricao.length > DESCRICAO_MAX)
 			return toast.error(`A descrição deve ter no máximo ${DESCRICAO_MAX} caracteres`);
 		if (!isEdit && !file) return toast.error('Você precisa adicionar um arquivo');
+		if (file && !EXTENSOES_ACEITAS.includes(extensao(file.name)))
+			return toast.error(`Tipo não aceito. Aceitos: ${EXTENSOES_ACEITAS.join(', ')}`);
 		if (file && file.size > TAMANHO_MAX)
 			return toast.error('O arquivo excede o tamanho máximo de 10 MB');
 
@@ -95,14 +98,18 @@
 
 	<div class="space-y-2">
 		<Label for="arquivo-file">{isEdit ? 'Substituir arquivo' : 'Arquivo *'}</Label>
-		<Input id="arquivo-file" type="file" onchange={onFileChange} />
+		<Input
+			id="arquivo-file"
+			type="file"
+			accept={EXTENSOES_ACEITAS.join(',')}
+			onchange={onFileChange}
+		/>
 		<p class="text-sm text-muted-foreground">
 			{#if isEdit && arquivo}
 				Arquivo atual: <span class="font-medium">{arquivo.nome}</span>. Envie um novo apenas se
 				quiser substituí-lo.
-			{:else}
-				Qualquer tipo de arquivo, até 10 MB.
 			{/if}
+			Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 10 MB por arquivo.
 		</p>
 	</div>
 

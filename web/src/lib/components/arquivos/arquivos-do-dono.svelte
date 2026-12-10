@@ -8,8 +8,9 @@
 	let {
 		base,
 		visivel,
-		rotulo = 'Arquivos'
-	}: { base: string; visivel: boolean; rotulo?: string } = $props();
+		rotulo = 'Arquivos',
+		arvoreInicial = false
+	}: { base: string; visivel: boolean; rotulo?: string; arvoreInicial?: boolean } = $props();
 	let arquivos = $state<Anexo[]>([]);
 	let carregado = $state(false);
 	let erro = $state('');
@@ -21,6 +22,13 @@
 		let cancelado = false;
 		carregado = false;
 		erro = '';
+		if (arvoreInicial) {
+			arquivos = [];
+			carregado = true;
+			return () => {
+				cancelado = true;
+			};
+		}
 		api
 			.get<{ arquivos: Anexo[] }>(`${origem}/arquivos`)
 			.then((dados) => {
@@ -44,6 +52,7 @@
 		baseInicial={base}
 		rotuloInicial={rotulo}
 		{visivel}
+		{arvoreInicial}
 		podeAnexar={ANEXO_PAPEIS_ANEXAM.includes(papel)}
 		podeGerirAnexos={ANEXO_PAPEIS_GEREM.includes(papel)}
 		onArquivosChange={(lista) => (arquivos = lista)}

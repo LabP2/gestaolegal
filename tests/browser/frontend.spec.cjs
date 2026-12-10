@@ -4295,7 +4295,7 @@ test("caso abas: subir e excluir arquivo atualiza painel e contador; trocar de a
   await page.getByRole("button", { name: "Ações de abc_contrato.pdf" }).click();
   await page.getByRole("menuitem", { name: "Excluir" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Excluir" }).click();
-  await expect(page.getByText("Nenhum arquivo anexado a este caso.")).toBeVisible();
+  await expect(page.getByText("Nenhum arquivo anexado.")).toBeVisible();
   await expect(aba).toHaveText(/Arquivos\s*0/);
   expect(errors).toEqual([]);
 });
@@ -4982,8 +4982,12 @@ for (const tela of [
       arquivos.push(arquivo);
       return route.fulfill({ status: 201, json: { success: true, data: arquivo } });
     });
+    if (tela.principal === 'Atendido') await page.route('**/api/atendido/11/arvore?*', (route) => route.fulfill({ json: { success: true, data: {
+      no: '', itens: [{ chave: 'atendido:11', tipo: 'dono', dono: { tipo: 'atendido', id: 11 }, rotulo: 'Documentos pessoais', arquivos: arquivos.length, filhos: true, pode_enviar: true }], total: 1, page: 1, per_page: 50,
+    } } }));
     await page.goto(tela.rota);
     await page.getByRole('link', { name: 'Arquivos', exact: true }).click();
+    if (tela.principal === 'Atendido') await page.getByRole('button', { name: /Documentos pessoais.*arquivo/ }).click();
     await expect(page).toHaveURL(/aba=arquivos/);
     await expect(page.getByTestId('navegador-arquivos')).toBeVisible();
     await page.getByTestId('input-envio').setInputFiles({ name: 'Documento.pdf', mimeType: 'application/pdf', buffer: PDF_FALSO });
@@ -4996,6 +5000,75 @@ for (const tela of [
     await expect(linhaArquivo(page, 'Documento.pdf')).toBeVisible();
     await page.reload();
     await expect(linhaArquivo(page, 'Documento.pdf')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+
+test("árvore do atendido: abre caso e envia no processo vinculado", async ({ page }) => {
+  const { errors } = await setupArquivos(page);
+  let enviado = false;
+  const arquivos = [];
+  await page.route('**/api/atendido/11/arvore?*', (route) => {
+    const no = new URL(route.request().url()).searchParams.get('no') || '';
+    const itens = no === 'casos'
+      ? [{ chave: 'caso:21', tipo: 'dono', dono: { tipo: 'caso', id: 21 }, rotulo: 'Caso 21', arquivos: 4, filhos: true, pode_enviar: true }]
+      : [{ chave: 'casos', tipo: 'grupo', dono: null, rotulo: 'Casos', arquivos: 4, filhos: true, pode_enviar: false }];
+    return route.fulfill({ json: { success: true, data: { no, itens, total: 1, page: 1, per_page: 50 } } });
+  });
+  await page.route('**/api/caso/21/arvore?*', (route) => {
+    const no = new URL(route.request().url()).searchParams.get('no') || '';
+    const itens = no === 'processos'
+      ? [{ chave: 'processo:37', tipo: 'dono', dono: { tipo: 'processo', id: 37 }, rotulo: 'Processo vinculado', arquivos: arquivos.length, filhos: true, pode_enviar: true }]
+      : [{ chave: 'processos', tipo: 'grupo', dono: null, rotulo: 'Processos', arquivos: arquivos.length, filhos: true, pode_enviar: false }];
+    return route.fulfill({ json: { success: true, data: { no, itens, total: 1, page: 1, per_page: 50 } } });
+  });
+  await page.route('**/api/caso/21/arquivos', (route) => route.fulfill({ json: { success: true, data: { arquivos: ARQUIVOS_NAVEGADOR } } }));
+  for (const base of ['caso/21', 'processos/37']) await page.route(`**/api/${base}/pastas`, (route) => route.fulfill({ json: { success: true, data: { pastas: [] } } }));
+  await page.route('**/api/processos/37/arquivos', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { success: true, data: { arquivos } } });
+    enviado = true;
+    const arquivo = { ...arquivoFicticio(401, 'Processo.pdf'), id_processo: 37 };
+    arquivos.push(arquivo);
+    return route.fulfill({ status: 201, json: { success: true, data: arquivo } });
+  });
+  await page.goto('/plantao/atendidos-assistidos/11?aba=arquivos');
+  await expect(page.getByRole('button', { name: 'Enviar', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: /Casos.*4 arquivo/ }).click();
+  await page.getByRole('button', { name: /Caso 21.*4 arquivo/ }).click();
+  await page.getByRole('button', { name: /Processos.*0 arquivo/ }).click();
+  await page.getByRole('button', { name: /Processo vinculado.*0 arquivo/ }).click();
+  await page.getByTestId('input-envio').setInputFiles({ name: 'Processo.pdf', mimeType: 'application/pdf', buffer: PDF_FALSO });
+  await expect(linhaArquivo(page, 'Processo.pdf')).toBeVisible();
+  expect(enviado).toBe(true);
+  await page.reload();
+  await expect(linhaArquivo(page, 'Processo.pdf')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+for (const urole of ["estag_direito", "colab_ext"]) {
+  test(`árvore do atendido: ${urole} não vê grupo de processos sem acesso`, async ({ page }) => {
+    const { errors } = await setupArquivos(page, { urole, arquivos: [] });
+    await page.route('**/api/atendido/11/arvore?*', (route) => {
+      const no = new URL(route.request().url()).searchParams.get('no') || '';
+      const itens = no === 'casos'
+        ? [{ chave: 'caso:21', tipo: 'dono', dono: { tipo: 'caso', id: 21 }, rotulo: 'Caso 21', arquivos: 0, filhos: true, pode_enviar: true }]
+        : [{ chave: 'casos', tipo: 'grupo', dono: null, rotulo: 'Casos', arquivos: 0, filhos: true, pode_enviar: false }];
+      return route.fulfill({ json: { success: true, data: { no, itens, total: 1, page: 1, per_page: 50 } } });
+    });
+    await page.route('**/api/caso/21/arvore?*', route => route.fulfill({ json: { success: true, data: {
+      no: '', itens: [{ chave: 'eventos', tipo: 'grupo', dono: null, rotulo: 'Eventos', arquivos: 0, filhos: true, pode_enviar: false }], total: 1, page: 1, per_page: 50
+    } } }));
+    await page.route('**/api/caso/21/pastas', route => route.fulfill({ json: { success: true, data: { pastas: [] } } }));
+    await page.goto('/plantao/atendidos-assistidos/11?aba=arquivos');
+    await expect(page.getByRole('button', { name: /Processos sem caso/ })).toHaveCount(0);
+    await page.getByRole('button', { name: /Casos.*0 arquivo/ }).click();
+    await page.getByRole('button', { name: /Caso 21.*0 arquivo/ }).click();
+    await expect(page.getByRole('button', { name: /Eventos.*0 arquivo/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Processos.*arquivo/ })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('button', { name: /Eventos.*0 arquivo/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Processos.*arquivo/ })).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 }
@@ -5119,5 +5192,26 @@ test("office: inputs e mensagens de anexos incluem planilhas e apresentações",
   }}}));
   await page.goto('/casos/21/eventos/7/editar');
   await conferir(page.locator('input[name=arquivos]'));
+  expect(errors).toEqual([]);
+});
+
+test('arquivos gerais: criação e substituição mostram tipos e recusam extensão proibida', async ({ page }) => {
+  const { errors } = await setup(page);
+  await page.route('**/api/arquivo/91', route => route.fulfill({json:{success:true,data:{
+    id:91,titulo:'Regimento',descricao:'',nome:'regimento.pdf',criado_por:{id:1,nome:'Admin'}
+  }}}));
+  for (const tela of ['/arquivos/cadastrar-arquivo','/arquivos/91/editar']) {
+    await page.goto(tela);
+    const input=page.locator('#arquivo-file');
+    const aceitas=(await input.getAttribute('accept')).split(',');
+    for (const ext of ['.pdf','.xls','.xlsx','.ods','.pptx','.odp']) expect(aceitas).toContain(ext);
+    for (const ext of ['.exe','.zip','.xlsm','.docm','.pptm']) expect(aceitas).not.toContain(ext);
+    await expect(page.getByText(/Tipos aceitos:/)).toBeVisible();
+    await page.locator('#arquivo-titulo').fill('Arquivo de teste');
+    await input.setInputFiles({name:'programa.exe',mimeType:'application/octet-stream',buffer:Buffer.from('MZ')});
+    await page.getByRole('button',{name:tela.includes('editar')?'Salvar':'Cadastrar',exact:true}).click();
+    await expect(page.getByText(/Tipo não aceito\. Aceitos:/)).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(tela);
+  }
   expect(errors).toEqual([]);
 });

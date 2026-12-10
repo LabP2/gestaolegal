@@ -255,3 +255,14 @@ from gestaolegal.services.anexo_politicas import POLITICAS_ANEXO
 from gestaolegal.services.anexo_service import AnexoService
 registrar_rotas_anexos(atendido_controller, POLITICAS_ANEXO["atendido"],
                        lambda: AnexoService(POLITICAS_ANEXO["atendido"]))
+
+
+@atendido_controller.route("/<int:id>/arvore", methods=["GET"])
+@authenticated
+def arvore_arquivos(id: int):
+    from gestaolegal.services.anexo_arvore_service import AnexoArvoreService
+    _exigir_atendido(id)
+    page = max(request.args.get("page", default=1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", default=50, type=int), 1), 100)
+    return success_response(data=AnexoArvoreService().atendido(
+        id, request.args.get("no", ""), PageParams(page=page, per_page=per_page)))
