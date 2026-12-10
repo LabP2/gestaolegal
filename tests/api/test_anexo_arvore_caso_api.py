@@ -37,7 +37,7 @@ def test_participante_filtro_e_contador(client, app, auth_headers, caso_id, proc
     if papel in ('estag_direito', 'colab_ext'):
         assert lista()['total'] == 0
         nos = get_success_data(client.get(rota, headers=headers))['itens']
-        assert next(n for n in nos if n['chave'] == 'processos')['arquivos'] == 0
+        assert not any(n['chave'] == 'processos' for n in nos)
         assert client.get(f'/api/processos/{processo_id}/arquivos', headers=headers).status_code == 404
         with app.app_context(), sem_tenant('teste: vincular participante'):
             session = get_session()

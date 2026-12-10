@@ -284,7 +284,7 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("GET", "/api/arquivo/"): Rota("colecao"),
     ("POST", "/api/arquivo/"): Rota(
         "escrita",
-        form=lambda _: {"titulo": "Outro", "arquivo": (BytesIO(b"x"), "outro.docx")},
+        form=lambda _: {"titulo": "Outro", "arquivo": (BytesIO(b"x"), "outro.txt")},
     ),
     ("GET", "/api/arquivo/<int:id>"): Rota("id", {"id": "arquivo"}),
     ("PUT", "/api/arquivo/<int:id>"): Rota("id", {"id": "arquivo"}, form=lambda _: {"titulo": "Alterado"}),
@@ -404,6 +404,7 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("DELETE", "/api/orientacao_juridica/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
         "id", {"dono_id": "orientacao", "pasta_id": "pasta_caso"}
     ),
+    ("GET", "/api/atendido/<int:id>/arvore"): Rota("id", {"id": "atendido"}),
     ("GET", "/api/atendido/<int:dono_id>/arquivos"): Rota("id", {"dono_id": "atendido"}),
     ("POST", "/api/atendido/<int:dono_id>/arquivos"): Rota("id", {"dono_id": "atendido"}, form=_pdf),
     ("PUT", "/api/atendido/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota(
@@ -809,7 +810,7 @@ def _criar_dados_da_daj(client: FlaskClient, h: dict[str, str]) -> Ids:
     ids["arquivo"] = _ok(
         client.post(
             "/api/arquivo/",
-            data={"titulo": f"{MARCA} arquivo", "descricao": MARCA, "arquivo": (BytesIO(b"daj"), "daj.docx")},
+            data={"titulo": f"{MARCA} arquivo", "descricao": MARCA, "arquivo": (BytesIO(b"daj"), "daj.txt")},
             headers=h,
             content_type="multipart/form-data",
         )

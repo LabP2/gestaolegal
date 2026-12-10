@@ -65,6 +65,7 @@
 		casoId = 0,
 		baseInicial,
 		rotuloInicial = 'Arquivos',
+		arvoreInicial = false,
 		podeAnexar,
 		podeGerirAnexos: podeGerirInicial,
 		visivel = true,
@@ -74,6 +75,7 @@
 		casoId?: number;
 		baseInicial?: string;
 		rotuloInicial?: string;
+		arvoreInicial?: boolean;
 		podeAnexar: boolean;
 		podeGerirAnexos: boolean;
 		visivel?: boolean;
@@ -126,7 +128,8 @@
 		chave?: string;
 	};
 	const raiz = $derived<Segmento>({
-		tipo: 'dono',
+		tipo: arvoreInicial ? 'no' : 'dono',
+		chave: '',
 		id: casoId,
 		rotulo: rotuloInicial,
 		base: baseRaiz
@@ -149,6 +152,7 @@
 
 	let movendoPasta = $state<PastaCaso | null>(null);
 	let pastasCarregadas = $state(false);
+	let basePastas = $state('');
 	let pastas = $state<PastaCaso[]>([]);
 	let editandoPasta = $state<{ id: number | null; nome: string } | null>(null);
 	let salvandoPasta = $state(false);
@@ -247,9 +251,9 @@
 		const rodada = ++carregamento;
 		arvore = null;
 		try {
-			if (no !== null || (base === baseRaiz && baseRaiz.startsWith('caso/') && pasta === 'caso')) {
+			if (no !== null || (base.startsWith('caso/') && pasta === 'caso')) {
 				const dados = await api.get<Arvore>(
-					`${baseRaiz}/arvore?no=${encodeURIComponent(no ?? '')}&page=${pagina}`
+					`${base.startsWith('caso/') ? base : baseRaiz}/arvore?no=${encodeURIComponent(no ?? '')}&page=${pagina}`
 				);
 				if (rodada !== carregamento) return;
 				arvore = dados;
@@ -262,13 +266,14 @@
 				? []
 				: ((await api.get<{ pastas: PastaCaso[] }>(`${base}/pastas`)).pastas ?? []);
 			const as =
-				base === baseRaiz
+				base === baseRaiz && !arvoreInicial
 					? (cache[base] ?? arquivos)
 					: (await api.get<{ arquivos: ArquivoCaso[] }>(`${base}/arquivos`)).arquivos;
 			if (rodada !== carregamento) return;
 			pastas = ps;
 			cache[base] = as;
 			pastasCarregadas = true;
+			basePastas = base;
 		} catch (err) {
 			if (rodada === carregamento) toast.error(mensagemDeErro(err, 'Erro ao carregar arquivos'));
 		}
@@ -312,7 +317,13 @@
 					(!s.base || /^(caso|evento|processos|orientacao_juridica|atendido)\/\d+$/.test(s.base))
 			)
 		) {
-			caminho = [raiz, ...destino];
+			const lido: Segmento[] = [raiz, ...destino];
+			const dono = lido.findLastIndex((s) => s.tipo === 'dono');
+			const ultima = lido.at(-1);
+			caminho =
+				ultima?.tipo === 'pasta' && basePastas === lido[dono]?.base
+					? caminhoDaPasta(Number(ultima.id), lido.slice(0, dono + 1))
+					: lido;
 		} else if (typeof destino === 'number' && pastasCarregadas)
 			caminho = caminhoDaPasta(destino, [raiz]);
 		else caminho = [raiz];
@@ -335,7 +346,10 @@
 	function abrirNo(no: NoArvore) {
 		const atual = caminho.length ? caminho : [raiz];
 		if (no.dono) {
-			const prefixo = no.dono.tipo === 'processo' ? 'processos' : no.dono.tipo;
+			const prefixo =
+				({ processo: 'processos', orientacao: 'orientacao_juridica' } as Record<string, string>)[
+					no.dono.tipo
+				] ?? no.dono.tipo;
 			navegar([
 				...atual,
 				{
@@ -513,7 +527,7 @@
 		if (ids.length === 1) return baixar(ids[0]);
 		return salvarBlob(
 			`${baseAtual}/arquivos/zip?ids=${[...selecionados].join(',')}`,
-			`caso-${casoId}-arquivos.zip`
+			`${baseAtual.replace('/', '-')}-arquivos.zip`
 		);
 	}
 
@@ -1146,7 +1160,7 @@
 					{:else if pastas.length}
 						<p>Nenhum arquivo fora das pastas.</p>
 					{:else}
-						<p>Nenhum arquivo anexado a este caso.</p>
+						<p>Nenhum arquivo anexado.</p>
 						{#if podeEnviar}<p>Arraste arquivos para cá ou use “Enviar”.</p>{/if}
 					{/if}
 				</div>

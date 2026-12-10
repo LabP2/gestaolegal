@@ -2,7 +2,6 @@ import logging
 import os
 from typing import Any, cast
 
-from flask import current_app
 from werkzeug.datastructures import FileStorage
 
 from gestaolegal.common import PageParams, PaginatedResult
@@ -11,15 +10,12 @@ from gestaolegal.exceptions import NotFoundException, ValidationException
 from gestaolegal.models.arquivo import Arquivo
 from gestaolegal.repositories.arquivo_repository import ArquivoRepository
 from gestaolegal.services import private_file_storage
+from gestaolegal.services.anexo_service import AnexoService
 from gestaolegal.utils.tempo import agora_utc
 
 logger = logging.getLogger(__name__)
 
 ARQUIVOS_CATEGORIA = "arquivos"
-
-
-def _max_arquivo_bytes() -> int:
-    return int(current_app.config["MAX_CONTENT_LENGTH"])
 
 
 TITULO_MAX = 150
@@ -29,7 +25,7 @@ DESCRICAO_MAX = 8000
 class ArquivoService:
     """Arquivos gerais da organização (módulo "Arquivos" da v2).
 
-    Qualquer tipo de arquivo é aceito, até 10 MB. O arquivo mora na raiz
+    Usa os mesmos tipos e validação dos anexos, até 10 MB. O arquivo mora na raiz
     privada (categoria "arquivos") e `caminho` guarda a **referência relativa**
     à categoria, nunca um caminho absoluto; o nome original fica em `nome`,
     para o download.
@@ -172,15 +168,9 @@ class ArquivoService:
     def _validar_arquivo(file: FileStorage | None) -> None:
         if file is None or not file.filename:
             raise ValidationException("Você precisa adicionar um arquivo", field="arquivo")
-        file.stream.seek(0, os.SEEK_END)
-        size = file.stream.tell()
         file.stream.seek(0)
-        if size == 0:
+        vazio = not file.stream.read(1)
+        file.stream.seek(0)
+        if vazio:
             raise ValidationException("O arquivo está vazio", field="arquivo")
-        limite = _max_arquivo_bytes()
-        if size > limite:
-            raise ValidationException(
-                f"O arquivo excede o tamanho máximo de {limite // (1024 * 1024)} MB",
-                field="arquivo",
-            )
-
+        AnexoService._validar_anexo(file)

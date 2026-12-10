@@ -737,5 +737,6 @@
 <ArquivosDoDono
 	base={`atendido/${atendido.id}`}
 	visivel={abaArquivos}
-	rotulo="Documentos pessoais"
+	rotulo="Arquivos"
+	arvoreInicial={true}
 />
