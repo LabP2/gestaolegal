@@ -1,0 +1,43 @@
+# Operar com -p antivirus (também protege contra COMPOSE_PROJECT_NAME no .env).
+name: antivirus
+services:
+  clamd:
+    image: clamav/clamav:1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+    restart: unless-stopped
+    mem_limit: 4g
+    mem_reservation: 3g
+    environment:
+      TZ: UTC
+      FRESHCLAM_CHECKS: "12"
+      CLAMD_STARTUP_TIMEOUT: "900"
+    networks: [default, antivirus]
+    volumes:
+      - clamav_db:/var/lib/clamav
+    configs:
+      - source: clamd_config
+        target: /etc/clamav/clamd.conf
+      - source: freshclam_config
+        target: /etc/clamav/freshclam.conf
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+
+volumes:
+  clamav_db:
+    name: antivirus_clamav_db
+
+networks:
+  # Saída exclusiva do scanner para atualizações do FreshClam.
+  default:
+  antivirus:
+    name: clamav_shared
+    internal: true
+
+configs:
+  clamd_config:
+    file: ../../docker/clamav/clamd.conf
+  freshclam_config:
+    file: ../../docker/clamav/freshclam.conf

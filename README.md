@@ -367,6 +367,13 @@ docker compose -f docker-compose.dev.yml up -d --build djen-worker
 
 ---
 
+## Antivírus compartilhado
+
+Em produção/QA, suba a [stack independente antivirus](deploy/antivirus/README.md)
+antes do Gestão Legal. Ela mantém o scanner, a base e a rede `clamav_shared`;
+deploys das aplicações não reiniciam o antivírus. Desenvolvimento continua com
+`make up` em um comando.
+
 ## Releases
 
 O número é `3.5.<PR>`: o último termo é o número do PR de versão, que é o último

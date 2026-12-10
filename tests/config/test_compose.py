@@ -24,11 +24,11 @@ def render(tmp_path):
                       'MYSQL_VOLUME_NAME=gestaolegal_mysql_data\n'
                       'UPLOADS_VOLUME_NAME=gestaolegal_uploads\nDB_PORT=3336\n')
 
-    def run(file, *args):
+    def run(file, *args, env=None):
         result = subprocess.run(['docker', 'compose', '--project-directory', str(tmp_path),
                                  '--env-file', str(config), '-f', str(ROOT / file),
                                  *args, 'config', '--format', 'json'],
-                                env=environment, capture_output=True, text=True)
+                                env={**environment, **(env or {})}, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)
     return run
@@ -81,7 +81,7 @@ def test_worker_modelos_em_ambos_composes(render):
         assert worker['environment']['DB_HOST'] == 'db'
 
 
-@pytest.mark.parametrize('file', ['docker-compose.yml', 'docker-compose.dev.yml'])
+@pytest.mark.parametrize('file', ['deploy/antivirus/compose.yml', 'docker-compose.dev.yml'])
 def test_antivirus_isolamento_recursos_e_prontidao(render, file):
     model = render(file)
     scanner = model['services']['clamd']
@@ -95,8 +95,46 @@ def test_antivirus_isolamento_recursos_e_prontidao(render, file):
     assert scanner['healthcheck']['test'] == ['CMD', 'clamdcheck.sh']
     assert len(scanner['configs']) == 2
     assert all(v['target'] != '/data/gestaolegal/uploads' for v in scanner['volumes'])
-    assert model['services']['api']['depends_on']['clamd']['condition'] == 'service_healthy'
+    if file == 'docker-compose.dev.yml':
+        assert model['services']['api']['depends_on']['clamd']['condition'] == 'service_healthy'
+    else:
+        assert model['name'] == 'antivirus'
+        assert model['networks']['antivirus']['name'] == 'clamav_shared'
+        assert not model['networks']['default'].get('internal', False)
+        assert model['volumes']['clamav_db']['name'] == 'antivirus_clamav_db'
+        assert not model['volumes']['clamav_db'].get('external', False)
     for name, service in model['services'].items():
         if name not in ('api', 'clamd'):
             assert 'clamd' not in service.get('depends_on', {})
             assert 'antivirus' not in service.get('networks', {})
+
+
+def test_implantacao_consumidora_do_antivirus_compartilhado(render):
+    model = render('docker-compose.yml')
+    assert 'clamd' not in model['services']
+    assert 'clamav_db' not in model['volumes']
+    assert not model.get('configs')
+    assert model['networks']['antivirus']['name'] == 'clamav_shared'
+    assert model['networks']['antivirus']['external'] is True
+    api = model['services']['api']
+    assert set(api['networks']) == {'default', 'antivirus'}
+    assert api['environment']['CLAMAV_HOST'] == 'clamd'
+    assert api['environment']['CLAMAV_PORT'] == '3310'
+    assert 'clamd' not in api['depends_on']
+    for name, service in model['services'].items():
+        if name != 'api':
+            assert 'antivirus' not in service.get('networks', {})
+
+
+def test_antivirus_limites_e_reload_concorrente():
+    config = (ROOT / 'docker/clamav/clamd.conf').read_text().splitlines()
+    for directive in ('MaxThreads 4', 'MaxQueue 8', 'StreamMaxLength 100M',
+                      'MaxFileSize 100M', 'ConcurrentDatabaseReload yes'):
+        assert directive in config
+
+
+def test_implantacao_aceita_endpoint_configurado(render):
+    model = render('docker-compose.yml', env={'CLAMAV_HOST': 'scanner-alternativo',
+                                             'CLAMAV_PORT': '13310'})
+    assert model['services']['api']['environment']['CLAMAV_HOST'] == 'scanner-alternativo'
+    assert model['services']['api']['environment']['CLAMAV_PORT'] == '13310'

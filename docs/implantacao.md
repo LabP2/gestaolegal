@@ -17,7 +17,10 @@ O Compose da fusão pertence ao repositório `gestaolegal-fusao`.
 3. Apenas para uma instalação vazia, crie os dois volumes com `docker volume
    create NOME`. Um volume existente deve ser reutilizado, nunca substituído por
    um vazio. O Compose não cria os volumes de implantação automaticamente.
-4. Execute `docker compose -f docker-compose.yml config --quiet`, depois
+4. Suba primeiro a [stack independente do antivírus](../deploy/antivirus/README.md)
+   e aguarde healthy. Ela cria a rede interna `clamav_shared`, externa ao Compose
+   da aplicação. Provisionar também `SECURITY_LOG_VOLUME_NAME` para os logs.
+   Execute `docker compose -f docker-compose.yml config --quiet`, depois
    `docker compose -f docker-compose.yml pull` e
    `docker compose -f docker-compose.yml up -d`.
 5. Configure o proxy HTTPS do servidor para `127.0.0.1:WEB_PORT` (padrão 5001).
@@ -65,7 +68,8 @@ Referência conferida por SSH em 24/10/2026:
 
 A nova configuração preserva os volumes, mas troca os serviços pelos nomes
 `web`, `api`, `db`, `migrate`, `mailpit` e `adminer`, sem nomes globais de
-containers e sem uma rede global. O Nginx encontra o serviço `api` diretamente.
+containers e com a rede compartilhada `clamav_shared` apenas para o antivírus.
+O Nginx encontra o serviço `api` diretamente.
 
 **Faça a transição somente depois da fusão/carga em andamento e em janela
 combinada. Não execute estes passos enquanto outro operador estiver atuando.**
@@ -87,7 +91,8 @@ combinada. Não execute estes passos enquanto outro operador estiver atuando.**
 4. Ainda com o arquivo antigo em `/opt/gestaolegal`, execute nessa pasta
    `docker compose -f docker-compose.yml down` **sem `-v`**. Isso remove os
    containers `qa_*`, evitando dois MySQL acessando o mesmo volume.
-5. Instale os arquivos preparados, mantendo os backups protegidos. Suba com
+5. Instale os arquivos preparados, mantendo os backups protegidos. Prepare a
+   stack antivirus conforme seu README antes da aplicação. Suba com
    `docker compose -f docker-compose.yml up -d`.
 6. Confira a saída de `migrate`, saúde do banco, acesso pelo domínio, login,
    contagens de dados e download de anexos. Ajuste automações que usavam nomes
