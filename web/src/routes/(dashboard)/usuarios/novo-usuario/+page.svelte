@@ -1,8 +1,8 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import UserForm from '#lib/forms/user-form.svelte';
 	import type { PageProps } from './$types';
 	import { toast } from 'svelte-sonner';
-	import Button from '#lib/components/ui/button/button.svelte';
 
 	let { data }: PageProps = $props();
 	const { me } = $derived(data);
@@ -18,7 +18,7 @@
 						<h1 class="text-3xl font-bold tracking-tight text-foreground">Novo Usuário</h1>
 						<p class="mt-2 text-muted-foreground">Cadastre um novo usuário no sistema</p>
 					</div>
-					<Button variant="outline" href="/usuarios">Voltar</Button>
+					<BotaoVoltar padrao="/usuarios" />
 				</div>
 			</div>
 			<UserForm data={data.form} isCreateMode={true} />

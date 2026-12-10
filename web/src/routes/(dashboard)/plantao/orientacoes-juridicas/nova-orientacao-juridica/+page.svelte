@@ -1,8 +1,8 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import OrientacaoJuridicaForm from '#lib/forms/orientacao-juridica-form.svelte';
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
-	import Button from '#lib/components/ui/button/button.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -18,7 +18,7 @@
 				<h1 class="text-3xl font-bold tracking-tight text-foreground">Nova Orientação Jurídica</h1>
 				<p class="mt-2 text-muted-foreground">Cadastre uma nova orientação jurídica no sistema</p>
 			</div>
-			<Button variant="outline" href="/plantao/orientacoes-juridicas">Voltar</Button>
+			<BotaoVoltar padrao="/plantao/orientacoes-juridicas" />
 		</div>
 	</div>
 	<OrientacaoJuridicaForm data={data.form} isCreateMode={true} {onError} />

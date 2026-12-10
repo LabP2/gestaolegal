@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { aposSalvar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import { untrack } from 'svelte';
@@ -18,7 +20,6 @@
 	import { fetchCepData } from '#lib/utils/cep.ts';
 	import { toast } from 'svelte-sonner';
 	import { api } from '#lib/api-client.ts';
-	import { goto } from '$app/navigation';
 	import type { Atendido } from '#lib/types/index.ts';
 	import { siglaNpj, vinculoInstituicao } from '#lib/utils/npj.ts';
 
@@ -29,7 +30,8 @@
 		onError,
 		onUpdate,
 		legacyOriginal,
-		hideSubmitButton = false
+		hideSubmitButton = false,
+		cancelarPara = '/plantao/atendidos-assistidos'
 	}: {
 		data: any;
 		isCreateMode?: boolean;
@@ -38,6 +40,8 @@
 		onUpdate?: (responseData: any) => void;
 		hideSubmitButton?: boolean;
 		legacyOriginal?: Record<string, unknown>;
+		/** Destino do Cancelar quando não há tela anterior do app. */
+		cancelarPara?: string;
 	} = $props();
 
 	const original = untrack(() => legacyOriginal);
@@ -84,9 +88,7 @@
 				if (onUpdate) {
 					onUpdate(response);
 				} else {
-					// refreshAll so the destination view reloads fresh data instead of
-					// showing the pre-edit values from SvelteKit's cached load.
-					await goto(`/plantao/atendidos-assistidos/${response.id}`, { refreshAll: true });
+					await aposSalvar(`/plantao/atendidos-assistidos/${response.id}`);
 				}
 			} catch (error) {
 				console.error('Atendido form error:', error);
@@ -485,14 +487,7 @@
 
 	{#if !hideSubmitButton}
 		<div class="flex justify-end gap-4">
-			<Button
-				type="button"
-				variant="outline"
-				href="/plantao/atendidos-assistidos"
-				onclick={() => rascunho.apagar()}
-			>
-				Cancelar
-			</Button>
+			<BotaoVoltar padrao={cancelarPara} onclick={() => rascunho.apagar()}>Cancelar</BotaoVoltar>
 			<Button type="submit">
 				{isCreateMode ? 'Criar Atendido' : 'Salvar Alterações'}
 			</Button>

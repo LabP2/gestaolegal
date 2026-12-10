@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { aposSalvar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { EXTENSOES_ACEITAS } from '#lib/components/arquivos/arquivos.ts';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
@@ -26,7 +28,6 @@
 	import { enviarAnexosEvento } from '#lib/utils/anexos-evento.ts';
 	import { CASO_PAPEIS_ANEXAM } from '#lib/types/caso.ts';
 	import { ApiException } from '#lib/types/index.ts';
-	import { goto } from '$app/navigation';
 
 	let { data }: PageProps = $props();
 	const { evento, caso } = $derived(data);
@@ -99,7 +100,7 @@
 
 				rascunho.apagar();
 				toast.success('Evento atualizado com sucesso!');
-				await goto(`/casos/${caso.id}/eventos/${evento.id}`, { refreshAll: true });
+				await aposSalvar(`/casos/${caso.id}/eventos/${evento.id}`);
 			} catch (err) {
 				if (err instanceof ApiException) {
 					toast.error(err.message);
@@ -178,7 +179,7 @@
 				/ {getTipoLabel(evento.tipo)}
 			</p>
 		</div>
-		<Button variant="outline" href="/casos/{caso.id}/eventos/{evento.id}">Voltar</Button>
+		<BotaoVoltar padrao="/casos/{caso.id}/eventos/{evento.id}" />
 	</div>
 
 	<Card.Root>
@@ -300,14 +301,12 @@
 				</div>
 
 				<div class="flex justify-end gap-2">
-					<Button
-						type="button"
-						variant="outline"
-						href="/casos/{caso.id}/eventos/{evento.id}"
+					<BotaoVoltar
+						padrao="/casos/{caso.id}/eventos/{evento.id}"
 						onclick={() => rascunho.apagar()}
 					>
 						Cancelar
-					</Button>
+					</BotaoVoltar>
 					<Button disabled={enviando} type="submit">Salvar Alterações</Button>
 				</div>
 			</form>

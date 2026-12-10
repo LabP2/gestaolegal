@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import {
 		Card,
@@ -103,7 +104,7 @@
 
 					<div class="flex gap-2 pt-4">
 						<Button type="submit" class="flex-1">Alterar Senha</Button>
-						<Button type="button" variant="outline" href={`/usuarios/eu`}>Cancelar</Button>
+						<BotaoVoltar padrao={`/usuarios/eu`}>Cancelar</BotaoVoltar>
 					</div>
 				</div>
 			</form>

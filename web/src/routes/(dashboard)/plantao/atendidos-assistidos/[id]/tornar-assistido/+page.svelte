@@ -1,8 +1,8 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import AssistidoForm from '#lib/forms/assistido-form.svelte';
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
-	import Button from '#lib/components/ui/button/button.svelte';
 	import * as Card from '#lib/components/ui/card/index.ts';
 
 	let { data }: { data: PageData } = $props();
@@ -22,7 +22,7 @@
 						Complete as informações para tornar {data.atendido.nome} um assistido
 					</p>
 				</div>
-				<Button variant="outline" href="/plantao/atendidos-assistidos">Voltar</Button>
+				<BotaoVoltar padrao="/plantao/atendidos-assistidos" />
 			</div>
 		</div>
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { aposSalvar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import DadosJuridicosForm from './dados-juridicos-form.svelte';
@@ -15,7 +17,6 @@
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { api } from '#lib/api-client.ts';
 	import { toast } from 'svelte-sonner';
-	import { goto } from '$app/navigation';
 	import type { Atendido } from '#lib/types/index.ts';
 
 	let {
@@ -59,7 +60,7 @@
 				if (onUpdate) {
 					onUpdate(response);
 				} else {
-					await goto('/plantao/atendidos-assistidos');
+					await aposSalvar('/plantao/atendidos-assistidos');
 				}
 			} catch (error) {
 				console.error('Assistido form error:', error);
@@ -426,14 +427,9 @@
 	{/if}
 
 	<div class="flex justify-end gap-4">
-		<Button
-			type="button"
-			variant="outline"
-			href="/plantao/atendidos-assistidos"
-			onclick={() => rascunho.apagar()}
-		>
+		<BotaoVoltar padrao="/plantao/atendidos-assistidos" onclick={() => rascunho.apagar()}>
 			Cancelar
-		</Button>
+		</BotaoVoltar>
 		<Button type="submit">Salvar {isAssistido ? 'Alterações' : 'Assistido'}</Button>
 	</div>
 </form>

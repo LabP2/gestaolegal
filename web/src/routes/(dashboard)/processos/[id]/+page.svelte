@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { page } from '$app/state';
 	import Abas from '#lib/components/abas.svelte';
 	import ArquivosDoDono from '#lib/components/arquivos/arquivos-do-dono.svelte';
@@ -18,7 +19,7 @@
 	import ParteDialog from '#lib/components/processos/parte-dialog.svelte';
 	import { partesParaApi } from '#lib/components/processos/partes-editor.svelte';
 	import { api } from '#lib/api-client.ts';
-	import { afterNavigate, goto, refreshAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import {
@@ -39,21 +40,10 @@
 
 	const semCaso = $derived(processo.id_caso === null);
 
-	// Voltar: quem chegou por outra tela do sistema volta a ela (preserva filtros da lista).
-	// Aberto direto, em nova aba ou vindo das próprias subpáginas, vai para o caso (ou a lista).
+	// Sem tela anterior do app, vai para o caso do processo (ou a lista).
 	const voltarPadrao = $derived(
 		semCaso ? '/processos' : `/casos/${processo.id_caso}?aba=processos`
 	);
-	let veioDeOutraTela = $state(false);
-	afterNavigate(({ from }) => {
-		veioDeOutraTela =
-			!!from && !from.url.pathname.startsWith(`/processos/${processo.id}`) && history.length > 1;
-	});
-	function voltar(event: MouseEvent) {
-		if (!veioDeOutraTela) return;
-		event.preventDefault();
-		history.back();
-	}
 	// Mesma régua da API: processo de caso só o admin inativa; sem caso, a gestão da unidade.
 	const podeInativar = $derived(
 		processo.status &&
@@ -184,7 +174,7 @@
 				{/if}
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<Button variant="outline" href={voltarPadrao} onclick={voltar}>Voltar</Button>
+				<BotaoVoltar padrao={voltarPadrao} />
 				{#if semCaso && processo.status && PROCESSO_PAPEIS_SEM_CASO.includes(me.urole)}
 					<VincularProcessoCaso processoId={processo.id} />
 				{/if}

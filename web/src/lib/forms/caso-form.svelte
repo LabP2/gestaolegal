@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { aposSalvar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { TAMANHO_MAXIMO } from '#lib/components/arquivos/arquivos.ts';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
@@ -25,7 +27,6 @@
 	import { api } from '#lib/api-client.ts';
 	import { ApiException } from '#lib/types/index.ts';
 	import { toast } from 'svelte-sonner';
-	import { goto } from '$app/navigation';
 	import { get } from 'svelte/store';
 	import type { Caso } from '#lib/types/index.ts';
 	import SimpleCombobox from '#lib/components/forms/simple-combobox.svelte';
@@ -152,9 +153,7 @@
 			}
 			const alvo = destino ?? `/casos/${responseData.id}`;
 			try {
-				// refreshAll so the destination view reloads fresh data instead of
-				// showing the pre-edit values from SvelteKit's cached load.
-				await goto(alvo, { refreshAll: true });
+				await aposSalvar(alvo);
 			} catch (err) {
 				console.error('Falha ao abrir o caso salvo:', err);
 				location.assign(alvo);
@@ -437,14 +436,9 @@
 	{/if}
 
 	<div class="flex items-center justify-between border-t border-border pt-6">
-		<Button
-			type="button"
-			variant="outline"
-			href={destino ?? '/casos'}
-			onclick={() => rascunho.apagar()}
-		>
+		<BotaoVoltar padrao={destino ?? '/casos'} onclick={() => rascunho.apagar()}>
 			Cancelar
-		</Button>
+		</BotaoVoltar>
 		<div class="flex gap-3">
 			<Form.Button class="min-w-[140px]">
 				{isCreateMode ? 'Criar Caso' : 'Salvar Alterações'}

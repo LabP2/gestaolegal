@@ -128,7 +128,7 @@
 		<Dialog.Footer class="sm:justify-center">
 			<Button variant="outline" onclick={() => (open = false)}>Voltar</Button>
 			<Button onclick={incluir} disabled={prioridade === null || submitting}>
-				Cadastrar e Incluir na Fila
+				Incluir na fila
 			</Button>
 		</Dialog.Footer>
 	</Dialog.Content>

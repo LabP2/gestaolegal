@@ -1,7 +1,7 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import AtendidoForm from '#lib/forms/atendido-form.svelte';
 	import AssistidoForm from '#lib/forms/assistido-form.svelte';
-	import Button from '#lib/components/ui/button/button.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 
 	let { data }: { data: any } = $props();
@@ -24,7 +24,7 @@
 						Atualize as informações de {data.atendido.nome}
 					</p>
 				</div>
-				<Button variant="outline" href="/plantao/atendidos-assistidos">Voltar</Button>
+				<BotaoVoltar padrao="/plantao/atendidos-assistidos" />
 			</div>
 		</div>
 

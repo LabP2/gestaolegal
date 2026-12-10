@@ -58,7 +58,7 @@
 </script>
 
 <div class="space-y-6">
-	<div class="flex items-center justify-between">
+	<div class="flex flex-wrap items-center justify-between gap-4">
 		<h1 class="text-3xl font-bold tracking-tight">Orientações Jurídicas</h1>
 		<Button
 			variant="default"
@@ -70,10 +70,10 @@
 	</div>
 
 	<div class="grid gap-6">
-		<div class="rounded-lg border bg-card p-6">
+		<div class="min-w-0 rounded-lg border bg-card p-6">
 			<div class="mb-4 flex items-center justify-between">
-				<div class="align-center flex w-full justify-between gap-2">
-					<div class="flex items-center gap-2">
+				<div class="align-center flex w-full flex-wrap justify-between gap-2">
+					<div class="flex flex-wrap items-center gap-2">
 						<Input
 							bind:value={filters.search}
 							ondebounceinput={() => {

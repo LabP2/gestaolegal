@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { soConsulta } from '#lib/stores/unidade.ts';
 	import type { PageData } from './$types';
 	import Button from '#lib/components/ui/button/button.svelte';
@@ -64,7 +65,7 @@
 					<p class="mt-2 text-muted-foreground">Detalhes da assistência judiciária</p>
 				</div>
 				<div class="flex gap-2">
-					<Button variant="outline" href="/plantao/assistencias-judiciarias">Voltar</Button>
+					<BotaoVoltar padrao="/plantao/assistencias-judiciarias" />
 					<Button
 						variant="default"
 						href="/plantao/assistencias-judiciarias/{assistencia.id}/editar"

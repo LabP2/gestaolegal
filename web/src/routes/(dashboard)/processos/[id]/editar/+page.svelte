@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { voltar } from '#lib/navegacao.ts';
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import ProcessoForm from '#lib/forms/processo-form.svelte';
 	import PartesEditor, {
@@ -6,9 +8,7 @@
 		type ParteEditavel
 	} from '#lib/components/processos/partes-editor.svelte';
 	import EtiquetasInput from '#lib/components/processos/etiquetas-input.svelte';
-	import { Button } from '#lib/components/ui/button/index.ts';
 	import { api } from '#lib/api-client.ts';
-	import { goto } from '$app/navigation';
 	import {
 		ApiException,
 		ETIQUETA_PAPEIS_GEREM,
@@ -67,7 +67,7 @@
 				{/if}
 			</p>
 		</div>
-		<Button variant="outline" href="/processos/{processo.id}">Voltar</Button>
+		<BotaoVoltar padrao="/processos/{processo.id}" />
 	</div>
 
 	<ProcessoForm
@@ -75,7 +75,7 @@
 		isCreateMode={false}
 		{salvar}
 		bind:partes
-		onCancel={() => goto(`/processos/${processo.id}`)}
+		onCancel={() => voltar(`/processos/${processo.id}`)}
 	>
 		{#snippet extra()}
 			<PartesEditor bind:partes />

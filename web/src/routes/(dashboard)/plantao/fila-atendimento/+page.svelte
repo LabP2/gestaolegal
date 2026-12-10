@@ -87,7 +87,7 @@
 			<p class="text-muted-foreground">Gerencie a fila de pessoas aguardando atendimento</p>
 		</div>
 		<div class="flex items-center gap-4">
-			<div class="flex items-center gap-4 text-sm">
+			<div class="flex flex-wrap items-center gap-4 text-sm">
 				<span class="flex items-center gap-1.5">
 					<span class="h-3 w-3 rounded-sm bg-orange-400"></span> Super Prioridade
 				</span>
@@ -119,7 +119,7 @@
 		</BaseSelectorDialog>
 	</div>
 
-	<div class="rounded-lg border bg-card">
+	<div class="overflow-x-auto rounded-lg border bg-card">
 		<Table.Root>
 			<Table.Header>
 				<Table.Row>
@@ -177,7 +177,7 @@
 		</div>
 
 		{#if showConcluidos}
-			<div class="rounded-lg border bg-card">
+			<div class="overflow-x-auto rounded-lg border bg-card">
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>

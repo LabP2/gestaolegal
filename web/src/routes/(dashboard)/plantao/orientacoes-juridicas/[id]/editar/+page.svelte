@@ -1,8 +1,8 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import OrientacaoJuridicaForm from '#lib/forms/orientacao-juridica-form.svelte';
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
-	import Button from '#lib/components/ui/button/button.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -27,7 +27,7 @@
 						Atualize as informações da orientação jurídica no sistema
 					</p>
 				</div>
-				<Button variant="outline" href="/plantao/orientacoes-juridicas">Voltar</Button>
+				<BotaoVoltar padrao="/plantao/orientacoes-juridicas/{data.orientacao.id}" />
 			</div>
 		</div>
 	</div>

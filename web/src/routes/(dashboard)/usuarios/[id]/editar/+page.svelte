@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import UserForm from '#lib/forms/user-form.svelte';
 	import type { PageData } from './$types';
 	import Button from '#lib/components/ui/button/button.svelte';
@@ -29,7 +30,7 @@
 							Alterar Senha
 						</Button>
 					{/if}
-					<Button variant="outline" href="/usuarios">Voltar</Button>
+					<BotaoVoltar padrao="/usuarios" />
 				</div>
 			</div>
 		</div>
