@@ -4850,7 +4850,7 @@ for (const [urole, cria, gere] of [["estag_direito", true, false], ["colab_proj"
   });
 }
 
-test("evento: salva antes de enviar pela rota genérica e repete só os anexos pendentes", async ({ page }) => {
+test("antivirus: evento: salva antes de enviar pela rota genérica e repete só os anexos pendentes", async ({ page }) => {
   const { errors } = await setup(page);
   let criados = 0;
   const arquivos = [];
@@ -4882,7 +4882,9 @@ test("evento: salva antes de enviar pela rota genérica e repete só os anexos p
     { name: 'segundo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-segundo') }
   ]);
   await dialogo.getByRole('button', { name: 'Criar Evento' }).click();
-  await expect(page.getByText('Evento salvo. Falha no envio dos anexos; tente enviar novamente.')).toBeVisible();
+  await expect(page.getByText('Evento salvo. Falha temporária')).toBeVisible();
+  await expect(dialogo.locator('input[name=arquivos]')).toHaveValue('');
+  await expect(dialogo.getByText('Anexos pendentes: segundo.pdf')).toBeVisible();
   await dialogo.getByRole('button', { name: 'Tentar enviar anexos' }).click();
   await expect(dialogo).toHaveCount(0);
   expect(criados).toBe(1);
@@ -5269,24 +5271,132 @@ test('antivirus: Sobre preserva página com status disponível ou indisponível'
   await expect(page.getByRole('heading', {name:'Sobre',exact:true})).toBeVisible();
 });
 
-test('antivirus: substituição mostra espera, preservação e libera nova tentativa', async ({page}) => {
+test('antivirus: substituição mostra espera, preservação e libera nova tentativa', async ({page}, info) => {
   await setup(page);
+  let tentativas = 0;
   let release;
   const wait = new Promise(resolve => { release=resolve; });
   await page.route('**/api/arquivo/91', async route => {
     if (route.request().method() === 'GET') return route.fulfill({json:{success:true,data:{
       id:91,titulo:'Sintetico',descricao:'',nome:'original.txt'
     }}});
+    tentativas++;
     await wait;
     return route.fulfill({status:422,json:{success:false,error:{code:'ARQUIVO_AMEACA_DETECTADA',
       message:'O arquivo foi recusado porque a verificação de segurança detectou uma ameaça. O arquivo original foi mantido.'}}});
   });
   await page.goto('/arquivos/91/editar');
-  await page.locator('#arquivo-file').setInputFiles({name:'substituto.txt',mimeType:'text/plain',buffer:Buffer.from('teste')});
+  const path = info.outputPath('substituto.txt');
+  require('node:fs').writeFileSync(path, 'teste');
+  await page.locator('#arquivo-file').setInputFiles(path);
   await page.getByRole('button',{name:'Salvar',exact:true}).click();
   await expect(page.getByRole('button',{name:'Verificando antivírus…'})).toBeDisabled();
   release();
   await expect(page.getByText(/O arquivo original foi mantido\./)).toBeVisible();
   await expect(page.getByRole('button',{name:'Salvar',exact:true})).toBeEnabled();
-  expect(await page.locator('#arquivo-file').evaluate(el => el.files[0].name)).toBe('substituto.txt');
+  await expect(page.locator('#arquivo-file')).toHaveValue('');
+  await page.locator('#arquivo-file').setInputFiles(path);
+  await page.getByRole('button',{name:'Salvar',exact:true}).click();
+  await expect.poll(() => tentativas).toBe(2);
+  await expect(page.locator('#arquivo-file')).toHaveValue('');
+});
+
+for (const status of [422, 503]) {
+  test(`antivirus: Substituir reenvia o mesmo caminho depois de ${status}`, async ({ page }, info) => {
+    await setupArquivos(page, { arquivos: [arquivoFicticio(90, 'original.pdf')] });
+    const path = info.outputPath('mesmo.pdf');
+    require('node:fs').writeFileSync(path, PDF_FALSO);
+    let tentativas = 0;
+    await page.route('**/api/caso/21/arquivos/90', route => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      tentativas++;
+      if (tentativas === 1) return route.fulfill({status,json:{success:false,error:{
+        code:status===503?'VERIFICACAO_INDISPONIVEL':'ARQUIVO_AMEACA_DETECTADA',
+        message:'Recusa sintética. O arquivo original foi mantido.'
+      }}});
+      return route.fulfill({json:{success:true,data:arquivoFicticio(90, 'mesmo.pdf')}});
+    });
+    await page.goto('/casos/21?aba=arquivos');
+    for (let tentativa=1; tentativa<=3; tentativa++) {
+      await page.getByRole('button', {name:`Ações de ${tentativa<=2?'original':'mesmo'}.pdf`}).click();
+      const chooser = page.waitForEvent('filechooser');
+      await page.getByRole('menuitem', {name:'Substituir',exact:true}).click();
+      await (await chooser).setFiles(path);
+      await expect.poll(() => tentativas).toBe(tentativa);
+      await expect(page.getByTestId('input-substituir')).toHaveValue('');
+      await expect(page.getByText('Verificando antivírus…')).toHaveCount(0);
+      if(tentativa===1) await expect(page.getByText('Recusa sintética. O arquivo original foi mantido.')).toBeVisible();
+      else await expect(linhaArquivo(page,'mesmo.pdf')).toBeVisible();
+    }
+  });
+}
+
+test('antivirus: Documentos pessoais preserva upload quando chegam GETs antigos', async ({page}) => {
+  await setup(page);
+  const antigo=arquivoFicticio(80,'preexistente.pdf');
+  const novo=arquivoFicticio(81,'novo.png');
+  let arquivos=[antigo];
+  const retidas=[];
+  let consultas=0;
+  let liberarNova;
+  const novaEspera=new Promise(resolve=>{liberarNova=resolve;});
+  await page.route('**/api/atendido/11/arvore?*', route=>route.fulfill({json:{success:true,data:{
+    no:'',itens:[{chave:'atendido:11',tipo:'dono',dono:{tipo:'atendido',id:11},rotulo:'Documentos pessoais',arquivos:1,filhos:true,pode_enviar:true}],total:1,page:1,per_page:50
+  }}}));
+  await page.route('**/api/atendido/11/pastas', route=>route.fulfill({json:{success:true,data:{pastas:[]}}}));
+  await page.route('**/api/atendido/11/arquivos', async route=>{
+    if(route.request().method()==='POST') {
+      arquivos=[antigo,novo];
+      return route.fulfill({status:201,json:{success:true,data:novo}});
+    }
+    consultas++;
+    const fotografia=[...arquivos];
+    if(consultas<=2) await new Promise(resolve=>retidas.push(resolve));
+    else await novaEspera;
+    await route.fulfill({json:{success:true,data:{arquivos:fotografia}}});
+  });
+  await page.goto('/plantao/atendidos-assistidos/11?aba=arquivos');
+  await page.getByRole('button',{name:/Documentos pessoais.*arquivo/}).click();
+  await expect.poll(()=>retidas.length).toBe(1);
+  // Outra navegação cria a segunda fotografia anterior ao upload.
+  await page.getByRole('navigation',{name:'Caminho dos arquivos'}).getByRole('button',{name:'Arquivos',exact:true}).click();
+  await page.getByRole('button',{name:/Documentos pessoais.*arquivo/}).click();
+  await expect.poll(()=>retidas.length).toBe(2);
+  await page.getByTestId('input-envio').setInputFiles({name:'novo.png',mimeType:'image/png',buffer:PNG_FALSO});
+  await expect(linhaArquivo(page,'novo.png')).toBeVisible();
+  retidas[1]();
+  await expect.poll(()=>consultas).toBe(3);
+  // A resposta velha não pode apagar o confirmado nem por um instante enquanto
+  // o GET novo é retido; depois ele reconcilia os arquivos preexistentes.
+  await expect(linhaArquivo(page,'novo.png')).toBeVisible();
+  retidas[0]();
+  await expect(linhaArquivo(page,'novo.png')).toBeVisible();
+  liberarNova();
+  await expect(linhaArquivo(page,'preexistente.pdf')).toBeVisible();
+  await expect(linhaArquivo(page,'novo.png')).toBeVisible();
+});
+
+test('antivirus: editar evento limpa seleção e repete apenas pendentes', async ({page}) => {
+  await setup(page);
+  const evento = {id:7,id_caso:21,tipo:'reuniao',descricao:'Reunião',arquivos:[],data_evento:'2026-12-10',status:true,id_criado_por:1,origem:'manual'};
+  await page.route('**/api/caso/21/eventos/7', route => route.fulfill({json:{success:true,data:evento}}));
+  const enviados = [];
+  await page.route('**/api/evento/7/arquivos', route => {
+    const nome = /filename="([^"]+)"/.exec(route.request().postDataBuffer().toString())[1];
+    enviados.push(nome);
+    if (enviados.length === 2) return route.fulfill({status:422,json:{success:false,error:{message:'Anexo recusado'}}});
+    return route.fulfill({status:201,json:{success:true,data:{id:enviados.length,nome}}});
+  });
+  await page.goto('/casos/21/eventos/7/editar');
+  await page.locator('input[name=arquivos]').setInputFiles([
+    {name:'primeiro.pdf',mimeType:'application/pdf',buffer:PDF_FALSO},
+    {name:'segundo.pdf',mimeType:'application/pdf',buffer:PDF_FALSO}
+  ]);
+  await page.getByRole('button',{name:'Salvar Alterações',exact:true}).click();
+  await expect(page.getByText('Anexo recusado',{exact:true})).toBeVisible();
+  await expect(page.locator('input[name=arquivos]')).toHaveValue('');
+  await expect(page.getByText('Anexos pendentes: segundo.pdf')).toBeVisible();
+  await page.getByRole('button',{name:'Salvar Alterações',exact:true}).click();
+  await expect(page).toHaveURL(/casos\/21\/eventos\/7$/);
+  expect(enviados).toEqual(['primeiro.pdf','segundo.pdf','segundo.pdf']);
 });

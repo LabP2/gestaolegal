@@ -199,7 +199,11 @@
 		}
 	}
 
+	// Cada gravação confirmada invalida listagens anteriores só desse dono.
+	const revisoes = new Map<string, number>();
+
 	function atualizar(nova: ArquivoCaso[], base = baseAtual) {
+		revisoes.set(base, (revisoes.get(base) ?? 0) + 1);
 		cache[base] = nova;
 		if (base === baseRaiz) onArquivosChange?.(nova);
 		for (const id of selecionados) if (!nova.some((a) => a.id === id)) selecionados.delete(id);
@@ -250,6 +254,7 @@
 
 	async function carregar(base: string, no: string | null, pagina: number) {
 		const rodada = ++carregamento;
+		const revisao = revisoes.get(base) ?? 0;
 		arvore = null;
 		try {
 			if (no !== null || (base.startsWith('caso/') && pasta === 'caso')) {
@@ -271,6 +276,12 @@
 					? (cache[base] ?? arquivos)
 					: (await api.get<{ arquivos: ArquivoCaso[] }>(`${base}/arquivos`)).arquivos;
 			if (rodada !== carregamento) return;
+			if (revisao !== (revisoes.get(base) ?? 0)) {
+				// Não apague o upload confirmado com uma fotografia antiga.
+				// Busque novamente para incluir também arquivos preexistentes.
+				void carregar(base, no, pagina);
+				return;
+			}
 			pastas = ps;
 			cache[base] = as;
 			pastasCarregadas = true;
@@ -667,6 +678,8 @@
 
 	async function aoEscolherSubstituto() {
 		const file = replaceInput.files?.[0];
+		// O File já foi capturado; libere a mesma seleção em qualquer saída.
+		replaceInput.value = '';
 		const id = substituindo;
 		if (!file || id === null) return;
 		const erro = motivoRecusa(file);
@@ -681,7 +694,6 @@
 			const atualizado = await api.put<ArquivoCaso>(`${baseAtual}/arquivos/${id}`, dados);
 			atualizar(lista.map((a) => (a.id === id ? atualizado : a)));
 			toast.success('Arquivo substituído');
-			replaceInput.value = '';
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Erro ao substituir arquivo'));
 		} finally {

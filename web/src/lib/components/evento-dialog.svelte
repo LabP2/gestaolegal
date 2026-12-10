@@ -36,6 +36,7 @@
 
 	let eventoSalvoId = $state<number | null>(null);
 	let progressoEnvio = $state('');
+	let anexosPendentes = $state<File[]>([]);
 	let enviando = $state(false);
 	const enviados = new Set<File>();
 	$effect(() => {
@@ -43,6 +44,7 @@
 			eventoSalvoId = null;
 			enviados.clear();
 			progressoEnvio = '';
+			anexosPendentes = [];
 		}
 	});
 
@@ -56,6 +58,12 @@
 				return;
 			}
 			enviando = true;
+			const selecionados = formData
+				.getAll('arquivos')
+				.filter((item): item is File => item instanceof File && Boolean(item.name));
+			if (selecionados.length) anexosPendentes = selecionados;
+			formData.delete('arquivos');
+			for (const arquivo of anexosPendentes) formData.append('arquivos', arquivo);
 			try {
 				const casoId = page.params.id;
 
@@ -101,6 +109,9 @@
 					console.error(err);
 				}
 			} finally {
+				anexosPendentes = anexosPendentes.filter((arquivo) => !enviados.has(arquivo));
+				$eventoFile = new DataTransfer().files;
+				value = '';
 				enviando = false;
 				progressoEnvio = '';
 			}
@@ -219,6 +230,7 @@
 						name="arquivos"
 						{form}
 						bind:files={$eventoFile}
+						disabled={enviando}
 						bind:value
 						type="file"
 						accept={EXTENSOES_ACEITAS.join(',')}
@@ -231,6 +243,9 @@
 				<p class="text-sm text-muted-foreground">
 					Os arquivos são verificados por antivírus antes de serem salvos.
 				</p>
+				{#if !enviando && anexosPendentes.length}
+					<p>Anexos pendentes: {anexosPendentes.map((arquivo) => arquivo.name).join(', ')}</p>
+				{/if}
 				<p role="status">{progressoEnvio}</p>
 
 				<div class="flex justify-end gap-2">
