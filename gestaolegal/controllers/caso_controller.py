@@ -394,39 +394,6 @@ def delete_evento(caso_id: int, evento_id: int):
     return success_response(message="Evento excluído com sucesso")
 
 
-@caso_controller.route(
-    "/<int:caso_id>/eventos/<int:evento_id>/download", methods=["GET"]
-)
-@authenticated
-def download_evento_file(caso_id: int, evento_id: int):
-    evento_service = EventoService()
-
-    filepath, nome = evento_service.get_evento_file_for_download(evento_id, caso_id)
-
-    return private_file_storage.aplicar_headers_download(
-        send_file(filepath, as_attachment=True, download_name=nome)
-    )
-
-
-@caso_controller.route(
-    "/<int:caso_id>/eventos/<int:evento_id>/arquivos/<int:arquivo_id>/download", methods=["GET"]
-)
-@authenticated
-def download_anexo_evento(caso_id: int, evento_id: int, arquivo_id: int):
-    filepath, nome = EventoService().get_evento_file_for_download(evento_id, caso_id, arquivo_id)
-    return private_file_storage.aplicar_headers_download(
-        send_file(filepath, as_attachment=True, download_name=nome))
-
-
-@caso_controller.route(
-    "/<int:caso_id>/eventos/<int:evento_id>/arquivos/<int:arquivo_id>", methods=["DELETE"]
-)
-@authenticated
-def delete_anexo_evento(caso_id: int, evento_id: int, arquivo_id: int):
-    EventoService().delete_arquivo(evento_id, caso_id, arquivo_id, RequestContext.get_current_user())
-    return success_response(message="Anexo excluído com sucesso")
-
-
 registrar_rotas_anexos(caso_controller, POLITICAS_ANEXO["caso"], lambda: CasoService().anexos)
 
 

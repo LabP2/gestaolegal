@@ -482,7 +482,7 @@ def test_anexos_de_eventos_do_caso(
 
     # O anexo listado é baixado pela rota do evento.
     download = client.get(
-        f"/api/caso/{caso_id}/eventos/{anexos[2]['id_evento']}/arquivos/{anexos[2]['id']}/download",
+        f"/api/evento/{anexos[2]['id_evento']}/arquivos/{anexos[2]['id']}/download",
         headers=headers,
     )
     assert download.data == PDF

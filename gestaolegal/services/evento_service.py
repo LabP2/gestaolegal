@@ -20,6 +20,7 @@ from gestaolegal.models.evento_input import EventoCreateInput, EventoUpdateInput
 from gestaolegal.models.user import UserInfo, UsuarioResumo
 from gestaolegal.services import private_file_storage
 from gestaolegal.services.anexo_service import AnexoService, EXTENSOES_ANEXO
+from gestaolegal.services.anexo_politicas import POLITICAS_ANEXO
 from gestaolegal.services.notificacao_service import NotificacaoService
 from gestaolegal.repositories.caso_repository import CasoRepository
 from gestaolegal.repositories.djen_repository import DjenComunicacaoRepository
@@ -33,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 EVENTO_CATEGORIA = "eventos"
 
-# A mesma lista do serviço genérico, inclusive os formatos de planilha.
+# A mesma lista e validação do serviço genérico.
 EXTENSOES_ANEXO_EVENTO: Final[frozenset[str]] = EXTENSOES_ANEXO
 
 
@@ -52,6 +53,7 @@ class EventoService:
 
     def __init__(self):
         self.repository = EventoRepository()
+        self.anexos = AnexoService(POLITICAS_ANEXO["evento"])
         self.user_repository = UserRepository()
         self.caso_repository = CasoRepository()
 
@@ -187,17 +189,13 @@ class EventoService:
         return evento
 
     def _carregar_arquivos(self, evento: Evento) -> None:
-        evento.arquivos = [ArquivoEvento(
-            id=row["id"], nome=private_file_storage.nome_original(row["link_arquivo"]),
-            indisponivel_origem=row["indisponivel_origem"]
-        ) for row in self.repository.listar_arquivos(evento.id)]
+        evento.arquivos = self.anexos.listar(evento.id) if evento.status else []
 
     def _salvar_arquivos(self, evento_id: int, caso_id: int,
                          arquivos: list[FileStorage], refs: list[str]) -> None:
         for arquivo in arquivos:
-            ref = private_file_storage.save(EVENTO_CATEGORIA, arquivo)
-            refs.append(ref)
-            self.repository.adicionar_arquivo(evento_id, caso_id, ref)
+            anexo = self.anexos.upload_arquivo(evento_id, arquivo)
+            refs.append(anexo.link_arquivo)
 
     def create(
         self, caso_id: int, evento_input: EventoCreateInput, criado_por_id: int,
@@ -290,69 +288,24 @@ class EventoService:
             raise ForbiddenException("Apenas o administrador ou quem criou o evento pode excluí-lo ou remover anexos")
         return evento
 
-    def _limpar_sem_referencia(self, rows: list[dict]) -> None:
-        for row in rows:
-            ref = row["link_arquivo"]
-            if ref and not self.repository.referencia_em_uso(ref):
-                self._remover_do_volume(ref, contexto="anexo de evento excluído")
-
     def delete(self, evento_id: int, caso_id: int, user: UserInfo) -> None:
         self._autorizar_exclusao(evento_id, caso_id, user)
-        rows = self.repository.listar_arquivos(evento_id)
+        arquivos = self.anexos.arquivo_repository.do_dono("id_evento", evento_id)
         try:
-            for row in rows:
-                self.repository.remover_arquivo(row["id"], evento_id)
+            for arquivo in arquivos:
+                self.anexos.arquivo_repository.delete(arquivo.id)
             self.repository.update(evento_id, {"status": False})
             self.repository.session.commit()
         except Exception:
             self.repository.session.rollback()
             raise
-        self._limpar_sem_referencia(rows)
-
-    def delete_arquivo(self, evento_id: int, caso_id: int, arquivo_id: int, user: UserInfo) -> None:
-        self._autorizar_exclusao(evento_id, caso_id, user)
-        row = next((r for r in self.repository.listar_arquivos(evento_id) if r["id"] == arquivo_id), None)
-        if row is None:
-            raise NotFoundException(resource="Anexo", resource_id=arquivo_id)
-        try:
-            self.repository.remover_arquivo(arquivo_id, evento_id)
-            self.repository.session.commit()
-        except Exception:
-            self.repository.session.rollback()
-            raise
-        self._limpar_sem_referencia([row])
-
-    def get_evento_file_for_download(
-        self, evento_id: int, caso_id: int, arquivo_id: int | None = None
-    ) -> tuple[str, str]:
-        evento = self.validate_evento_for_caso(evento_id, caso_id)
-        if not evento or not evento.status:
-            raise NotFoundException(resource="Evento", resource_id=evento_id)
-        rows = self.repository.listar_arquivos(evento_id)
-        if arquivo_id is None:
-            # Compatibilidade com links antigos apenas quando não há ambiguidade.
-            if len(rows) != 1:
-                raise ValidationException("Selecione um anexo do evento", field="arquivo")
-            row = rows[0]
-        else:
-            row = next((r for r in rows if r["id"] == arquivo_id), None)
-        if row is None:
-            raise NotFoundException(resource="Anexo", resource_id=arquivo_id)
-        if row["indisponivel_origem"]:
-            raise FileOperationException("Arquivo indisponível no acervo original", operation="download")
-        ref = row["link_arquivo"]
-        if not ref or not private_file_storage.exists(EVENTO_CATEGORIA, ref):
-            raise FileOperationException("Arquivo não encontrado no servidor", operation="download")
-        return (private_file_storage.resolve(EVENTO_CATEGORIA, ref),
-                private_file_storage.nome_original(ref))
+        for arquivo in arquivos:
+            self._remover_do_volume(arquivo.link_arquivo, contexto="evento excluído")
 
     @staticmethod
     def _validar_anexo(file: FileStorage | None) -> None:
-        """Tipo e tamanho do anexo de evento — nenhum dos dois era checado."""
-        if file is None:
-            return
-
-        AnexoService._validar_anexo(file)
+        if file is not None:
+            AnexoService._validar_anexo(file)
 
     @staticmethod
     def _remover_do_volume(ref: str | None, contexto: str) -> None:

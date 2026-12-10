@@ -365,15 +365,17 @@ ROTAS: dict[tuple[str, str], Rota] = {
         "id", {**_CASO, "evento_id": "evento"}, form=_evento
     ),
     ("DELETE", "/api/caso/<int:caso_id>/eventos/<int:evento_id>"): Rota("id", {**_CASO, "evento_id": "evento"}),
-    ("GET", "/api/caso/<int:caso_id>/eventos/<int:evento_id>/download"): Rota(
-        "id", {**_CASO, "evento_id": "evento"}
-    ),
-    ("GET", "/api/caso/<int:caso_id>/eventos/<int:evento_id>/arquivos/<int:arquivo_id>/download"): Rota(
-        "id", {**_CASO, "evento_id": "evento", "arquivo_id": "anexo_evento"}
-    ),
-    ("DELETE", "/api/caso/<int:caso_id>/eventos/<int:evento_id>/arquivos/<int:arquivo_id>"): Rota(
-        "id", {**_CASO, "evento_id": "evento", "arquivo_id": "anexo_evento"}
-    ),
+    ("GET", "/api/evento/<int:dono_id>/arquivos"): Rota("id", {"dono_id": "evento"}),
+    ("POST", "/api/evento/<int:dono_id>/arquivos"): Rota("id", {"dono_id": "evento"}, form=_pdf),
+    ("GET", "/api/evento/<int:dono_id>/arquivos/zip"): Rota("id", {"dono_id": "evento"}),
+    ("GET", "/api/evento/<int:dono_id>/arquivos/<int:arquivo_id>/download"): Rota("id", {"dono_id": "evento", "arquivo_id": "anexo_evento"}),
+    ("DELETE", "/api/evento/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota("id", {"dono_id": "evento", "arquivo_id": "anexo_evento"}),
+    ("PUT", "/api/evento/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota("id", {"dono_id": "evento", "arquivo_id": "anexo_evento"}, form=_pdf),
+    ("PATCH", "/api/evento/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota("id", {"dono_id": "evento", "arquivo_id": "anexo_evento"}, json=lambda _: {"nome": "Outro"}),
+    ("GET", "/api/evento/<int:dono_id>/pastas"): Rota("id", {"dono_id": "evento"}),
+    ("POST", "/api/evento/<int:dono_id>/pastas"): Rota("id", {"dono_id": "evento"}, json=lambda _: {"nome": "Outro"}),
+    ("PATCH", "/api/evento/<int:dono_id>/pastas/<int:pasta_id>"): Rota("id", {"dono_id": "evento", "pasta_id": "pasta_caso"}, json=lambda _: {"nome": "Outro"}),
+    ("DELETE", "/api/evento/<int:dono_id>/pastas/<int:pasta_id>"): Rota("id", {"dono_id": "evento", "pasta_id": "pasta_caso"}),
     # O usuário da DAJ é o responsável do caso: vínculo real, mas de outro NPJ.
     ("GET", "/api/caso/<int:caso_id>/responsaveis/<int:usuario_id>"): Rota(
         "id", {**_CASO, "usuario_id": "usuario"}

@@ -239,7 +239,7 @@ class AnexoService:
             AnexoEventoDoCaso(
                 id=row["id"],
                 id_evento=row["id_evento"],
-                nome=private_file_storage.nome_original(row["link_arquivo"]),
+                nome=row["nome"] or private_file_storage.nome_original(row["link_arquivo"]),
                 indisponivel_origem=row["indisponivel_origem"],
                 evento_tipo=row["evento_tipo"],
                 evento_descricao=row["evento_descricao"],
@@ -347,6 +347,8 @@ class AnexoService:
             logger.error(f"Caso not found with id: {dono_id}")
             raise NotFoundException(resource=self.politica.rotulo, resource_id=dono_id)
 
+        if RequestContext.get_current_user().urole not in self.politica.papeis_anexam:
+            raise ForbiddenException("Sem permissão para enviar arquivos")
         if id_pasta is not None:
             self._pasta_do_dono(id_pasta, dono_id)
         tamanho = self._validar_anexo(file)
@@ -448,6 +450,11 @@ class AnexoService:
         if not arquivo:
             raise NotFoundException(resource="Arquivo", resource_id=arquivo_id)
 
+        if self.politica.autor_pode_excluir:
+            self._exigir_edicao(arquivo, "gerir")
+        elif RequestContext.get_current_user().urole not in self.politica.papeis_gerem:
+            raise ForbiddenException("Sem permissão para gerir arquivos")
+
         tamanho = self._validar_anexo(file)
         nome = self._nome_livre(
             dono_id,
@@ -544,7 +551,7 @@ class AnexoService:
 
     def _exigir_edicao(self, arquivo: ArquivoCaso, acao: str):
         user = RequestContext.get_current_user()
-        autor = arquivo.id_criado_por is not None and arquivo.id_criado_por == user.id
+        autor = (arquivo.id_criado_por is not None and arquivo.id_criado_por == user.id) or self.politica.gestor_adicional(getattr(arquivo, self.politica.coluna), user.id)
         if user.urole not in self.politica.papeis_gerem and not (
             autor and user.urole in self.politica.papeis_anexam
         ):
@@ -776,6 +783,11 @@ class AnexoService:
         arquivo = self.validar_arquivo(arquivo_id, dono_id)
         if not arquivo:
             raise NotFoundException(resource="Arquivo", resource_id=arquivo_id)
+
+        if self.politica.autor_pode_excluir:
+            self._exigir_edicao(arquivo, "gerir")
+        elif RequestContext.get_current_user().urole not in self.politica.papeis_gerem:
+            raise ForbiddenException("Sem permissão para gerir arquivos")
 
         # O banco manda: o registro sai primeiro, e só depois o anexo deixa o
         # volume. Apagar o arquivo antes deixaria o registro apontando para o

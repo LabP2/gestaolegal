@@ -4,6 +4,7 @@ from .assistencia_judiciaria_controller import assistencia_judiciaria_controller
 from .atendido_controller import atendido_controller as atendido_controller_api
 from .auth_controller import auth_controller
 from .caso_controller import caso_controller
+from .evento_controller import evento_controller
 from .djen_controller import djen_controller
 from .etiqueta_controller import etiqueta_controller
 from .fila_atendimento_controller import fila_atendimento_controller
@@ -28,6 +29,7 @@ routes = [
     (user_controller, "/api/user"),
     (atendido_controller_api, "/api/atendido"),
     (caso_controller, "/api/caso"),
+    (evento_controller, "/api/evento"),
     (arquivo_controller, "/api/arquivo"),
     (notificacao_controller, "/api/notificacao"),
     (orientacao_juridica_controller_api, "/api/orientacao_juridica"),

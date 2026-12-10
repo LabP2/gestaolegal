@@ -164,7 +164,7 @@ VERIFICACOES = (MIGRADO, AUSENTE, DIVERGENTE, EXCECAO)
 TABELAS = {
     "arquivosCaso": (arquivos_caso, "link_arquivo"),  # chave de manifestos antigos; tabela física anexos
     "eventos": (eventos, "arquivo"),  # compatibilidade com manifestos anteriores
-    "arquivosEvento": (arquivos_evento, "link_arquivo"),
+    "anexos": (arquivos_evento, "link_arquivo"),  # novos IDs dos anexos de evento
     "arquivos": (arquivos, "caminho"),
 }
 """Tabela e coluna de anexo de cada origem do manifesto."""
@@ -398,11 +398,11 @@ def inventariar(conn, mapa: dict[str, str], arquivos_legado: str | None = None) 
 
     consulta = select(
         arquivos_evento.c.id, arquivos_evento.c.link_arquivo,
-        arquivos_evento.c.id_caso, eventos.c.id, eventos.c.id_caso.label("caso_evento")
-    ).select_from(arquivos_evento.outerjoin(eventos, arquivos_evento.c.id_evento == eventos.c.id))
+        eventos.c.id_caso, eventos.c.id, eventos.c.id_caso.label("caso_evento")
+    ).select_from(arquivos_evento.outerjoin(eventos, arquivos_evento.c.id_evento == eventos.c.id)).where(arquivos_evento.c.id_evento.is_not(None))
     for registro_id, referencia, id_caso, evento_id, caso_evento in conn.execute(consulta):
         itens.append(_classificar(
-            "arquivosEvento", registro_id, "link_arquivo", "eventos", referencia, mapa,
+            "anexos", registro_id, "link_arquivo", "eventos", referencia, mapa,
             orfao=evento_id is None or id_caso != caso_evento,
         ))
 
@@ -610,6 +610,8 @@ def _remover(caminho: str) -> None:
 
 
 def _valor_atual(conn, tabela: str, registro_id: int) -> str | None:
+    if tabela == "arquivosEvento":
+        raise FalhaDeItem("Os IDs de anexos de evento mudaram; gere um novo manifesto antes de aplicar")
     if tabela not in TABELAS:
         raise FalhaDeItem(f"tabela desconhecida no manifesto: {tabela!r}")
     objeto, coluna = TABELAS[tabela]

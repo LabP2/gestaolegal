@@ -41,6 +41,7 @@
 
 <AlertDialog.Root bind:open>
 	<AlertDialog.Trigger
+		type="button"
 		class={triggerClass || buttonVariants({ variant: buttonVariant, size: buttonSize })}
 		{...bloqueio}
 	>
@@ -59,7 +60,7 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{cancelText}</AlertDialog.Cancel>
-			<Button variant={buttonVariant} size={buttonSize} onclick={handleConfirm}>
+			<Button type="button" variant={buttonVariant} size={buttonSize} onclick={handleConfirm}>
 				{confirmText}
 			</Button>
 		</AlertDialog.Footer>

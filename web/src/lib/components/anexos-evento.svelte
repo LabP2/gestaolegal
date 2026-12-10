@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { CASO_PAPEIS_ANEXAM, CASO_PAPEIS_GEREM_ANEXOS } from '#lib/types/caso.ts';
 	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { api, apiFetch } from '#lib/api-client.ts';
 	import type { ArquivoEvento } from '#lib/types/evento.ts';
@@ -11,16 +12,20 @@
 		casoId,
 		eventoId,
 		arquivos,
-		podeExcluir = false
+		criadorId,
+		ativo = true,
+		usuario
 	}: {
 		casoId: number;
 		eventoId: number;
 		arquivos: ArquivoEvento[];
-		podeExcluir?: boolean;
+		criadorId: number | null;
+		ativo?: boolean;
+		usuario?: { id: number; urole: string } | null;
 	} = $props();
 	let removidos = $state<number[]>([]);
 	const visiveis = $derived(arquivos.filter((a) => !removidos.includes(a.id)));
-	const rota = $derived(`caso/${casoId}/eventos/${eventoId}/arquivos`);
+	const rota = $derived(`evento/${eventoId}/arquivos`);
 
 	async function baixar(arquivo: ArquivoEvento) {
 		try {
@@ -67,7 +72,7 @@
 				>
 					Baixar
 				</Button>
-				{#if podeExcluir}
+				{#if ativo && usuario && CASO_PAPEIS_ANEXAM.includes(usuario.urole) && (CASO_PAPEIS_GEREM_ANEXOS.includes(usuario.urole) || criadorId === usuario.id || arquivo.id_criado_por === usuario.id)}
 					<ConfirmAction
 						title="Excluir anexo?"
 						description={`O arquivo ${arquivo.nome} será removido deste evento.`}

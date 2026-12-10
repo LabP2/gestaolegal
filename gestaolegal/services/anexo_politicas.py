@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Callable, Any
 
 from gestaolegal.repositories.caso_repository import CasoRepository
+from gestaolegal.repositories.evento_repository import EventoRepository
 from gestaolegal.services.historico_service import HistoricoService
 from gestaolegal.utils.request_context import RequestContext
 
@@ -20,6 +21,22 @@ def _historico_caso(*args):
     HistoricoService().registrar(*args)
 
 
+def _evento_visivel(dono_id: int, *, envio: bool = False):
+    evento = EventoRepository().find_by_id(dono_id)
+    if evento and evento.status and _caso_visivel(evento.id_caso, envio=envio):
+        return evento
+    return None
+
+
+def _sem_historico(*args):
+    pass
+
+
+def _criador_evento(dono_id: int, user_id: int) -> bool:
+    evento = _evento_visivel(dono_id)
+    return evento is not None and evento.id_criado_por == user_id
+
+
 @dataclass(frozen=True)
 class PoliticaAnexo:
     coluna: str
@@ -29,8 +46,13 @@ class PoliticaAnexo:
     registrar: Callable[..., None]
     papeis_anexam: tuple[str, ...] = PAPEIS_ANEXAM
     papeis_gerem: tuple[str, ...] = PAPEIS_GEREM_ANEXOS
+    autor_pode_excluir: bool = False
+    gestor_adicional: Callable[[int, int], bool] = lambda dono_id, user_id: False
+    permite_pastas: bool = True
 
 
 POLITICAS_ANEXO = {
+    "evento": PoliticaAnexo("id_evento", "eventos", "Evento", _evento_visivel, _sem_historico,
+                            autor_pode_excluir=True, gestor_adicional=_criador_evento, permite_pastas=False),
     "caso": PoliticaAnexo("id_caso", "casos", "Caso", _caso_visivel, _historico_caso),
 }

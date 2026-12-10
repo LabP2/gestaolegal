@@ -18,6 +18,8 @@
 	import UserPlus from '@lucide/svelte/icons/user-plus';
 	import X from '@lucide/svelte/icons/x';
 	import { api } from '#lib/api-client.ts';
+	import { enviarAnexosEvento } from '#lib/utils/anexos-evento.ts';
+	import { CASO_PAPEIS_ANEXAM } from '#lib/types/caso.ts';
 	import { ApiException } from '#lib/types/index.ts';
 	import { toast } from 'svelte-sonner';
 	import { page } from '$app/state';
@@ -32,6 +34,17 @@
 		eventoFormData: SuperValidated<Infer<EventoCreateFormSchema>>;
 	} = $props();
 
+	let eventoSalvoId = $state<number | null>(null);
+	let progressoEnvio = $state('');
+	const enviados = new Set<File>();
+	$effect(() => {
+		if (!open) {
+			eventoSalvoId = null;
+			enviados.clear();
+			progressoEnvio = '';
+		}
+	});
+
 	const form = superForm(eventoFormData, {
 		SPA: true,
 		validators: zod4Client(eventoCreateFormSchema),
@@ -43,18 +56,34 @@
 				// Create FormData for multipart upload
 				const data = new FormData();
 				for (const [key, value] of formData.entries()) {
-					if (value !== null && value !== undefined) {
+					if (key !== 'arquivos' && key !== 'arquivo' && value !== null && value !== undefined) {
 						data.append(key, value);
 					}
 				}
 
-				await api.post(`caso/${casoId}/eventos`, data, { headers: {} });
+				if (eventoSalvoId === null) {
+					const evento = await api.post<{ id: number }>(`caso/${casoId}/eventos`, data, {
+						headers: {}
+					});
+					eventoSalvoId = evento.id;
+				}
+				await enviarAnexosEvento(
+					eventoSalvoId,
+					formData,
+					enviados,
+					(texto) => (progressoEnvio = texto)
+				);
 
 				rascunho.apagar();
 				toast.success('Evento criado com sucesso!');
 				open = false;
 				await onSuccess();
 			} catch (err) {
+				if (eventoSalvoId !== null) {
+					toast.error('Evento salvo. Falha no envio dos anexos; tente enviar novamente.');
+					await onSuccess();
+					return;
+				}
 				if (err instanceof ApiException) {
 					toast.error(err.message);
 				} else {
@@ -171,25 +200,28 @@
 					{/if}
 				</div>
 
-				<SimpleInput
-					label="Anexos"
-					name="arquivos"
-					{form}
-					bind:files={$eventoFile}
-					bind:value
-					type="file"
-					accept={EXTENSOES_ACEITAS.join(',')}
-					multiple
-				/>
-				<p class="text-sm text-muted-foreground">
-					Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 10 MB por arquivo.
-				</p>
+				{#if CASO_PAPEIS_ANEXAM.includes(page.data.me?.urole ?? '')}
+					<SimpleInput
+						label="Anexos"
+						name="arquivos"
+						{form}
+						bind:files={$eventoFile}
+						bind:value
+						type="file"
+						accept={EXTENSOES_ACEITAS.join(',')}
+						multiple
+					/>
+					<p class="text-sm text-muted-foreground">
+						Tipos aceitos: {EXTENSOES_ACEITAS.join(', ')}. Até 10 MB por arquivo.
+					</p>
+				{/if}
+				<p aria-live="polite">{progressoEnvio}</p>
 
 				<div class="flex justify-end gap-2">
 					<Button variant="outline" onclick={() => (rascunho.apagar(), (open = false))}>
 						Cancelar
 					</Button>
-					<Button type="submit">Criar Evento</Button>
+					<Button type="submit">{eventoSalvoId ? 'Tentar enviar anexos' : 'Criar Evento'}</Button>
 				</div>
 			</form>
 		</div>

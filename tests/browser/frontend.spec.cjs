@@ -4409,6 +4409,11 @@ async function setupArquivos(page, { urole = "admin", arquivos = ARQUIVOS_NAVEGA
   const contexto = await setup(page, { user: { ...user, urole }, caso: { ...caso, arquivos: structuredClone(arquivos) } });
   const chamadas = [];
   let proximoId = 100;
+  await page.route(/\/api\/evento\/\d+\/arquivos\/\d+\/download$/, (route) => {
+    const caminho = new URL(route.request().url()).pathname.replace("/api/", "");
+    chamadas.push(`GET ${caminho}`);
+    return route.fulfill({ body: PDF_FALSO, headers: { "content-type": "application/pdf" } });
+  });
   await page.route(/\/api\/caso\/21\/(arquivos|anexos-eventos|eventos\/\d+\/arquivos)(\/.*)?(\?.*)?$/, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -4611,7 +4616,7 @@ test("arquivos: pasta Eventos é somente leitura e baixa pela rota do evento", a
   const download = page.waitForEvent("download");
   await page.getByRole("menuitem", { name: "Baixar" }).click();
   expect((await download).suggestedFilename()).toBe("Ata da audiência.pdf");
-  expect(chamadas).toContain("GET eventos/8/arquivos/50/download");
+  expect(chamadas).toContain("GET evento/8/arquivos/50/download");
   await page.getByTestId("navegador-arquivos").getByRole("button", { name: "Arquivos", exact: true }).click();
   await expect(page.getByText("Arquivos (4)")).toBeVisible();
   expect(errors).toEqual([]);
@@ -4828,6 +4833,81 @@ for (const [urole, cria, gere] of [["estag_direito", true, false], ["colab_proj"
     expect(errors).toEqual([]);
   });
 }
+
+test("evento: salva antes de enviar pela rota genérica e repete só os anexos pendentes", async ({ page }) => {
+  const { errors } = await setup(page);
+  let criados = 0;
+  const arquivos = [];
+  let falhar = true;
+  await page.route("**/api/caso/21/eventos", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    criados++;
+    expect(route.request().postData()).not.toContain('filename=');
+    return route.fulfill({ status: 201, json: { success: true, data: { id: 75 } } });
+  });
+  await page.route("**/api/evento/75/arquivos", (route) => {
+    expect(criados).toBe(1);
+    const corpo = route.request().postDataBuffer().toString();
+    const nome = /filename="([^"]+)"/.exec(corpo)[1];
+    arquivos.push(nome);
+    if (nome === 'segundo.pdf' && falhar) {
+      falhar = false;
+      return route.fulfill({ status: 503, json: { success: false, error: { message: 'Falha temporária' } } });
+    }
+    return route.fulfill({ status: 201, json: { success: true, data: { id: arquivos.length, nome } } });
+  });
+  await page.addInitScript(() => localStorage.setItem('gl:rascunho:v1:ENS:1:/casos/21#evento:novo', JSON.stringify({
+    dados: { tipo: 'reuniao', data_evento: '2026-12-10', descricao: 'Evento com anexos' }, salvoEm: Date.now()
+  })));
+  await page.goto('/casos/21');
+  const dialogo = page.getByRole('dialog');
+  await dialogo.locator('input[name=arquivos]').setInputFiles([
+    { name: 'primeiro.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-primeiro') },
+    { name: 'segundo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-segundo') }
+  ]);
+  await dialogo.getByRole('button', { name: 'Criar Evento' }).click();
+  await expect(page.getByText('Evento salvo. Falha no envio dos anexos; tente enviar novamente.')).toBeVisible();
+  await dialogo.getByRole('button', { name: 'Tentar enviar anexos' }).click();
+  await expect(dialogo).toHaveCount(0);
+  expect(criados).toBe(1);
+  expect(arquivos).toEqual(['primeiro.pdf', 'segundo.pdf', 'segundo.pdf']);
+  expect(errors).toEqual([]);
+});
+
+
+test("evento: exclui anexo na edição sem submeter o formulário", async ({ page }) => {
+  const { errors } = await setup(page);
+  const evento = { id: 7, id_caso: 21, tipo: "reuniao", descricao: "Reunião",
+    data_evento: "2026-12-10", data_criacao: "2026-12-01", id_criado_por: 1,
+    status: true, origem: "manual", arquivos: [{ id: 90, nome: "Ata.pdf", id_criado_por: 1 }] };
+  const escritas = [];
+  await page.route("**/api/caso/21/eventos/7", (route) => {
+    if (route.request().method() !== "GET") escritas.push(route.request().method());
+    return route.fulfill({ json: { success: true, data: evento } });
+  });
+  await page.route("**/api/evento/7/arquivos/90", (route) => {
+    escritas.push(route.request().method());
+    evento.arquivos = [];
+    return route.fulfill({ json: { success: true, data: null } });
+  });
+  await page.goto("/casos/21/eventos/7/editar");
+  await page.getByRole("button", { name: "Excluir", exact: true }).click();
+  const dialogo = page.getByRole("alertdialog");
+  await expect(dialogo).toBeVisible();
+  await expect(page).toHaveURL(/\/eventos\/7\/editar$/);
+  expect(escritas).toEqual([]);
+  await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(dialogo).toHaveCount(0);
+  await expect(page.getByText("Ata.pdf", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Excluir", exact: true }).click();
+  await dialogo.getByRole("button", { name: "Excluir", exact: true }).click();
+  await expect(page.getByText("Ata.pdf", { exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/eventos\/7\/editar$/);
+  await page.reload();
+  await expect(page.getByText("Nenhum anexo.")).toBeVisible();
+  expect(escritas).toEqual(["DELETE"]);
+  expect(errors).toEqual([]);
+});
 
 test("office: inputs e mensagens de anexos incluem planilhas e apresentações", async ({ page }) => {
   const { errors } = await setupArquivos(page);
