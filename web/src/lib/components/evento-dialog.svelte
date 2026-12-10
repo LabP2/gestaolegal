@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { EXTENSOES_ACEITAS } from '#lib/components/casos/arquivos/arquivos.ts';
+	import { EXTENSOES_ACEITAS } from '#lib/components/arquivos/arquivos.ts';
 	import AvisoRascunho from '#lib/components/forms/aviso-rascunho.svelte';
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';

@@ -56,3 +56,7 @@ POLITICAS_ANEXO = {
                             autor_pode_excluir=True, gestor_adicional=_criador_evento, permite_pastas=False),
     "caso": PoliticaAnexo("id_caso", "casos", "Caso", _caso_visivel, _historico_caso),
 }
+
+# Regras confirmadas por Roberto, centralizadas para futuras alterações.
+PASTAS_PROFUNDIDADE_MAX = 5
+PASTAS_RESERVADAS_RAIZ = {"id_caso": ("Eventos", "Processos")}

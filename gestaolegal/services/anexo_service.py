@@ -1,3 +1,4 @@
+from gestaolegal.services.anexo_politicas import PASTAS_PROFUNDIDADE_MAX, PASTAS_RESERVADAS_RAIZ
 import logging
 import os
 import tempfile
@@ -596,7 +597,7 @@ class AnexoService:
             raise DatabaseException("Falha ao atualizar arquivo no banco de dados")
         return self._completar([atualizado])[0]
 
-    # --- Pastas (um nível só) ---------------------------------------------
+    # --- Pastas aninhadas ---------------------------------------------
 
     def pastas(self, dono_id: int) -> list[PastaCaso]:
         if not self._dono_visivel(dono_id):
@@ -614,7 +615,7 @@ class AnexoService:
         return pasta
 
     def _validar_nome_pasta(
-        self, dono_id: int, nome: object, ignorar: int | None = None
+        self, dono_id: int, nome: object, ignorar: int | None = None, pai: int | None = None, pastas=None
     ) -> str:
         if not isinstance(nome, str) or not nome.strip():
             raise ValidationException("Informe o nome da pasta", field="nome")
@@ -628,61 +629,107 @@ class AnexoService:
                 f"O nome deve ter no máximo {PASTA_NOME_MAX} caracteres", field="nome"
             )
         chave = normalizar_chave(novo)
-        # "Eventos" é a pasta virtual dos anexos de eventos.
-        if chave == normalizar_chave(PASTA_EVENTOS):
-            raise ValidationException(f'O nome "{PASTA_EVENTOS}" é reservado', field="nome")
+        reservados = PASTAS_RESERVADAS_RAIZ.get(self.politica.coluna, ()) if pai is None else ()
+        for reservado in reservados:
+            if chave == normalizar_chave(reservado):
+                raise ValidationException(f'O nome "{reservado}" é reservado', field="nome")
         if any(
-            p.id != ignorar and normalizar_chave(p.nome) == chave
-            for p in self.arquivo_repository.pastas_do_dono(self.politica.coluna, dono_id)
+            p.id != ignorar and p.id_pasta_pai == pai and normalizar_chave(p.nome) == chave
+            for p in (pastas if pastas is not None else self.pastas(dono_id))
         ):
-            raise ConflictException("Já existe uma pasta com esse nome neste caso")
+            raise ConflictException("Já existe uma pasta com esse nome neste local")
         return novo
 
-    def criar_pasta(self, dono_id: int, nome: object) -> PastaCaso:
+    @staticmethod
+    def _validar_pai(pai, por_id):
+        if pai is not None and (type(pai) is not int or pai <= 0):
+            raise ValidationException("Pasta inválida", field="id_pasta_pai")
+        if pai is not None and pai not in por_id:
+            raise NotFoundException(resource="Pasta", resource_id=pai)
+
+    @staticmethod
+    def _validar_arvore(por_id, alterada, pai):
+        pais = {id: p.id_pasta_pai for id, p in por_id.items()}
+        pais[alterada] = pai
+        for inicio in pais:
+            visitados = set()
+            atual = inicio
+            while atual is not None:
+                if atual in visitados:
+                    raise ValidationException("Uma pasta não pode conter a si mesma ou formar um ciclo", field="id_pasta_pai")
+                visitados.add(atual)
+                if len(visitados) > PASTAS_PROFUNDIDADE_MAX:
+                    raise ValidationException(f"São permitidos até {PASTAS_PROFUNDIDADE_MAX} níveis de pastas", field="id_pasta_pai")
+                if atual not in pais:
+                    raise ValidationException("A árvore de pastas está inconsistente", field="id_pasta_pai")
+                atual = pais[atual]
+
+    def criar_pasta(self, dono_id: int, nome: object, pai: int | None = None) -> PastaCaso:
         if not self._dono_visivel(dono_id):
             raise NotFoundException(resource=self.politica.rotulo, resource_id=dono_id)
-        novo = self._validar_nome_pasta(dono_id, nome)
         user_id = RequestContext.get_current_user().id
         with transaction():
+            pastas = self.arquivo_repository.travar_pastas(self.politica.coluna, dono_id)
+            por_id = {p.id: p for p in pastas}
+            self._validar_pai(pai, por_id)
+            self._validar_arvore(por_id, -1, pai)
+            novo = self._validar_nome_pasta(dono_id, nome, pai=pai, pastas=pastas)
             pasta_id = self.arquivo_repository.criar_pasta(
                 {self.politica.coluna: dono_id, "nome": novo, "criado_em": agora_utc(),
-                 "id_criado_por": user_id}
+                 "id_criado_por": user_id, "id_pasta_pai": pai}
             )
-            self.politica.registrar(
-                dono_id, user_id, "pasta_criada", f"Pasta criada: {novo}"[:500]
-            )
+            self.politica.registrar(dono_id, user_id, "pasta_criada", f"Pasta criada: {novo}"[:500])
         return self._pasta_do_dono(pasta_id, dono_id)
 
     def renomear_pasta(self, pasta_id: int, dono_id: int, nome: object) -> PastaCaso:
-        pasta = self._pasta_do_dono(pasta_id, dono_id)
-        novo = self._validar_nome_pasta(dono_id, nome, ignorar=pasta_id)
-        if novo != pasta.nome:
-            with transaction():
+        self._pasta_do_dono(pasta_id, dono_id)
+        with transaction():
+            pastas = self.arquivo_repository.travar_pastas(self.politica.coluna, dono_id)
+            pasta = next(p for p in pastas if p.id == pasta_id)
+            novo = self._validar_nome_pasta(dono_id, nome, ignorar=pasta_id, pai=pasta.id_pasta_pai, pastas=pastas)
+            if novo != pasta.nome:
                 self.arquivo_repository.renomear_pasta(pasta_id, novo)
-                self.politica.registrar(
-                    dono_id,
-                    RequestContext.get_current_user().id,
-                    "pasta_renomeada",
-                    f"Pasta renomeada: {pasta.nome} → {novo}"[:500],
-                )
+                self.politica.registrar(dono_id, RequestContext.get_current_user().id,
+                    "pasta_renomeada", f"Pasta renomeada: {pasta.nome} → {novo}"[:500])
+        return self._pasta_do_dono(pasta_id, dono_id)
+
+    def mover_pasta(self, pasta_id: int, dono_id: int, pai: int | None) -> PastaCaso:
+        self._pasta_do_dono(pasta_id, dono_id)
+        with transaction():
+            pastas = self.arquivo_repository.travar_pastas(self.politica.coluna, dono_id)
+            por_id = {p.id: p for p in pastas}
+            self._validar_pai(pai, por_id)
+            self._validar_arvore(por_id, pasta_id, pai)
+            pasta = por_id[pasta_id]
+            self._validar_nome_pasta(dono_id, pasta.nome, ignorar=pasta_id, pai=pai, pastas=pastas)
+            self.arquivo_repository.mover_pasta(pasta_id, pai)
+            self.politica.registrar(dono_id, RequestContext.get_current_user().id,
+                "pasta_movida", f"Pasta movida: {pasta.nome}"[:500])
         return self._pasta_do_dono(pasta_id, dono_id)
 
     def excluir_pasta(self, pasta_id: int, dono_id: int) -> None:
-        """Só pasta vazia: com arquivo dentro, recusa (o banco também recusa)."""
+        """Remove de baixo para cima, somente se toda a subárvore estiver vazia."""
         pasta = self._pasta_do_dono(pasta_id, dono_id)
         with transaction():
-            if quantos := self.arquivo_repository.arquivos_na_pasta(pasta_id):
+            pastas = self.arquivo_repository.travar_pastas(self.politica.coluna, dono_id)
+            ordem = [pasta_id]
+            visitados = {pasta_id}
+            for atual in ordem:
+                for p in pastas:
+                    if p.id_pasta_pai == atual:
+                        if p.id in visitados:
+                            raise ValidationException("A árvore de pastas contém um ciclo", field="id_pasta_pai")
+                        visitados.add(p.id)
+                        ordem.append(p.id)
+            quantos = sum(self.arquivo_repository.arquivos_na_pasta(id) for id in ordem)
+            if quantos:
                 raise ConflictException(
                     f"A pasta tem {quantos} arquivo(s). Mova ou exclua os arquivos antes.",
-                    details={"arquivos": quantos},
-                )
-            self.arquivo_repository.excluir_pasta(pasta_id)
-            self.politica.registrar(
-                dono_id,
-                RequestContext.get_current_user().id,
-                "pasta_excluida",
-                f"Pasta excluída: {pasta.nome}"[:500],
-            )
+                    details={"arquivos": quantos})
+            for id in reversed(ordem):
+                self.arquivo_repository.excluir_pasta(id)
+            self.politica.registrar(dono_id, RequestContext.get_current_user().id,
+                "pasta_excluida", f"Pasta excluída: {pasta.nome}"[:500])
 
     @staticmethod
     def _validar_novo_nome(nome: object, anterior: str) -> str:
