@@ -48,7 +48,8 @@ rede após envio, consulte a lista antes de repetir: a resposta pode ter se perd
 
 Imagem oficial `clamav/clamav:1.5.5`, índice OCI fixado em
 `sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56`
-(amd64, verificado no registro). Atualizações de imagem/base entram por PR.
+(amd64, verificado no registro). Atualizações da imagem entram por PR;
+a base de assinaturas é atualizada automaticamente pelo FreshClam.
 A imagem já contém assinaturas; o volume nomeado vazio recebe essa base por
 população inicial do Docker. Não monte bind vazio em `/var/lib/clamav`.
 
@@ -77,28 +78,34 @@ web devem usar as portas desse mesmo `.env`. Para testar no navegador, envie
 um TXT sintético limpo, acompanhe “Verificando antivírus…” e consulte Sobre.
 EICAR é gerado apenas nos testes automatizados; nunca use documentos reais.
 
-Em implantação, TI provisiona `CLAMAV_VOLUME_NAME` (padrão
-`gestaolegal_clamav_db`) e `SECURITY_LOG_VOLUME_NAME` (padrão
-`gestaolegal_security_logs`) como volumes externos antes de subir. Preserve-os
-em rollback. Só a API depende da saúde do scanner: no bootstrap, scanner sem
-base impede API de subir; em runtime, falha bloqueia uploads, mantendo consultas.
+Em implantação, suba primeiro a [stack independente do antivírus](../deploy/antivirus/README.md).
+Ela mantém a base e a rede interna `clamav_shared`; a API usa
+`CLAMAV_HOST` (padrão `clamd`) e `CLAMAV_PORT` (padrão `3310`). O deploy do
+Gestão Legal não reinicia o scanner. TI ainda provisiona o volume externo
+`SECURITY_LOG_VOLUME_NAME` (padrão `gestaolegal_security_logs`).
+A API não depende do scanner para iniciar: falhas bloqueiam uploads, mantendo
+consultas. A rede compartilhada precisa existir antes do deploy da aplicação.
+Em desenvolvimento, o scanner local continua sendo dependência saudável da API.
 Healthcheck não reinicia sozinho um container unhealthy.
 
-A rede `antivirus` é interna, sem publicação de 3310. O scanner também participa
-da rede default para FreshClam; outros serviços dessa rede podem alcançar 3310.
-Não compartilha uploads, Docker socket nem privilégios adicionais. FreshClam
-usa o espelho oficial, TLS da imagem, `Checks 12`/`FRESHCLAM_CHECKS=12` e
-notifica reload; teste de integridade e reload concorrente permanecem ativos.
+Não há publicação de 3310. O scanner compartilhado tem rede exclusiva de saída
+para FreshClam; clientes entram apenas na interna. Não compartilha uploads,
+Docker socket nem privilégios adicionais. FreshClam usa o espelho oficial,
+TLS da imagem, `Checks 12`/`FRESHCLAM_CHECKS=12` e notifica reload; teste de
+integridade e reload concorrente permanecem ativos. Migração da base antiga,
+atualização e conexão de outros sistemas estão no README da stack.
 
 ## Capacidade e monitoramento
 
 ClamAV tem teto real de 4 GiB e reserva de 3 GiB. Orçamento proposto nos 16 GB:
 4 GiB scanner, 5 GiB MySQL, 3 GiB API e 2 GiB sistema/proxies, com margem.
 Os outros valores são metas, não consumo medido nem limites impostos pelo PR.
-`MaxThreads=2`, `MaxQueue=4`; duas vagas `flock` entre os processos da mesma
-API recusam imediatamente excesso com 503 e preservam dois dos quatro workers.
+`MaxThreads=4`, `MaxQueue=8` compartilhados; duas vagas `flock` entre os
+processos da mesma API recusam imediatamente excesso com 503 e preservam dois dos quatro workers.
 Com múltiplas réplicas, cada réplica tem duas vagas: dimensionar limite global
-no proxy antes de escalar. Não aumentar workers sem medir memória.
+no proxy antes de escalar. Não aumentar workers sem medir memória. A recarga
+concorrente mantém scans ativos e consome aproximadamente 2x a RAM da base durante a troca; some a
+carga dos demais sistemas ao orçamento acima.
 
 Conexão/DNS: 3 s; scan: deadline de 120 s; status: 2 s; Gunicorn: 180 s;
 nginx interno: 210 s. TI precisa conferir o proxy externo e tempo de upload.
