@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Abas from '#lib/components/abas.svelte';
 	import { soConsulta } from '#lib/stores/unidade.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
@@ -50,7 +51,7 @@
 
 	/** Query atual com as mudanças pedidas (null remove o parâmetro). */
 	function urlCom(mudancas: Record<string, string | null>): string {
-		const q = new URLSearchParams(page.url.search);
+		const q = new URLSearchParams((page.shallow?.url ?? page.url).search);
 		for (const [chave, valor] of Object.entries(mudancas)) {
 			if (valor) q.set(chave, valor);
 			else q.delete(chave);
@@ -370,34 +371,15 @@
 		</div>
 	</div>
 
-	<nav
-		aria-label="Seções do caso"
-		bind:this={navAbas}
-		class="relative overflow-x-auto border-b"
-		data-testid="abas-caso"
-	>
-		<div class="flex w-max gap-1">
-			{#each ABAS_CASO as item (item.id)}
-				{@const atual = aba === item.id}
-				<a
-					href={urlCom({ aba: item.id })}
-					data-aba={item.id}
-					data-sveltekit-reset="false"
-					aria-current={atual ? 'page' : undefined}
-					class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap {atual
-						? 'border-primary text-foreground'
-						: 'border-transparent text-muted-foreground hover:text-foreground'}"
-				>
-					{item.nome}
-					{#if contadores[item.id] !== null}
-						<span class="rounded-full bg-muted px-1.5 text-xs tabular-nums">
-							{contadores[item.id]}
-						</span>
-					{/if}
-				</a>
-			{/each}
-		</div>
-	</nav>
+	<Abas
+		itens={ABAS_CASO}
+		atual={aba}
+		{contadores}
+		rotulo="Seções do caso"
+		testid="abas-caso"
+		bind:elemento={navAbas}
+		href={(id) => urlCom({ aba: id })}
+	/>
 
 	{#if aba === 'caso'}
 		<div class="space-y-6">

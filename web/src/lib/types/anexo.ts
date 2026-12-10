@@ -49,3 +49,6 @@ export interface Arvore {
 	page: number;
 	per_page: number;
 }
+
+export const ANEXO_PAPEIS_ANEXAM = ['admin', 'orient', 'prof', 'estag_direito', 'colab_ext'];
+export const ANEXO_PAPEIS_GEREM = ['admin', 'orient', 'prof'];

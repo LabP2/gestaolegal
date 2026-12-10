@@ -93,3 +93,10 @@ def update(id: int):
     return success_response(
         data=asdict(orientacao), message="Orientação jurídica atualizada com sucesso"
     )
+
+
+from gestaolegal.controllers.anexo_controller import registrar_rotas_anexos
+from gestaolegal.services.anexo_politicas import POLITICAS_ANEXO
+from gestaolegal.services.anexo_service import AnexoService
+registrar_rotas_anexos(orientacao_juridica_controller, POLITICAS_ANEXO["orientacao"],
+                       lambda: AnexoService(POLITICAS_ANEXO["orientacao"]))

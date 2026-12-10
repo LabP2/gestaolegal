@@ -381,6 +381,29 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("DELETE", "/api/processos/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
         "id", {"dono_id": "processo", "pasta_id": "pasta_caso"}
     ),
+    ("GET", "/api/orientacao_juridica/<int:dono_id>/arquivos"): Rota("id", {"dono_id": "orientacao"}),
+    ("POST", "/api/orientacao_juridica/<int:dono_id>/arquivos"): Rota("id", {"dono_id": "orientacao"}, form=_pdf),
+    ("PUT", "/api/orientacao_juridica/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota(
+        "id", {"dono_id": "orientacao", "arquivo_id": "arquivo_caso"}, form=_pdf
+    ),
+    ("DELETE", "/api/orientacao_juridica/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota(
+        "id", {"dono_id": "orientacao", "arquivo_id": "arquivo_caso"}
+    ),
+    ("GET", "/api/orientacao_juridica/<int:dono_id>/arquivos/<int:arquivo_id>/download"): Rota(
+        "id", {"dono_id": "orientacao", "arquivo_id": "arquivo_caso"}
+    ),
+    ("PATCH", "/api/orientacao_juridica/<int:dono_id>/arquivos/<int:arquivo_id>"): Rota(
+        "id", {"dono_id": "orientacao", "arquivo_id": "arquivo_caso"}, json=lambda _: {"nome": "Alterado"}
+    ),
+    ("GET", "/api/orientacao_juridica/<int:dono_id>/arquivos/zip"): Rota("id", {"dono_id": "orientacao"}),
+    ("GET", "/api/orientacao_juridica/<int:dono_id>/pastas"): Rota("id", {"dono_id": "orientacao"}),
+    ("POST", "/api/orientacao_juridica/<int:dono_id>/pastas"): Rota("id", {"dono_id": "orientacao"}, json=lambda _: {"nome": "Alterado"}),
+    ("PATCH", "/api/orientacao_juridica/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
+        "id", {"dono_id": "orientacao", "pasta_id": "pasta_caso"}, json=lambda _: {"nome": "Alterado"}
+    ),
+    ("DELETE", "/api/orientacao_juridica/<int:dono_id>/pastas/<int:pasta_id>"): Rota(
+        "id", {"dono_id": "orientacao", "pasta_id": "pasta_caso"}
+    ),
     ("GET", "/api/caso/<int:caso_id>/eventos"): Rota("id", _CASO),
     ("POST", "/api/caso/<int:caso_id>/eventos"): Rota("id", _CASO, form=_evento),
     ("GET", "/api/caso/<int:caso_id>/eventos/<int:evento_id>"): Rota("id", {**_CASO, "evento_id": "evento"}),

@@ -120,7 +120,7 @@ class Config:
         "PRIVATE_FILES_ROOT", "/data/gestaolegal/uploads"
     )
     # Subpastas da raiz privada, uma por fluxo de anexo.
-    PRIVATE_FILE_CATEGORIES: ClassVar[tuple[str, ...]] = ("casos", "eventos", "arquivos", "processos")
+    PRIVATE_FILE_CATEGORIES: ClassVar[tuple[str, ...]] = ("casos", "eventos", "arquivos", "processos", "orientacoes")
     # Fonte única do tamanho máximo de upload (Flask devolve 413 acima disto).
     MAX_CONTENT_LENGTH: ClassVar[int] = 10 * 1024 * 1024  # 10 MB
 
