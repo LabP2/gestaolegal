@@ -4962,6 +4962,43 @@ test("árvore: upload conserva dono ao navegar com arquivos na fila", async ({ p
   expect(errors).toEqual([]);
 });
 
+for (const tela of [
+  { rota: '/plantao/orientacoes-juridicas/41', base: 'orientacao_juridica/41', principal: 'Orientação' },
+  { rota: '/processos/51', base: 'processos/51', principal: 'Processo' },
+]) {
+  test(`aba Arquivos de ${tela.principal}: navega e mantém envio ao trocar de aba`, async ({ page }) => {
+    const { errors } = tela.principal === 'Processo' ? await setupProcesso(page) : await setup(page);
+    const arquivos = [];
+    let iniciou = false;
+    let liberar;
+    const espera = new Promise((resolve) => { liberar = resolve; });
+    await page.route(`**/api/${tela.base}/pastas`, (route) => route.fulfill({ json: { success: true, data: { pastas: [] } } }));
+    await page.route(`**/api/${tela.base}/arquivos`, async (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { success: true, data: { arquivos } } });
+      iniciou = true;
+      await espera;
+      const arquivo = arquivoFicticio(301, 'Documento.pdf');
+      arquivos.push(arquivo);
+      return route.fulfill({ status: 201, json: { success: true, data: arquivo } });
+    });
+    await page.goto(tela.rota);
+    await page.getByRole('link', { name: 'Arquivos', exact: true }).click();
+    await expect(page).toHaveURL(/aba=arquivos/);
+    await expect(page.getByTestId('navegador-arquivos')).toBeVisible();
+    await page.getByTestId('input-envio').setInputFiles({ name: 'Documento.pdf', mimeType: 'application/pdf', buffer: PDF_FALSO });
+    await expect.poll(() => iniciou).toBe(true);
+    await page.getByRole('link', { name: tela.principal, exact: true }).click();
+    await expect(page.getByTestId('navegador-arquivos')).toHaveCount(0);
+    liberar();
+    await expect.poll(() => arquivos.length).toBe(1);
+    await page.getByRole('link', { name: 'Arquivos', exact: true }).click();
+    await expect(linhaArquivo(page, 'Documento.pdf')).toBeVisible();
+    await page.reload();
+    await expect(linhaArquivo(page, 'Documento.pdf')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
 test("evento: exclui anexo na edição sem submeter o formulário", async ({ page }) => {
   const { errors } = await setup(page);
   const evento = { id: 7, id_caso: 21, tipo: "reuniao", descricao: "Reunião",

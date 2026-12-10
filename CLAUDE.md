@@ -102,7 +102,7 @@ imagens rodam sempre. Mecânica em `.github/workflows/build_image.yml`.
   Belo Horizonte um registro de outra unidade.
 - Uploads vão para o volume privado `PRIVATE_FILES_ROOT` (padrão
   `/data/gestaolegal/uploads`), em `<tenant_id>/<categoria>`, com as categorias
-  `casos`, `eventos`, `processos` e `arquivos`. Sem tenant no contexto, nada é lido nem
+  `casos`, `eventos`, `processos`, `orientacoes` e `arquivos`. Sem tenant no contexto, nada é lido nem
   gravado, e o layout antigo sem tenant não é lido (`scripts/mover_arquivos_tenant.py`
   move os anexos antigos para `1/`).
   A raiz é validada na subida do app: se estiver dentro de `app.static_folder`
