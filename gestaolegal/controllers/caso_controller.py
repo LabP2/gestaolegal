@@ -12,6 +12,7 @@ from gestaolegal.exceptions import (
     NotFoundException,
     ValidationException,
 )
+from gestaolegal.models.caso import GRUPOS_SITUACAO
 from gestaolegal.models.caso_input import CasoCreateInput, CasoUpdateInput
 from gestaolegal.models.evento_input import EventoCreateInput, EventoUpdateInput
 from gestaolegal.models.lembrete_input import (
@@ -76,6 +77,11 @@ def get():
     situacao_deferimento = request.args.get(
         "situacao_deferimento", default=None, type=str
     )
+    grupo = request.args.get("grupo", default=None, type=str) or None
+    if grupo is not None and grupo not in GRUPOS_SITUACAO:
+        raise ValidationException(
+            "Grupo deve ser em_aberto ou encerrados", field="grupo"
+        )
     user = request.args.get("user", default=None, type=str)
     criado_por = request.args.get("criado_por", default=None, type=str)
     participante = request.args.get("participante", default=None, type=str)
@@ -97,6 +103,7 @@ def get():
         participante=participante_id,
         estagiario=estagiario_id,
         numero_caso=numero_caso,
+        grupo=grupo,
     )
 
     return success_response(data=result.to_dict())

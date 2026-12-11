@@ -12,7 +12,7 @@ from gestaolegal.exceptions import (
     ValidationException,
 )
 from gestaolegal.models.arquivo_caso import ArquivoCaso, PastaCaso
-from gestaolegal.models.caso import SITUACOES_EM_ANDAMENTO, Caso
+from gestaolegal.models.caso import GRUPOS_SITUACAO, SITUACOES_EM_ANDAMENTO, Caso
 from gestaolegal.models.caso_input import CasoCreateInput, CasoUpdateInput
 from gestaolegal.models.user import User
 from gestaolegal.repositories.anexo_repository import AnexoRepository as ArquivoCasoRepository
@@ -134,6 +134,7 @@ class CasoService:
         numero_caso: int | None = None,
         participante: int | None = None,
         estagiario: int | None = None,
+        grupo: str | None = None,
     ) -> PaginatedResult[Caso]:
         logger.info(
             f"Searching casos with search: '{search}', situacao_deferimento: {situacao_deferimento}, responsible_user: {responsible_user}, show_inactive: {show_inactive}, atendido_id: {atendido_id}, page: {page_params['page']}, per_page: {page_params['per_page']}"
@@ -158,6 +159,16 @@ class CasoService:
             caso_ids = self.repository.find_caso_ids_by_atendido_id(atendido_id) or [-1]
             clauses.append(WhereClause(column="id", operator="in", value=caso_ids))
 
+        if grupo:
+            clauses.append(
+                WhereClause(
+                    column="situacao_deferimento",
+                    operator="in",
+                    value=list(GRUPOS_SITUACAO[grupo]),
+                )
+            )
+
+        # "em_andamento" é o nome antigo do grupo "em_aberto" (links e painel).
         if situacao_deferimento == "em_andamento":
             clauses.append(
                 WhereClause(
