@@ -3,6 +3,7 @@ export const AREA_DIREITO = {
 	ADMINISTRATIVO: 'administrativo',
 	CIVEL: 'civel',
 	EMPRESARIAL: 'empresarial',
+	MEDIACAO: 'mediacao',
 	PENAL: 'penal',
 	TRABALHISTA: 'trabalhista'
 } as const;
@@ -39,6 +40,7 @@ export const AREA_DIREITO_OPTIONS = [
 	{ value: AREA_DIREITO.ADMINISTRATIVO, label: 'Administrativo' },
 	{ value: AREA_DIREITO.CIVEL, label: 'Civel' },
 	{ value: AREA_DIREITO.EMPRESARIAL, label: 'Empresarial' },
+	{ value: AREA_DIREITO.MEDIACAO, label: 'Mediação' },
 	{ value: AREA_DIREITO.PENAL, label: 'Penal' },
 	{ value: AREA_DIREITO.TRABALHISTA, label: 'Trabalhista' }
 ];
@@ -63,6 +65,11 @@ export const AREA_BADGE_MAP = {
 	[AREA_DIREITO.AMBIENTAL]: { text: 'Ambiental', variant: 'secondary' as const },
 	[AREA_DIREITO.CIVEL]: { text: 'Cível', variant: 'secondary' as const },
 	[AREA_DIREITO.EMPRESARIAL]: { text: 'Empresarial', variant: 'secondary' as const },
+	[AREA_DIREITO.MEDIACAO]: {
+		text: 'Mediação',
+		variant: 'secondary' as const,
+		class: 'border-transparent bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300'
+	},
 	[AREA_DIREITO.PENAL]: { text: 'Penal', variant: 'secondary' as const },
 	[AREA_DIREITO.TRABALHISTA]: { text: 'Trabalhista', variant: 'secondary' as const }
 } as const;

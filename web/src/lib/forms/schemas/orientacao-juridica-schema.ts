@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 const baseOrientacaoJuridicaFormSchema = z
 	.object({
 		area_direito: z.enum(
-			['administrativo', 'ambiental', 'civel', 'empresarial', 'penal', 'trabalhista'],
+			['administrativo', 'ambiental', 'civel', 'empresarial', 'mediacao', 'penal', 'trabalhista'],
 			{
 				error: 'Selecione a área do direito'
 			}

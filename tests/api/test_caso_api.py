@@ -118,6 +118,35 @@ def test_update_caso(
     assert data["id"] == caso_id
 
 
+def test_caso_de_mediacao_cria_e_edita_sem_subarea(
+    client: FlaskClient,
+    auth_headers: dict[str, str],
+    sample_caso_data: dict[str, Any],
+) -> None:
+    dados = {**sample_caso_data, "area_direito": "mediacao", "sub_area": None}
+    criado = client.post("/api/caso/", json=dados, headers=auth_headers)
+    assert criado.status_code == 201
+    caso_id = get_success_data(criado)["id"]
+
+    editado = client.put(
+        f"/api/caso/{caso_id}",
+        json={**dados, "descricao": "Acordo em mediação"},
+        headers=auth_headers,
+    )
+    assert editado.status_code == 200
+    data = get_success_data(editado)
+    assert data["area_direito"] == "mediacao"
+    assert data["sub_area"] is None
+
+    # Caso de outra área passa a ser de Mediação na edição.
+    outro = get_success_data(
+        client.post("/api/caso/", json=sample_caso_data, headers=auth_headers)
+    )["id"]
+    trocado = client.put(f"/api/caso/{outro}", json=dados, headers=auth_headers)
+    assert trocado.status_code == 200
+    assert get_success_data(trocado)["area_direito"] == "mediacao"
+
+
 def test_delete_caso(
     client: FlaskClient,
     auth_headers: dict[str, str],

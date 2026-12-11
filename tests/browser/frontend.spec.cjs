@@ -439,6 +439,24 @@ test("casos: admin indefere em massa com justificativa obrigatória", async ({ p
   expect(lotes).toEqual([{ ids: [21, 22], justif_indeferimento: "Cadastro em duplicidade" }]);
   await expect(page.getByText("casos selecionados")).toHaveCount(0);
 });
+test("casos: Mediação aparece com rótulo e selo e é aceita na edição", async ({ page }) => {
+  const mediacao = { ...caso, area_direito: "mediacao", sub_area: null, situacao_deferimento: "ativo" };
+  const { writes, errors } = await setup(page, { caso: mediacao });
+  await page.route(/\/api\/caso\/?\?/, (r) =>
+    r.fulfill({ json: { success: true, data: { items: [mediacao], total: 1, page: 1, per_page: 10, total_pages: 1 } } }),
+  );
+  await page.goto("/casos");
+  await expect(page.locator("tbody tr").first()).toContainText("Mediação");
+  await page.goto("/casos/21");
+  await expect(page.getByText("Mediação", { exact: true })).toBeVisible();
+  await page.goto("/casos/21/editar");
+  await expect(page.getByRole("combobox", { name: "Área do Direito" })).toContainText("Mediação");
+  await page.locator("[name=descricao]").fill("Acordo em mediação");
+  await page.locator("button[type=submit]").first().click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body).toMatchObject({ area_direito: "mediacao", descricao: "Acordo em mediação" });
+  expect(errors).toEqual([]);
+});
 test("usuários: erro ao desativar avisa e mantém ativo; própria conta fica travada", async ({ page }) => {
   await setupListaUsuarios(page, true);
   await page.goto("/usuarios?search=Outra&show_inactive=false&funcao=all");
