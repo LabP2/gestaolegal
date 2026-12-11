@@ -22,8 +22,15 @@ def listar():
     arquivadas = request.args.get("arquivadas", default="nao", type=str)
     if arquivadas not in ("nao", "sim", "todas"):
         raise ValidationException("Filtro de arquivadas inválido")
+    # Abas do painel do sino: sim = só as lidas; nao = só as não lidas.
+    lida = request.args.get("lida", type=str)
+    if lida not in (None, "sim", "nao"):
+        raise ValidationException("Filtro de leitura inválido")
     result = NotificacaoService().listar(
-        user, PageParams(page=page, per_page=per_page), arquivadas
+        user,
+        PageParams(page=page, per_page=per_page),
+        arquivadas,
+        None if lida is None else lida == "sim",
     )
     return success_response(data=result.to_dict())
 
@@ -39,8 +46,12 @@ def nao_lidas():
 @authenticated
 def marcar_lida(id: int):
     user = RequestContext.get_current_user()
-    NotificacaoService().marcar_lida(id, user)
-    return success_response(message="Notificação marcada como lida")
+    dados = request.get_json(silent=True) or {}
+    lida = bool(dados.get("lida", True))
+    NotificacaoService().marcar_lida(id, user, lida)
+    return success_response(
+        message="Notificação marcada como lida" if lida else "Notificação marcada como não lida"
+    )
 
 
 @notificacao_controller.route("/lidas", methods=["PATCH"])

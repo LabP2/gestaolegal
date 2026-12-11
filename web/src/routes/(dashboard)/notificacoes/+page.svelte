@@ -7,14 +7,12 @@
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import Archive from '@lucide/svelte/icons/archive';
 	import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
-	import Mail from '@lucide/svelte/icons/mail';
-	import MailOpen from '@lucide/svelte/icons/mail-open';
 	import { api } from '#lib/api-client.ts';
+	import NotificacaoItem from '#lib/components/notificacao-item.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { naoLidas } from '#lib/stores/notificacoes.ts';
+	import { abrirNotificacao, atualizarContador, marcarTodasLidas } from '#lib/notificacoes.ts';
 	import { destinoDaNotificacao, type Notificacao } from '#lib/types/index.ts';
-	import { formatDateTime } from '#lib/utils/date.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import type { PageProps } from './$types';
 
@@ -36,41 +34,8 @@
 		plantao: 'Plantão'
 	};
 
-	async function atualizarContador() {
-		try {
-			const d = await api.get<{ total: number }>('notificacao/nao-lidas');
-			naoLidas.set(d.total);
-		} catch {
-			/* ignora */
-		}
-	}
-
-	async function marcarLida(n: Notificacao) {
-		if (n.lida) return;
-		try {
-			await api.patch(`notificacao/${n.id}/lida`);
-			n.lida = true;
-			await atualizarContador();
-		} catch (err) {
-			toast.error(mensagemDeErro(err, 'Erro ao marcar como lida'));
-		}
-	}
-
-	async function abrir(n: Notificacao) {
-		await marcarLida(n);
-		const destino = destinoDaNotificacao(n);
-		if (destino) await goto(destino);
-	}
-
 	async function marcarTodas() {
-		try {
-			await api.patch('notificacao/lidas');
-			toast.success('Todas as notificações foram marcadas como lidas');
-			await invalidate('app:notificacoes');
-			await atualizarContador();
-		} catch (err) {
-			toast.error(mensagemDeErro(err, 'Erro ao marcar notificações'));
-		}
+		if (await marcarTodasLidas()) await invalidate('app:notificacoes');
 	}
 
 	async function arquivarNotificacao(n: Notificacao, arquivar = true) {
@@ -161,37 +126,13 @@
 		<ul class="divide-y rounded-lg border bg-card">
 			{#each notificacoes.items as n (n.id)}
 				{@const destino = destinoDaNotificacao(n)}
-				<li class="flex flex-wrap items-center gap-3 p-4 {n.lida ? '' : 'bg-primary/5'}">
-					<!-- Envelope aberto = lida; fechado, em destaque = não lida. -->
-					<span class="mt-0.5 shrink-0 self-start" title={n.lida ? 'Lida' : 'Não lida'}>
-						{#if n.lida}
-							<MailOpen class="h-5 w-5 text-muted-foreground" aria-label="Lida" />
-						{:else}
-							<Mail class="h-5 w-5 text-primary" aria-label="Não lida" />
-						{/if}
-					</span>
-					<div class="min-w-0 flex-1">
-						<p class={n.lida ? '' : 'font-semibold'}>{n.acao}</p>
-						{#if n.detalhe}
-							<p class="text-sm text-foreground/80">{n.detalhe}</p>
-						{/if}
-						<p class="text-sm text-muted-foreground">
-							{n.executor ?? 'Sistema'} · {formatDateTime(n.data_criacao ?? n.data)}
-							{#if n.id_usu_notificar === null}
-								· aviso geral
-							{/if}
-						</p>
-					</div>
+				<NotificacaoItem {n} onalterada={() => invalidate('app:notificacoes')}>
 					{#if n.tipo}
 						<Badge variant="outline">{tipoLabel[n.tipo] ?? n.tipo}</Badge>
 					{/if}
 					{#if destino}
-						<Button variant="ghost" size="sm" onclick={() => abrir(n)}>
+						<Button variant="ghost" size="sm" onclick={() => abrirNotificacao(n)}>
 							<ExternalLink class="mr-1 h-4 w-4" /> Abrir
-						</Button>
-					{:else if !n.lida}
-						<Button variant="ghost" size="sm" onclick={() => marcarLida(n)}>
-							Marcar como lida
 						</Button>
 					{/if}
 					{#if n.data_arquivamento}
@@ -214,7 +155,7 @@
 							<span class="sr-only">Arquivar</span>
 						</Button>
 					{/if}
-				</li>
+				</NotificacaoItem>
 			{/each}
 		</ul>
 
