@@ -5714,3 +5714,167 @@ test("390 px: orientações e fila (com atendido incluído) sem rolagem horizont
   expect(await semRolagem(), (await largos()).join("\n")).toBe(true);
   expect(errors).toEqual([]);
 });
+
+// --- Painel de notificações do sino (#325) -----------------------------------
+test("notificacoes.ts: listar por aba, marcar lida/não lida e abrir a origem", async () => {
+  const { build } = require("../../web/node_modules/esbuild");
+  const path = require("node:path");
+  // Só a rede, a navegação e o toast são substituídos; o resto é o módulo real.
+  const stubs = {
+    "$app/navigation": "export const goto = async (url) => { globalThis.chamadas.push(['goto', url]); };",
+    "#lib/api-client.ts": "export const api = globalThis.apiFalsa;",
+    "svelte-sonner": "export const toast = { success: (m) => globalThis.chamadas.push(['ok', m]), error: (m) => globalThis.chamadas.push(['erro', m]) };",
+  };
+  const bundle = await build({
+    entryPoints: [path.resolve(__dirname, "../../web/src/lib/notificacoes.ts")],
+    bundle: true, write: false, format: "cjs", platform: "node",
+    plugins: [{ name: "stubs", setup(b) {
+      b.onResolve({ filter: /^(\$app\/navigation|#lib\/api-client\.ts|svelte-sonner)$/ },
+        (a) => ({ path: a.path, namespace: "teste" }));
+      b.onLoad({ filter: /.*/, namespace: "teste" }, (a) => ({ contents: stubs[a.path] }));
+    } }],
+  });
+  globalThis.chamadas = [];
+  let falhar = false;
+  globalThis.apiFalsa = {
+    get: async (url) => { chamadas.push(["get", url]); return url === "notificacao/nao-lidas" ? { total: 7 } : { items: [{ id: 1 }] }; },
+    patch: async (url, body) => { chamadas.push(["patch", url, body]); if (falhar) throw new Error("falha"); },
+  };
+  const mod = { exports: {} };
+  new Function("module", "exports", "require", bundle.outputFiles[0].text)(mod, mod.exports, require);
+  const { listarPorLeitura, marcarLeitura, abrirNotificacao } = mod.exports;
+
+  expect(await listarPorLeitura(false)).toEqual([{ id: 1 }]);
+  await listarPorLeitura(true);
+  expect(chamadas.splice(0)).toEqual([
+    ["get", "notificacao/?lida=nao&per_page=20"], ["get", "notificacao/?lida=sim&per_page=20"]]);
+
+  // Desmarcar envia lida: false, atualiza o item e relê o contador.
+  const n = { id: 5, lida: true, tipo: "evento", id_caso: 21, id_referencia: 8 };
+  expect(await marcarLeitura(n, false)).toBe(true);
+  expect(n.lida).toBe(false);
+  expect(chamadas.splice(0)).toEqual([
+    ["patch", "notificacao/5/lida", { lida: false }], ["get", "notificacao/nao-lidas"]]);
+  // Mesmo estado: nada a gravar.
+  expect(await marcarLeitura(n, false)).toBe(false);
+  expect(chamadas.splice(0)).toEqual([]);
+
+  // Falha: avisa e não muda o item.
+  falhar = true;
+  expect(await marcarLeitura(n, true)).toBe(false);
+  expect(n.lida).toBe(false);
+  expect(chamadas.splice(0)).toEqual([
+    ["patch", "notificacao/5/lida", { lida: true }], ["erro", "Erro ao marcar como lida"]]);
+
+  // Abrir marca como lida e vai à origem; sem origem, só marca.
+  falhar = false;
+  await abrirNotificacao(n);
+  await abrirNotificacao({ id: 6, lida: false, tipo: null });
+  expect(n.lida).toBe(true);
+  expect(chamadas.splice(0)).toEqual([
+    ["patch", "notificacao/5/lida", { lida: true }], ["get", "notificacao/nao-lidas"],
+    ["goto", "/casos/21/eventos/8"],
+    ["patch", "notificacao/6/lida", { lida: true }], ["get", "notificacao/nao-lidas"]]);
+});
+
+async function notificacoesSetup(page) {
+  const ctx = await setup(page);
+  const notif = (id, lida, campos) => ({ id, lida, acao: `Aviso ${id}`, detalhe: `Detalhe ${id}`,
+    data: "2026-12-10T09:00:00", data_criacao: "2026-12-10T09:00:00", id_executor_acao: 1,
+    id_usu_notificar: 1, tipo: null, id_caso: null, id_referencia: null,
+    data_arquivamento: null, executor: "Admin Teste", ...campos });
+  const lista = [notif(3, false, { tipo: "caso", id_caso: 21, acao: "Você foi incluído no caso 21" }),
+    notif(2, false), notif(1, true, { acao: "Aviso já lido" })];
+  const patches = [];
+  await page.route(/\/api\/notificacao\//, async (route) => {
+    const req = route.request(), url = new URL(req.url());
+    const p = url.pathname.replace(/^\/api\/notificacao\/?/, "");
+    let data = null;
+    if (req.method() === "PATCH") {
+      patches.push([p, req.postDataJSON?.() ?? null]);
+      if (p === "lidas") lista.forEach((n) => (n.lida = true));
+      else lista.find((n) => `${n.id}/lida` === p).lida = req.postDataJSON()?.lida ?? true;
+    } else if (p === "nao-lidas") data = { total: lista.filter((n) => !n.lida).length };
+    else {
+      const lida = url.searchParams.get("lida");
+      const items = lista.filter((n) => lida === null || n.lida === (lida === "sim"));
+      data = { items, total: items.length, page: 1, per_page: 20, total_pages: 1 };
+    }
+    await route.fulfill({ json: { success: true, data } });
+  });
+  return { ...ctx, lista, patches };
+}
+
+test("sino: painel com abas, marcar lida, Esc, Ver todas e ir à origem", async ({ page }) => {
+  const { errors, patches } = await notificacoesSetup(page);
+  await page.goto("/plantao/assistencias-judiciarias/31/editar");
+  const sino = page.getByRole("button", { name: "Notificações" });
+  await expect(sino).toContainText("2");
+  await sino.click();
+
+  // Abre por cima da tela, sem navegar, na aba Não lidas.
+  const painel = page.getByRole("dialog", { name: "Notificações" });
+  await expect(painel).toBeVisible();
+  await expect(page).toHaveURL(/\/assistencias-judiciarias\/31\/editar$/);
+  await expect(painel.getByRole("tab", { name: "Não lidas" })).toHaveAttribute("aria-selected", "true");
+  const itens = painel.getByRole("tabpanel").getByTestId("notificacao");
+  await expect(itens).toHaveCount(2);
+  await expect(itens.first()).toContainText("Detalhe 3");
+
+  await painel.getByRole("tab", { name: "Lidas", exact: true }).click();
+  await expect(itens).toHaveCount(1);
+  await expect(itens.first()).toContainText("Aviso já lido");
+  await painel.getByRole("tab", { name: "Não lidas" }).click();
+
+  // Envelope: marca como lida, a notificação passa para a outra aba e o sino atualiza.
+  const aviso2 = itens.filter({ hasText: "Aviso 2" });
+  await aviso2.hover();
+  await aviso2.getByRole("button", { name: "Marcar como lida" }).click();
+  await expect(itens).toHaveCount(1);
+  await expect(sino).toContainText("1");
+  await painel.getByRole("tab", { name: "Lidas", exact: true }).click();
+  await expect(itens).toHaveCount(2);
+  // E desmarca de volta.
+  await itens.filter({ hasText: "Aviso 2" }).getByRole("button", { name: "Marcar como não lida" }).click();
+  await expect(itens).toHaveCount(1);
+  await expect(sino).toContainText("2");
+
+  // Esc fecha e devolve o foco ao sino.
+  await page.keyboard.press("Escape");
+  await expect(painel).toBeHidden();
+  await expect(sino).toBeFocused();
+
+  // Reabre sempre em Não lidas; "Ver todas" leva à página completa.
+  await sino.click();
+  await expect(painel.getByRole("tab", { name: "Não lidas" })).toHaveAttribute("aria-selected", "true");
+  await painel.getByRole("link", { name: "Ver todas" }).click();
+  await expect(page).toHaveURL(/\/notificacoes$/);
+  await expect(painel).toBeHidden();
+
+  // Clicar na notificação marca como lida, fecha e vai ao caso.
+  await sino.click();
+  await painel.getByRole("button", { name: /Você foi incluído no caso 21/ }).click();
+  await expect(page).toHaveURL(/\/casos\/21$/);
+  await expect(painel).toBeHidden();
+  await expect(sino).toContainText("1");
+  expect(patches).toEqual([["2/lida", { lida: true }], ["2/lida", { lida: false }], ["3/lida", { lida: true }]]);
+  expect(errors).toEqual([]);
+});
+
+test("sino: marcar todas como lidas no painel e painel em tela cheia no celular", async ({ page }) => {
+  const { errors, patches } = await notificacoesSetup(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/plantao/assistencias-judiciarias/31/editar");
+  const sino = page.getByRole("button", { name: "Notificações" });
+  await sino.click();
+  const painel = page.getByRole("dialog", { name: "Notificações" });
+  await expect(painel.getByRole("tabpanel").getByTestId("notificacao")).toHaveCount(2);
+  expect((await painel.boundingBox()).width).toBe(390);
+
+  await painel.getByRole("button", { name: "Marcar todas como lidas" }).click();
+  await expect(painel.getByText("Nenhuma notificação não lida.")).toBeVisible();
+  await expect(painel.getByRole("button", { name: "Marcar todas como lidas" })).toHaveCount(0);
+  await expect(sino).not.toContainText(/\d/);
+  expect(patches).toEqual([["lidas", null]]);
+  expect(errors).toEqual([]);
+});

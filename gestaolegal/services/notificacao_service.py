@@ -41,17 +41,21 @@ class NotificacaoService:
         user: UserInfo,
         page_params: PageParams,
         arquivadas: Literal["nao", "sim", "todas"] = "nao",
+        lida: bool | None = None,
     ) -> PaginatedResult[NotificacaoListItem]:
         return self.repository.listar(
-            user.id, self._inclui_gerais(user), page_params, arquivadas
+            user.id, self._inclui_gerais(user), page_params, arquivadas, lida
         )
 
     def contar_nao_lidas(self, user: UserInfo) -> int:
         return self.repository.contar_nao_lidas(user.id, self._inclui_gerais(user))
 
-    def marcar_lida(self, id: int, user: UserInfo) -> None:
+    def marcar_lida(self, id: int, user: UserInfo, lida: bool = True) -> None:
+        """Marca como lida (ou de volta como não lida, com `lida=False`)."""
         with transaction():
-            ok = self.repository.marcar_lida(id, user.id, self._inclui_gerais(user))
+            ok = self.repository.marcar_lida(
+                id, user.id, self._inclui_gerais(user), lida
+            )
         if not ok:
             raise NotFoundException(resource="Notificação", resource_id=id)
 

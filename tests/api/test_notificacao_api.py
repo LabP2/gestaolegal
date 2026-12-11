@@ -185,6 +185,25 @@ class TestLeitura:
         assert data["total"] == 1
         assert _nao_lidas(client, estagiario_auth_headers) == 0
 
+    def test_desmarcar_e_filtrar_por_leitura(self, client, auth_headers, estagiario_auth_headers):
+        estag_id = _me(client, estagiario_auth_headers)
+        _criar_caso(client, auth_headers, id_usuario_responsavel=estag_id)
+        _criar_caso(client, auth_headers, id_usuario_responsavel=estag_id)
+        alvo = _listar(client, estagiario_auth_headers)["items"][0]["id"]
+        client.patch(f"/api/notificacao/{alvo}/lida", headers=estagiario_auth_headers)
+
+        def ids(lida):
+            data = get_success_data(client.get(f"/api/notificacao/?lida={lida}", headers=estagiario_auth_headers))
+            return [n["id"] for n in data["items"]]
+
+        assert ids("sim") == [alvo]
+        assert alvo not in ids("nao") and len(ids("nao")) == 1
+
+        response = client.patch(f"/api/notificacao/{alvo}/lida", json={"lida": False}, headers=estagiario_auth_headers)
+        assert response.status_code == 200
+        assert ids("sim") == [] and _nao_lidas(client, estagiario_auth_headers) == 2
+        assert client.get("/api/notificacao/?lida=xpto", headers=estagiario_auth_headers).status_code == 400
+
     def test_paginacao(self, client, auth_headers, estagiario_auth_headers):
         estag_id = _me(client, estagiario_auth_headers)
         for _ in range(3):

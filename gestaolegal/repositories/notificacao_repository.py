@@ -47,6 +47,7 @@ class NotificacaoRepository(BaseRepository):
         inclui_gerais: bool,
         page_params: PageParams,
         arquivadas: Literal["nao", "sim", "todas"] = "nao",
+        lida: bool | None = None,
     ) -> PaginatedResult[NotificacaoListItem]:
         stmt = (
             select(
@@ -67,6 +68,8 @@ class NotificacaoRepository(BaseRepository):
             .order_by(notificacao.c.id.desc())
         )
         stmt = self._filtro_arquivamento(stmt, arquivadas)
+        if lida is not None:
+            stmt = stmt.where(notificacao.c.lida.is_(lida))
         stmt = self._apply_pagination(stmt, page_params)
         rows = self.session.execute(stmt).mappings().all()
         total = rows[0]["total_count"] if rows else 0
@@ -106,12 +109,14 @@ class NotificacaoRepository(BaseRepository):
             )
             self.session.flush()
 
-    def marcar_lida(self, id: int, user_id: int, inclui_gerais: bool) -> bool:
+    def marcar_lida(
+        self, id: int, user_id: int, inclui_gerais: bool, lida: bool = True
+    ) -> bool:
         stmt = (
             sql_update(notificacao)
             .where(notificacao.c.id == id)
             .where(self._visiveis_para(user_id, inclui_gerais))
-            .values(lida=True)
+            .values(lida=lida)
         )
         return self.session.execute(stmt).rowcount > 0
 
