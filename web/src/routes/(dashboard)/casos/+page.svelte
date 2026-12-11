@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import Abas from '#lib/components/abas.svelte';
 	import DataTable from '#lib/components/data-table.svelte';
 	import type { PageProps } from './$types';
 	import Eye from '@lucide/svelte/icons/eye';
@@ -34,11 +35,36 @@
 		items: casos.items.map((c) => ({ ...c, nomes_assistidos: c.clientes.map((a) => a.nome) }))
 	});
 
-	const situacaoFilterOptions = [
-		{ value: 'todos', label: 'Todos' },
-		{ value: 'em_andamento', label: 'Em andamento' },
-		...SITUACAO_DEFERIMENTO_OPTIONS
-	];
+	// Abas por grupo de situação (parâmetro "grupo"); Todos é a padrão, sem parâmetro.
+	const ABAS_CASOS = [
+		{ id: 'em_aberto', nome: 'Em aberto' },
+		{ id: 'encerrados', nome: 'Encerrados' },
+		{ id: 'todos', nome: 'Todos' }
+	] as const;
+	const SITUACOES_DO_GRUPO: Record<string, string[]> = {
+		em_aberto: ['ativo', 'aguardando_deferimento'],
+		encerrados: ['indeferido', 'solucionado', 'arquivado']
+	};
+	const cabeNoGrupo = (situacao: string, grupo: string) =>
+		!grupo || SITUACOES_DO_GRUPO[grupo].includes(situacao);
+	const situacaoFilterOptions = $derived([
+		{ value: 'todos', label: 'Todas as situações' },
+		...SITUACAO_DEFERIMENTO_OPTIONS.filter((o) => cabeNoGrupo(o.value, filters.grupo))
+	]);
+
+	// Trocar de aba volta à primeira página e limpa a situação que não cabe na nova aba.
+	function hrefAba(id: string) {
+		const url = new URL(page.url.href);
+		const q = url.searchParams;
+		const grupo = id === 'todos' ? '' : id;
+		q.delete('page');
+		if (grupo) q.set('grupo', grupo);
+		else q.delete('grupo');
+		const situacao = q.get('situacao_deferimento') ?? '';
+		if (situacao === 'em_andamento' || !cabeNoGrupo(situacao, grupo))
+			q.delete('situacao_deferimento');
+		return url.pathname + url.search;
+	}
 
 	type CasoFilters = {
 		per_page: string;
@@ -46,6 +72,7 @@
 		numero_caso: string;
 		show_inactive: boolean;
 		situacao_deferimento: string;
+		grupo: string;
 		participante: string;
 		criado_por: string;
 		estagiario: string;
@@ -53,12 +80,16 @@
 
 	function filtrosDaUrl(url: URL): CasoFilters {
 		const q = url.searchParams;
+		// Links antigos (e o painel, antes das abas) usavam situacao_deferimento=em_andamento.
+		const legado = q.get('situacao_deferimento') === 'em_andamento';
+		const grupo = legado ? 'em_aberto' : (q.get('grupo') ?? '');
 		return {
 			per_page: q.get('per_page') ?? '20',
 			search: q.get('search') ?? '',
 			numero_caso: q.get('numero_caso') ?? '',
 			show_inactive: q.get('show_inactive') === 'true',
-			situacao_deferimento: q.get('situacao_deferimento') ?? 'todos',
+			situacao_deferimento: legado ? 'todos' : (q.get('situacao_deferimento') ?? 'todos'),
+			grupo: grupo in SITUACOES_DO_GRUPO ? grupo : '',
 			// Links antigos usavam ?user=me (só o responsável).
 			participante: q.get('participante') ?? (q.get('user') === 'me' ? 'me' : ''),
 			criado_por: q.get('criado_por') ?? '',
@@ -74,6 +105,7 @@
 			numero_caso: f.numero_caso,
 			show_inactive: f.show_inactive ? 'true' : 'false',
 			situacao_deferimento: f.situacao_deferimento,
+			grupo: f.grupo,
 			participante: f.participante,
 			criado_por: f.criado_por,
 			estagiario: f.estagiario
@@ -183,7 +215,14 @@
 		<Button variant="default" href="/casos/cadastrar-novo-caso" {...$soConsulta}>Novo Caso</Button>
 	</div>
 
-	<div class="grid gap-6">
+	<div class="grid">
+		<Abas
+			itens={ABAS_CASOS}
+			atual={filters.grupo || 'todos'}
+			rotulo="Situação dos casos"
+			testid="abas-casos"
+			href={hrefAba}
+		/>
 		<div class="rounded-lg border bg-card p-6">
 			<div class="mb-4 flex items-center justify-between">
 				<div class="flex w-full flex-wrap items-center justify-between gap-4">
@@ -339,7 +378,8 @@
 				onclick={() => {
 					setFilters({
 						...filtrosDaUrl(new URL('/casos', page.url.href)),
-						per_page: filters.per_page
+						per_page: filters.per_page,
+						grupo: filters.grupo
 					});
 					applyFilters();
 				}}

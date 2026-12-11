@@ -11,6 +11,12 @@ if TYPE_CHECKING:
 
 # "deferido" é legado, mas a API ainda aceita gravá-lo.
 SITUACOES_EM_ANDAMENTO = ("ativo", "deferido", "aguardando_deferimento")
+SITUACOES_ENCERRADAS = ("indeferido", "solucionado", "arquivado")
+# Abas da lista de casos (parâmetro "grupo" de GET /caso/).
+GRUPOS_SITUACAO = {
+    "em_aberto": SITUACOES_EM_ANDAMENTO,
+    "encerrados": SITUACOES_ENCERRADAS,
+}
 
 
 @dataclass

@@ -1653,6 +1653,36 @@ def test_filter_casos_em_andamento_do_estagiario(
     assert listados == set(em_andamento)
 
 
+def test_filter_casos_por_grupo(
+    client: FlaskClient,
+    auth_headers: dict[str, str],
+    sample_caso_data: dict[str, Any],
+) -> None:
+    def criar(situacao: str) -> int:
+        dados = {**sample_caso_data, "id_usuario_responsavel": 1}
+        dados["situacao_deferimento"] = situacao
+        return get_success_data(client.post("/api/caso/", json=dados, headers=auth_headers))["id"]
+
+    em_aberto = {criar(s) for s in ("ativo", "deferido", "aguardando_deferimento")}
+    encerrados = {criar(s) for s in ("indeferido", "solucionado", "arquivado")}
+    criados = em_aberto | encerrados
+
+    def listados(query: str) -> set[int]:
+        return criados & set(_ids_listados(client, auth_headers, f"per_page=100&{query}"))
+
+    assert listados("grupo=em_aberto") == em_aberto
+    assert listados("grupo=encerrados") == encerrados
+    assert listados("grupo=") == criados
+    # O nome antigo segue valendo para links salvos e o painel antigo.
+    assert listados("situacao_deferimento=em_andamento") == em_aberto
+    # Grupo e situação se somam: situação fora do grupo não traz nada.
+    assert len(listados("grupo=encerrados&situacao_deferimento=arquivado")) == 1
+    assert listados("grupo=em_aberto&situacao_deferimento=arquivado") == set()
+
+    resposta = client.get("/api/caso/?grupo=em_andamento", headers=auth_headers)
+    assert resposta.status_code == 400
+
+
 def test_upload_arquivo_too_large_returns_portuguese_message(
     client: FlaskClient,
     auth_headers: dict[str, str],

@@ -192,7 +192,7 @@
 
 	// O mesmo recorte da barra (em andamento, como estagiário), sem o filtro de área.
 	function linkCasos(idUsuario: number): string {
-		return `/casos?estagiario=${idUsuario}&situacao_deferimento=em_andamento`;
+		return `/casos?estagiario=${idUsuario}&grupo=em_aberto`;
 	}
 
 	const numero = (valor: number | null) => (valor === null ? '< 5' : valor.toLocaleString('pt-BR'));

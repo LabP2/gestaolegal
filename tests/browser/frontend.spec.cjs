@@ -439,6 +439,74 @@ test("casos: admin indefere em massa com justificativa obrigatória", async ({ p
   expect(lotes).toEqual([{ ids: [21, 22], justif_indeferimento: "Cadastro em duplicidade" }]);
   await expect(page.getByText("casos selecionados")).toHaveCount(0);
 });
+async function listaCasos(page) {
+  await setup(page);
+  const consultas = [];
+  await page.route(/\/api\/caso\/?\?/, (r) => {
+    consultas.push(new URL(r.request().url()).searchParams);
+    return r.fulfill({ json: { success: true, data: { items: [caso], total: 1, page: 1, per_page: 20, total_pages: 1 } } });
+  });
+  return consultas;
+}
+const abaCasos = (page, nome) => page.getByTestId("abas-casos").getByRole("link", { name: nome });
+async function opcoesDeferimento(page) {
+  await page.getByLabel("Deferimento").click();
+  const opcoes = await page.getByRole("listbox").getByRole("option").allTextContents();
+  await page.keyboard.press("Escape");
+  return opcoes.map((o) => o.trim());
+}
+
+test("casos: abas por grupo vão para a URL, filtram o menu e o voltar funciona", async ({ page }) => {
+  const consultas = await listaCasos(page);
+  await page.goto("/casos");
+  // Padrão: Todos, como antes das abas.
+  await expect(abaCasos(page, "Todos")).toHaveAttribute("aria-current", "page");
+  expect(await opcoesDeferimento(page)).toEqual([
+    "Todas as situações", "Aguardando Deferimento", "Ativo", "Indeferido", "Arquivado", "Solucionado",
+  ]);
+
+  await page.getByLabel("Deferimento").click();
+  await page.getByRole("option", { name: "Arquivado" }).click();
+  await expect(page).toHaveURL(/situacao_deferimento=arquivado/);
+
+  // Arquivado cabe em Encerrados: fica.
+  await abaCasos(page, "Encerrados").click();
+  await expect(page).toHaveURL(/grupo=encerrados/);
+  await expect(page).toHaveURL(/situacao_deferimento=arquivado/);
+  expect(consultas.at(-1).get("grupo")).toBe("encerrados");
+  expect(await opcoesDeferimento(page)).toEqual(["Todas as situações", "Indeferido", "Arquivado", "Solucionado"]);
+
+  // Não cabe em Em aberto: é limpa.
+  await abaCasos(page, "Em aberto").click();
+  await expect(page).toHaveURL(/grupo=em_aberto/);
+  await expect(page).not.toHaveURL(/situacao_deferimento/);
+  await expect(page.getByLabel("Deferimento")).toHaveText("Todas as situações");
+  expect(consultas.at(-1).get("situacao_deferimento")).toBeNull();
+  expect(await opcoesDeferimento(page)).toEqual(["Todas as situações", "Aguardando Deferimento", "Ativo"]);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/grupo=encerrados/);
+  await expect(abaCasos(page, "Encerrados")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByLabel("Deferimento")).toHaveText("Arquivado");
+});
+
+test("casos: link antigo em_andamento abre a aba Em aberto", async ({ page }) => {
+  const consultas = await listaCasos(page);
+  await page.goto("/casos?estagiario=3&situacao_deferimento=em_andamento");
+  await expect(abaCasos(page, "Em aberto")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByLabel("Deferimento")).toHaveText("Todas as situações");
+  expect(consultas.at(-1).get("situacao_deferimento")).toBe("em_andamento");
+});
+
+test("casos: abas cabem no celular sem rolagem lateral da página", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await listaCasos(page);
+  await page.goto("/casos?grupo=encerrados");
+  for (const nome of ["Em aberto", "Encerrados", "Todos"]) await expect(abaCasos(page, nome)).toBeInViewport();
+  const largura = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(largura).toBeLessThanOrEqual(390);
+});
+
 test("casos: Mediação aparece com rótulo e selo e é aceita na edição", async ({ page }) => {
   const mediacao = { ...caso, area_direito: "mediacao", sub_area: null, situacao_deferimento: "ativo" };
   const { writes, errors } = await setup(page, { caso: mediacao });
@@ -2769,10 +2837,11 @@ for (const origem of ["gráfico", "tabela"])
       await carga.getByText("Ver tabela").click();
       await carga.getByRole("link", { name: /^Bruno/ }).click();
     }
-    await expect(page).toHaveURL(/\/casos\?estagiario=3&situacao_deferimento=em_andamento$/);
+    await expect(page).toHaveURL(/\/casos\?estagiario=3&grupo=em_aberto$/);
     expect(consultas.at(-1).get("estagiario")).toBe("3");
-    expect(consultas.at(-1).get("situacao_deferimento")).toBe("em_andamento");
-    await expect(page.getByLabel("Deferimento")).toHaveText("Em andamento");
+    expect(consultas.at(-1).get("grupo")).toBe("em_aberto");
+    await expect(page.getByTestId("abas-casos").getByRole("link", { name: "Em aberto" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByLabel("Deferimento")).toHaveText("Todas as situações");
     await page.getByRole("button", { name: "Limpar filtro de estagiário" }).click();
     await expect(page).not.toHaveURL(/estagiario=/);
     expect(errors).toEqual([]);
