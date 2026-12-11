@@ -38,7 +38,7 @@ export type SubAreaDireitoCivel =
 export const AREA_DIREITO_OPTIONS = [
 	{ value: AREA_DIREITO.AMBIENTAL, label: 'Ambiental' },
 	{ value: AREA_DIREITO.ADMINISTRATIVO, label: 'Administrativo' },
-	{ value: AREA_DIREITO.CIVEL, label: 'Civel' },
+	{ value: AREA_DIREITO.CIVEL, label: 'Cível' },
 	{ value: AREA_DIREITO.EMPRESARIAL, label: 'Empresarial' },
 	{ value: AREA_DIREITO.MEDIACAO, label: 'Mediação' },
 	{ value: AREA_DIREITO.PENAL, label: 'Penal' },
@@ -47,7 +47,7 @@ export const AREA_DIREITO_OPTIONS = [
 
 export const SUB_AREA_DIREITO_ADMINISTRATIVO_OPTIONS = [
 	{ value: SUB_AREA_DIREITO_ADMINISTRATIVO.ADMINISTRATIVO, label: 'Administrativo' },
-	{ value: SUB_AREA_DIREITO_ADMINISTRATIVO.PREVIDENCIARIO, label: 'Previdenciario' },
+	{ value: SUB_AREA_DIREITO_ADMINISTRATIVO.PREVIDENCIARIO, label: 'Previdenciário' },
 	{ value: SUB_AREA_DIREITO_ADMINISTRATIVO.TRIBUTARIO, label: 'Tributário' }
 ];
 
@@ -56,7 +56,7 @@ export const SUB_AREA_DIREITO_CIVEL_OPTIONS = [
 	{ value: SUB_AREA_DIREITO_CIVEL.CONTRATOS, label: 'Contratos' },
 	{ value: SUB_AREA_DIREITO_CIVEL.RESPONSABILIDADE_CIVIL, label: 'Responsabilidade Civil' },
 	{ value: SUB_AREA_DIREITO_CIVEL.REAIS, label: 'Reais' },
-	{ value: SUB_AREA_DIREITO_CIVEL.FAMILIA, label: 'Familia' },
+	{ value: SUB_AREA_DIREITO_CIVEL.FAMILIA, label: 'Família' },
 	{ value: SUB_AREA_DIREITO_CIVEL.SUCESSOES, label: 'Sucessões' }
 ];
 
@@ -87,6 +87,6 @@ export const SUB_AREA_BADGE_MAP = {
 		variant: 'secondary'
 	},
 	[SUB_AREA_DIREITO_CIVEL.REAIS]: { text: 'Reais', variant: 'secondary' },
-	[SUB_AREA_DIREITO_CIVEL.FAMILIA]: { text: 'Familia', variant: 'secondary' },
+	[SUB_AREA_DIREITO_CIVEL.FAMILIA]: { text: 'Família', variant: 'secondary' },
 	[SUB_AREA_DIREITO_CIVEL.SUCESSOES]: { text: 'Sucessões', variant: 'secondary' }
 } as const;

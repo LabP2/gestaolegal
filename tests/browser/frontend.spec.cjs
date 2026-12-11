@@ -457,6 +457,15 @@ test("casos: Mediação aparece com rótulo e selo e é aceita na edição", asy
   expect(writes[0].body).toMatchObject({ area_direito: "mediacao", descricao: "Acordo em mediação" });
   expect(errors).toEqual([]);
 });
+test("casos: área fora da lista pede área em português, sem listar valores internos", async ({ page }) => {
+  const { writes } = await setup(page, { caso: { ...caso, area_direito: "revisar" } });
+  await page.goto("/casos/21/editar");
+  await expect(page.locator("[name=descricao]").first()).toBeVisible();
+  await page.locator("button[type=submit]").first().click();
+  await expect(page.getByText("Escolha uma área do direito")).toBeVisible();
+  await expect(page.getByText(/Invalid|ambiental/)).toHaveCount(0);
+  expect(writes).toHaveLength(0);
+});
 test("usuários: erro ao desativar avisa e mantém ativo; própria conta fica travada", async ({ page }) => {
   await setupListaUsuarios(page, true);
   await page.goto("/usuarios?search=Outra&show_inactive=false&funcao=all");
@@ -3002,9 +3011,9 @@ test("dashboard: subárea aparece só para área com subárea", async ({ page })
   await page.goto("/dashboard");
   await expect(page.getByLabel("Subárea", { exact: true })).toHaveCount(0);
   await page.getByLabel("Área do Direito", { exact: true }).click();
-  await page.getByRole("option", { name: "Civel" }).click();
+  await page.getByRole("option", { name: "Cível" }).click();
   await page.getByLabel("Subárea", { exact: true }).click();
-  await page.getByRole("option", { name: "Familia" }).click();
+  await page.getByRole("option", { name: "Família" }).click();
   await expect(page).toHaveURL(/areas=civel.*sub_areas=familia|sub_areas=familia.*areas=civel/);
   await expect(regiao(page, "Casos por subárea")).toBeVisible();
   expect(pedidosIndicadores.at(-1).params.get("sub_areas")).toBe("familia");
@@ -4021,7 +4030,7 @@ test("caso abas: cabeçalho, descrição com justificativa, responsáveis e clie
     justif_indeferimento: "Renda acima do limite", orientador: orientadora, estagiario: null, colaborador: null,
     clientes: [atendido] } });
   await page.goto("/casos/21");
-  await expect(page.getByText("Civel · familia")).toBeVisible();
+  await expect(page.getByText("Cível · familia")).toBeVisible();
   await expect(page.getByText("Unidade: Belo Horizonte")).toBeVisible();
   await expect(page.getByText("Informações do Caso")).toHaveCount(0);
   await expect(page.getByText("Justificativa de Indeferimento")).toBeVisible();
@@ -4396,7 +4405,7 @@ test("caso abas: cabeçalho mostra o nome dos atendidos, separados por vírgula"
   // Logo abaixo do número e antes de área e subárea, fixo acima das abas.
   const y = async (l) => (await l.boundingBox()).y;
   expect(await y(page.getByRole("heading", { name: "Caso #21" }))).toBeLessThan(await y(atendidos));
-  expect(await y(atendidos)).toBeLessThan(await y(page.getByText("Civel · familia")));
+  expect(await y(atendidos)).toBeLessThan(await y(page.getByText("Cível · familia")));
   // Sem atendido, a linha não aparece.
   await page.route("**/api/caso/21", (r) => r.fulfill({ json: { success: true, data: { ...caso, clientes: [] } } }));
   await page.reload();
