@@ -309,6 +309,15 @@ class TestSerie:
 
 
 class TestDistribuicao:
+    def test_mediacao_conta_como_area_propria(self, client, app, auth_headers):
+        _caso(app, area_direito="mediacao")
+        _caso(app, area_direito="mediacao")
+        _caso(app, area_direito="civel")
+        _orientacao(app, area_direito="mediacao")
+
+        assert _dist(client, auth_headers, "casos", "area")[0] == {"mediacao": 2, "civel": 1}
+        assert _dist(client, auth_headers, "orientacoes", "area")[0] == {"mediacao": 1}
+
     def test_area_situacao_e_subarea(self, client, app, auth_headers):
         _caso(app, area_direito="todas", situacao_deferimento="deferido")
         _caso(app, area_direito="civel", sub_area="familia", situacao_deferimento="ativo")

@@ -23,6 +23,7 @@
 		{ value: 'ambiental', label: 'Ambiental' },
 		{ value: 'civel', label: 'Cível' },
 		{ value: 'empresarial', label: 'Empresarial' },
+		{ value: 'mediacao', label: 'Mediação' },
 		{ value: 'penal', label: 'Penal' },
 		{ value: 'trabalhista', label: 'Trabalhista' }
 	];

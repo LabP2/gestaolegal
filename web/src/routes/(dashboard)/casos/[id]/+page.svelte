@@ -14,6 +14,7 @@
 	import CardDefinicoes from '#lib/components/detalhe/card-definicoes.svelte';
 	import type { PageProps } from './$types';
 	import { SITUACAO_DEFERIMENTO_BADGE_MAP } from '#lib/constants/situacao-deferimento.ts';
+	import { AREA_BADGE_MAP, type AreaDireito } from '#lib/constants/area_direito.ts';
 	import { ABAS_CASO, abaCaso, sufixoAba, type AbaCaso } from '#lib/constants/caso-abas.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import Paginacao from '#lib/components/paginacao.svelte';
@@ -137,7 +138,10 @@
 	}
 
 	const area = $derived(
-		caso.area_direito ? caso.area_direito.charAt(0).toUpperCase() + caso.area_direito.slice(1) : ''
+		AREA_BADGE_MAP[caso.area_direito as AreaDireito]?.text ??
+			(caso.area_direito
+				? caso.area_direito.charAt(0).toUpperCase() + caso.area_direito.slice(1)
+				: '')
 	);
 	// Mesmo mapa da listagem; valor desconhecido aparece como veio, em selo neutro.
 	const deferimento = $derived(

@@ -29,7 +29,7 @@
 	const opcoes = (lista: readonly { value: string; label: string }[]) =>
 		Object.fromEntries(lista.map((o) => [o.value, o.label]));
 	const NOMES = {
-		area: { ...opcoes(AREA_DIREITO_OPTIONS), civel: 'Cível', ...OUTRA },
+		area: { ...opcoes(AREA_DIREITO_OPTIONS), ...OUTRA },
 		sub_area: {
 			...opcoes(SUB_AREA_DIREITO_ADMINISTRATIVO_OPTIONS),
 			...opcoes(SUB_AREA_DIREITO_CIVEL_OPTIONS),

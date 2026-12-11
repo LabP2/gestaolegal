@@ -30,6 +30,7 @@
 		ambiental: 'Ambiental',
 		civel: 'Cível',
 		empresarial: 'Empresarial',
+		mediacao: 'Mediação',
 		penal: 'Penal',
 		trabalhista: 'Trabalhista'
 	};

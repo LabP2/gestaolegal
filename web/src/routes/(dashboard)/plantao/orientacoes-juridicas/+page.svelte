@@ -6,7 +6,7 @@
 	import Eye from '@lucide/svelte/icons/eye';
 	import Edit from '@lucide/svelte/icons/edit';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import { SUB_AREA_BADGE_MAP } from '#lib/constants/index.ts';
+	import { AREA_BADGE_MAP, SUB_AREA_BADGE_MAP } from '#lib/constants/index.ts';
 	import { api } from '#lib/api-client.ts';
 	import Input from '#lib/components/ui/input/input.svelte';
 	import { page } from '$app/state';
@@ -23,6 +23,7 @@
 		{ value: 'ambiental', label: 'Ambiental' },
 		{ value: 'civel', label: 'Cível' },
 		{ value: 'empresarial', label: 'Empresarial' },
+		{ value: 'mediacao', label: 'Mediação' },
 		{ value: 'penal', label: 'Penal' },
 		{ value: 'trabalhista', label: 'Trabalhista' }
 	];
@@ -115,14 +116,7 @@
 						key: 'area_direito',
 						type: 'badge',
 						class: 'w-[150px]',
-						badgeMap: {
-							administrativo: { text: 'Administrativo', variant: 'secondary' },
-							ambiental: { text: 'Ambiental', variant: 'secondary' },
-							civel: { text: 'Cível', variant: 'secondary' },
-							empresarial: { text: 'Empresarial', variant: 'secondary' },
-							penal: { text: 'Penal', variant: 'secondary' },
-							trabalhista: { text: 'Trabalhista', variant: 'secondary' }
-						}
+						badgeMap: AREA_BADGE_MAP
 					},
 					{
 						header: 'Sub-área',
