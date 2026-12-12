@@ -2,6 +2,8 @@ import FileText from '@lucide/svelte/icons/file-text';
 import FileImage from '@lucide/svelte/icons/file-image';
 import FileType from '@lucide/svelte/icons/file-type';
 import File from '@lucide/svelte/icons/file';
+import FileAudio from '@lucide/svelte/icons/file-audio';
+import FileVideoCamera from '@lucide/svelte/icons/file-video-camera';
 
 /** Mesmos tipos e teto do servidor (`ASSINATURAS_ANEXO`, `MAX_FILE_SIZE`). */
 export const EXTENSOES_ACEITAS = [
@@ -18,7 +20,15 @@ export const EXTENSOES_ACEITAS = [
 	'.pptx',
 	'.odp',
 	'.rtf',
-	'.txt'
+	'.txt',
+	'.tif',
+	'.tiff',
+	'.bmp',
+	'.mp3',
+	'.m4a',
+	'.ogg',
+	'.opus',
+	'.mp4'
 ];
 export const TAMANHO_MAXIMO = 100 * 1024 * 1024;
 
@@ -36,6 +46,11 @@ export function tipoDoArquivo(nome: string) {
 	if (ext === '.pdf') return { rotulo: 'PDF', icone: FileText, preview: 'pdf' as Preview };
 	if (['.png', '.jpg', '.jpeg'].includes(ext))
 		return { rotulo: 'Imagem', icone: FileImage, preview: 'imagem' as Preview };
+	if (['.tif', '.tiff', '.bmp'].includes(ext))
+		return { rotulo: 'Imagem', icone: FileImage, preview: null };
+	if (['.mp3', '.m4a', '.ogg', '.opus'].includes(ext))
+		return { rotulo: 'Áudio', icone: FileAudio, preview: null };
+	if (ext === '.mp4') return { rotulo: 'Vídeo', icone: FileVideoCamera, preview: null };
 	if (['.doc', '.docx', '.odt', '.rtf'].includes(ext))
 		return { rotulo: 'Documento', icone: FileType, preview: null };
 	if (['.xls', '.xlsx', '.ods'].includes(ext))
