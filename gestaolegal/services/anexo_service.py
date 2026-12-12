@@ -42,6 +42,15 @@ ASSINATURAS_ANEXO: Final[dict[str, tuple[bytes, ...]]] = {
     ".odt": (b"PK\x03\x04",),
     ".rtf": (b"{\\rtf",),
     ".txt": (),
+    # Áudio e vídeo: MP3 aceita também quadro MPEG sem ID3 (ver _conteudo_confere).
+    ".mp3": (b"ID3",),
+    ".mp4": (),
+    ".m4a": (),
+    ".ogg": (b"OggS",),
+    ".opus": (b"OggS",),
+    ".tif": (b"II*\x00", b"MM\x00*"),
+    ".tiff": (b"II*\x00", b"MM\x00*"),
+    ".bmp": (b"BM",),
 }
 EXTENSOES_ANEXO: Final = frozenset(ASSINATURAS_ANEXO)
 BOMS_UTF16: Final = (b"\xff\xfe", b"\xfe\xff")
@@ -59,6 +68,15 @@ def _conteudo_confere(extensao: str, inicio: bytes) -> bool:
     if extensao == ".pdf":
         # Leitores de PDF aceitam lixo antes do cabeçalho no primeiro KB.
         return b"%PDF-" in inicio[:1024]
+    if extensao in (".mp4", ".m4a"):
+        return inicio[4:8] == b"ftyp"
+    if extensao == ".mp3" and len(inicio) >= 2 and inicio[0] == 0xFF:
+        # Quadro MPEG: sync de 11 bits, versão e camada não reservadas.
+        b = inicio[1]
+        return b & 0xE0 == 0xE0 and b & 0x18 != 0x08 and b & 0x06 != 0
+    if extensao == ".opus":
+        # O primeiro pacote Ogg de um Opus é o cabeçalho OpusHead.
+        return inicio.startswith(b"OggS") and b"OpusHead" in inicio[:300]
     return inicio.startswith(ASSINATURAS_ANEXO[extensao])
 
 

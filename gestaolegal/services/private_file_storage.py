@@ -18,6 +18,7 @@ import congelaria a config e impediria `monkeypatch` por teste.
 """
 
 import logging
+import mimetypes
 import os
 import uuid
 from typing import Final
@@ -30,6 +31,14 @@ from gestaolegal.exceptions import ValidationException
 from gestaolegal.utils.request_context import RequestContext
 
 logger = logging.getLogger(__name__)
+
+# A imagem slim não tem /etc/mime.types e o Python 3.11 não conhece .ogg nem .m4a:
+# sem isto o download sairia como application/octet-stream.
+for _ext, _tipo in {
+    ".mp3": "audio/mpeg", ".mp4": "video/mp4", ".m4a": "audio/mp4", ".ogg": "audio/ogg",
+    ".opus": "audio/ogg", ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp",
+}.items():
+    mimetypes.add_type(_tipo, _ext)
 
 REF_MAX = 300
 """Teto da referência gravada no banco (as colunas são String(300))."""
