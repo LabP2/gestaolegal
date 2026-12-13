@@ -11,6 +11,7 @@ from gestaolegal.database.tables import (
     djen_consultas as q,
     djen_consulta_resultados as r,
     djen_comunicacoes as o,
+    processos,
 )
 from gestaolegal.repositories.repository import BaseRepository
 from gestaolegal.repositories.djen_filtros import filtrar_identificacao
@@ -338,7 +339,25 @@ class DjenAcervoRepository(BaseRepository):
 
         nomes = [d.get("nome", "") for item in itens for d in (item["destinatarios"] or [])]
         sugestoes = AtendidoRepository().sugerir_por_nomes(nomes, unidade)
+        # Mesma regra do importar: um único processo ativo da unidade com o número.
+        # Publicação capturada antes do cadastro do processo entra sem parte.
+        cadastrados = set(
+            self.session.execute(
+                self.escopo(
+                    select(processos.c.numero_cnj)
+                    .where(
+                        processos.c.numero_cnj.in_({x["numero_processo"] for x in itens}),
+                        processos.c.status.is_(True),
+                        processos.c.unidade_id == unidade,
+                    )
+                    .group_by(processos.c.numero_cnj)
+                    .having(func.count() == 1),
+                    processos,
+                )
+            ).scalars()
+        )
         for item in itens:
+            item["processo_cadastrado"] = item["numero_processo"] in cadastrados
             item["partes_com_polo"] = [
                 {"nome": d.get("nome"), "polo": d.get("polo")}
                 for d in (item["destinatarios"] or []) if d.get("nome")

@@ -6,7 +6,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
-	import type { AcervoItem, AcervoPagina } from '#lib/types/djen.ts';
+	import type { AcervoItem, AcervoPagina, ImportacaoBuscaParte } from '#lib/types/djen.ts';
 	import { toast } from 'svelte-sonner';
 	import { SvelteSet } from 'svelte/reactivity';
 	import SeletorParte, {
@@ -54,15 +54,18 @@
 	let importando = $state(false);
 	const prontas = $derived(
 		linhas.filter(
-			(l) => !feitas.has(l.item.id_djen) && (l.item.id_processo || l.escolha !== undefined)
+			(l) => !feitas.has(l.item.id_djen) && (existente(l.item) || l.escolha !== undefined)
 		)
 	);
 	const pendentes = $derived(prontas.length);
 	const aguardando = $derived(
 		linhas.filter(
-			(l) => !feitas.has(l.item.id_djen) && !l.item.id_processo && l.escolha === undefined
+			(l) => !feitas.has(l.item.id_djen) && !existente(l.item) && l.escolha === undefined
 		).length
 	);
+
+	// Pelo número, não pela captura: o processo pode ter sido cadastrado depois.
+	const existente = (item: AcervoItem) => !!(item.id_processo || item.processo_cadastrado);
 
 	function destinatarios(item: AcervoItem): string[] {
 		return (item.partes_com_polo?.map((p) => p.nome) ?? item.partes ?? []).filter(
@@ -72,8 +75,17 @@
 
 	// Um processo novo recebe uma parte só: a escolha vale para todas as publicações dele.
 	function escolher(numero: string, e: EscolhaParte | null) {
+		if (e?.nova) {
+			// Mesma parte nova em várias linhas: acumula as variações e atualiza todas.
+			const chave = chaveEscolha(e);
+			const anterior = outras.find((o) => chaveEscolha(o) === chave);
+			const variacoes = new Set([...(anterior?.variacoes ?? []), ...(e.variacoes ?? [])]);
+			e = { ...e, variacoes: [...variacoes] };
+			for (const l of linhas) if (chaveEscolha(l.escolha) === chave) l.escolha = e;
+			outras = outras.map((o) => (chaveEscolha(o) === chave ? (e as EscolhaParte) : o));
+		}
 		for (const l of linhas)
-			if (l.item.numero_processo === numero && !l.item.id_processo) l.escolha = e;
+			if (l.item.numero_processo === numero && !existente(l.item)) l.escolha = e;
 		if (e && !outras.some((o) => chaveEscolha(o) === chaveEscolha(e))) outras = [...outras, e];
 	}
 	beforeNavigate(({ cancel }) => {
@@ -166,10 +178,10 @@
 				{ escolha: EscolhaParte | null; existente: boolean; ids: number[] }
 			>();
 			for (const l of prontas) {
-				const chave = l.item.id_processo ? 'existente' : chaveEscolha(l.escolha);
+				const chave = existente(l.item) ? 'existente' : chaveEscolha(l.escolha);
 				const grupo = grupos.get(chave) ?? {
 					escolha: l.escolha ?? null,
-					existente: !!l.item.id_processo,
+					existente: existente(l.item),
 					ids: []
 				};
 				grupo.ids.push(l.item.id_djen);
@@ -184,14 +196,11 @@
 				for (let inicio = 0; inicio < grupo.ids.length; inicio += 100) {
 					const ids = grupo.ids.slice(inicio, inicio + 100);
 					progresso = `Importando (${nome}): ${concluidas} de ${total} concluídas…`;
-					const resposta = await api.post<{ id_parte: number | null }>(
-						'djen/busca-parte/importar',
-						{
-							ids,
-							...(grupo.existente ? {} : corpoParte(grupo.escolha)),
-							contexto_ids: contextos
-						}
-					);
+					const resposta = await api.post<ImportacaoBuscaParte>('djen/busca-parte/importar', {
+						ids,
+						...(grupo.existente ? {} : corpoParte(grupo.escolha)),
+						contexto_ids: contextos
+					});
 					// A parte nova nasce no primeiro envio; os seguintes usam o id dela.
 					if (grupo.escolha?.nova && resposta.id_parte) {
 						const gravada = {
@@ -309,7 +318,7 @@
 						</div>
 						{#if feitas.has(linha.item.id_djen)}
 							<p class="text-xs text-muted-foreground">Importada.</p>
-						{:else if linha.item.id_processo}
+						{:else if existente(linha.item)}
 							<p class="text-xs text-muted-foreground">
 								Processo já cadastrado: entra sem escolher parte.
 							</p>

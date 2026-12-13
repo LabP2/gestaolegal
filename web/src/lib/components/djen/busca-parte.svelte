@@ -283,7 +283,8 @@
 			atualizadas: 0,
 			vinculadas: 0,
 			processos_criados: [],
-			nao_encontradas: []
+			nao_encontradas: [],
+			id_parte: null
 		};
 		try {
 			for (let i = 0; i < marcados.length; i += LOTE_IMPORTACAO) {

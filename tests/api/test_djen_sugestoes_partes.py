@@ -2,11 +2,18 @@
 
 # ruff: noqa: F811
 
-from sqlalchemy import insert, update
+import pytest
+from sqlalchemy import func, insert, select, update
 from gestaolegal.database.session import get_session
-from gestaolegal.database.tables import atendidos, parte_nomes, partes
+from gestaolegal.database.tables import (
+    atendidos,
+    parte_nomes,
+    partes,
+    processo_partes,
+    processos,
+)
 from gestaolegal.utils.tempo import agora_utc
-from gestaolegal.utils.request_context import contexto_tenant
+from gestaolegal.utils.request_context import contexto_tenant, sem_tenant
 from .conftest import (
     TENANT_DAJ,
     TENANT_OUTRO,
@@ -15,7 +22,9 @@ from .conftest import (
     UNIDADE_NL,
     get_success_data,
 )
-from .test_djen_exemplos import lote, djen, transporte  # noqa: F401
+from .test_djen_exemplos import buscar, lote, djen, transporte  # noqa: F401
+from .djen_fixtures import item_djen
+from .test_djen_api import numero_cnj_novo
 
 
 def test_sugestoes_nomes_variacoes_homonimos_e_unidade(client, auth_headers, lote):
@@ -181,12 +190,12 @@ def test_parte_nova_nasce_na_importacao_com_variacao_e_uma_so_vez(client, auth_h
     nova = {"tipo": "orgao_publico", "nome": "Órgão Fictício de Teste"}
     variacao = "ORGAO FICTICIO DE TESTE - OFT - BH"
     # 91001 é de processo já cadastrado: nada a criar, a parte não nasce.
-    r = _importar(client, auth_headers, ids=[91001], parte_nova=nova, variacao=variacao, lado="representado")
+    r = _importar(client, auth_headers, ids=[91001], parte_nova=nova, variacoes=[variacao], lado="representado")
     assert r.status_code == 200, r.json
     assert get_success_data(r)["id_parte"] is None
     assert get_success_data(client.get("/api/partes?q=Órgão Fictício", headers=auth_headers)) == []
 
-    r = _importar(client, auth_headers, parte_nova=nova, variacao=variacao, lado="representado")
+    r = _importar(client, auth_headers, parte_nova=nova, variacoes=[variacao], lado="representado")
     assert r.status_code == 200, r.json
     dados = get_success_data(r)
     [pid] = dados["processos_criados"]
@@ -207,8 +216,10 @@ def test_parte_nova_invalida_ou_com_outra_parte_e_recusada(client, auth_headers,
     for corpo in [
         {"parte_nova": {**nova, "tipo": "outro"}, "lado": "representado"},
         {"parte_nova": nova, "id_parte": 1, "lado": "representado"},
-        {"parte_nova": nova, "variacao": "x" * 151, "lado": "representado"},
-        {"sem_parte": True, "variacao": "Solta"},
+        {"parte_nova": nova, "variacoes": ["x" * 151], "lado": "representado"},
+        {"parte_nova": nova, "variacoes": "Solta", "lado": "representado"},
+        {"parte_nova": nova, "variacoes": [f"V{i}" for i in range(21)], "lado": "representado"},
+        {"sem_parte": True, "variacoes": ["Solta"]},
         {"parte_nova": nova},
         # Uma parte tem CPF ou CNPJ, nunca os dois.
         {"parte_nova": {**nova, "cpf": "52998224725", "cnpj": "11222333000181"}, "lado": "representado"},
@@ -221,11 +232,13 @@ def test_variacao_igual_ao_nome_nao_duplica(client, auth_headers, lote):
     r = _importar(
         client, auth_headers, lado="representado",
         parte_nova={"tipo": "juridica", "nome": "Empresa Fictícia Ltda"},
-        variacao="  EMPRESA  FICTICIA LTDA ",
+        variacoes=["  EMPRESA  FICTICIA LTDA ", "Empresa Ficticia - EF", "EMPRESA FICTÍCIA - EF"],
     )
     assert r.status_code == 200, r.json
     id_parte = get_success_data(r)["id_parte"]
-    assert get_success_data(client.get(f"/api/partes/{id_parte}", headers=auth_headers))["nomes"] == []
+    nomes = get_success_data(client.get(f"/api/partes/{id_parte}", headers=auth_headers))["nomes"]
+    # Igual ao nome não entra; grafias equivalentes entre si entram uma vez.
+    assert [n["nome"] for n in nomes] == ["Empresa Ficticia - EF"]
 
 
 def test_importar_recusa_parte_de_outro_tenant_e_atendido_de_outra_unidade(
@@ -283,6 +296,12 @@ def test_importar_recusa_parte_de_outro_tenant_e_atendido_de_outra_unidade(
 
 
 def test_publicacao_de_processo_existente_importa_sem_parte(client, auth_headers, lote):
+    # 91001 foi capturada antes do cadastro do processo: o acervo sabe pelo número.
+    itens = get_success_data(client.get("/api/djen/acervo", headers=auth_headers))["items"]
+    assert {i["id_djen"]: (i["processo_cadastrado"], i["id_processo"]) for i in itens} == {
+        91001: (True, None),
+        91002: (False, None),
+    }
     # 91001 é de processo já cadastrado: o lote manda sem parte e sem `sem_parte`.
     r = client.post(
         "/api/djen/busca-parte/importar", headers=auth_headers,
@@ -290,3 +309,73 @@ def test_publicacao_de_processo_existente_importa_sem_parte(client, auth_headers
     )
     assert r.status_code == 200, r.json
     assert get_success_data(r)["processos_criados"] == []
+
+
+@pytest.fixture
+def lote_novos(client, auth_headers, djen, transporte):
+    """Três publicações de três processos que ainda não existem."""
+    transporte.por_parte["Parte Teste"] = [item_djen(93000 + i, numero_cnj_novo()) for i in range(3)]
+    assert buscar(client, auth_headers).status_code == 200
+
+
+def _partes_com_nome(nome):
+    with sem_tenant("teste: conferir partes"):
+        session = get_session()
+        ids = [r.id for r in session.execute(select(partes.c.id).where(partes.c.nome == nome))]
+        nomes = session.execute(
+            select(parte_nomes.c.nome).where(parte_nomes.c.id_parte.in_(ids))
+        ).scalars().all()
+        vinculos = session.execute(
+            select(processo_partes.c.id_processo).where(processo_partes.c.id_parte.in_(ids))
+        ).scalars().all()
+    return ids, list(nomes), list(vinculos)
+
+
+def test_parte_nova_uma_vez_para_varios_processos_novos(client, auth_headers, lote_novos):
+    nome = "Autarquia Fictícia Múltipla"
+    r = _importar(
+        client, auth_headers, ids=[93000, 93001, 93002], lado="representado",
+        parte_nova={"tipo": "orgao_publico", "nome": nome},
+        variacoes=["AUTARQUIA FICTICIA - AF", "AF - AUTARQUIA"],
+    )
+    assert r.status_code == 200, r.json
+    dados = get_success_data(r)
+    assert len(dados["processos_criados"]) == 3
+    ids, nomes, vinculos = _partes_com_nome(nome)
+    assert ids == [dados["id_parte"]]
+    assert sorted(nomes) == ["AF - AUTARQUIA", "AUTARQUIA FICTICIA - AF"]
+    assert sorted(vinculos) == sorted(dados["processos_criados"])
+
+
+def test_falha_depois_de_criar_parte_desfaz_tudo(client, auth_headers, lote_novos, monkeypatch):
+    from gestaolegal.exceptions import ValidationException
+    from gestaolegal.services.processo_service import ProcessoService
+
+    original = ProcessoService.criar_sem_caso
+    chamadas = []
+
+    def falha_no_segundo(self, *args, **kwargs):
+        chamadas.append(1)
+        if len(chamadas) == 2:  # parte, variação e o primeiro processo já gravados
+            raise ValidationException("Falha simulada", field="ids")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(ProcessoService, "criar_sem_caso", falha_no_segundo)
+    with sem_tenant("teste: processos antes"):
+        antes = get_session().execute(select(func.count()).select_from(processos)).scalar()
+    nome = "Autarquia Fictícia Desfeita"
+    r = _importar(
+        client, auth_headers, ids=[93000, 93001, 93002], lado="representado",
+        parte_nova={"tipo": "orgao_publico", "nome": nome}, variacoes=["AUTARQUIA DESFEITA"],
+    )
+    assert r.status_code == 400, r.json
+    assert len(chamadas) == 2
+    assert _partes_com_nome(nome) == ([], [], [])
+    with sem_tenant("teste: processos depois"):
+        session = get_session()
+        assert session.execute(select(func.count()).select_from(processos)).scalar() == antes
+        assert session.execute(
+            select(func.count()).select_from(parte_nomes).where(
+                parte_nomes.c.nome == "AUTARQUIA DESFEITA"
+            )
+        ).scalar() == 0

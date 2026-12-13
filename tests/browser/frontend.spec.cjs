@@ -792,6 +792,13 @@ for (const message of [
   });
 }
 
+// Resposta de POST djen/busca-parte/importar (ImportacaoBuscaParte em web/src/lib/types/djen.ts).
+let proximaParte = 900;
+function importacao(body) {
+  return { novas: body.ids.length, atualizadas: 0, vinculadas: body.ids.length, processos_criados: [],
+    nao_encontradas: [], id_parte: body.parte_nova ? proximaParte++ : null };
+}
+
 async function acervoSetup(page) {
   const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const items = [1, 2].map(id => ({ id, id_djen: 98000 + id, numero_processo: '00000000020268130001', data_disponibilizacao: '2026-11-05', sigla_tribunal: 'TJMG', nome_orgao: 'Vara fictícia', resumo: 'Prazo de quinze dias.', rotulo: 'nao_classificado', origem: 'captura', situacao: 'nao_importada', comunicacao_id: null, id_processo: null, id_caso: null }));
@@ -815,7 +822,10 @@ async function acervoSetup(page) {
         if (url.pathname.endsWith('/importar')) { item.rotulo = 'relevante'; item.situacao = 'vinculada'; item.comunicacao_id = item.id; item.id_processo = 71; }
         if (url.pathname.endsWith('/descartar')) { item.rotulo = 'irrelevante'; item.situacao = 'descartada'; }
       }
-      data = { classificadas: body.ids.length, descartadas: body.ids.length, historico };
+      // Importar responde com o contrato real (ImportacaoBuscaParte).
+      data = url.pathname.endsWith('/importar')
+        ? importacao(body)
+        : { classificadas: body.ids.length, descartadas: body.ids.length, historico };
     } else if (/\/acervo\/\d+$/.test(url.pathname)) {
       const item = items.find(i => i.id === Number(url.pathname.split('/').pop()));
       data = { ...item, texto_plano: '<script>não executar</script> Texto integral fictício', link: 'https://tribunal.exemplo.invalid/documento/98001', link_certidao: 'https://comunicaapi.pje.jus.br/api/v1/comunicacao/hashficticio/certidao', historico: [] };
@@ -1862,7 +1872,7 @@ test('DJEN lote sugerido: todo filtro pagina, divide lotes e retoma falha', asyn
       falhar=false;
       return route.fulfill({status:500,json:{success:false,error:{message:'Falha simulada'}}});
     }
-    return route.fulfill({json:{success:true,data:{}}});
+    return route.fulfill({json:{success:true,data:importacao(body)}});
   });
   await page.goto('/djen?nome_parte=UFMG&tribunal=TRT3&situacao=nao_importada');
   await page.getByRole('button',{name:'Importar',exact:true}).click();
@@ -1920,11 +1930,130 @@ test('DJEN lote: parte por publicação, busca no catálogo e cadastro de parte 
   await expect(dialog).toContainText('2 de 2 importadas');
   const corpos=state.actions.map(a=>a.body);
   expect(corpos).toContainEqual(expect.objectContaining({ids:[98001],lado:'representado',sem_parte:false,
-    parte_nova:{tipo:'orgao_publico',nome:'Órgão Fictício'},variacao:'ÓRGÃO FICTÍCIO - OF - BH'}));
+    parte_nova:{tipo:'orgao_publico',nome:'Órgão Fictício'},variacoes:['ÓRGÃO FICTÍCIO - OF - BH']}));
   expect(corpos).toContainEqual(expect.objectContaining({ids:[98002],id_parte:7,lado:'representado',sem_parte:false}));
   for(const corpo of corpos) expect(corpo).not.toHaveProperty('id_atendido');
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
+async function cadastrarNaLinha(page, dialog, id, {nome, tipo, variacao}) {
+  const linha=dialog.locator('li').filter({has:page.getByRole('combobox',{name:`Parte da publicação ${id}`})});
+  await linha.getByRole('button',{name:'Cadastrar nova parte',exact:true}).click();
+  await linha.getByLabel('Nome da nova parte').fill(nome);
+  if(tipo){
+    await linha.getByRole('combobox',{name:'Tipo da nova parte'}).click();
+    await page.getByRole('option',{name:tipo,exact:true}).click();
+  }
+  if(variacao!==undefined) await linha.getByLabel(/Nome na publicação/).selectOption(variacao);
+  return linha;
+}
+
+test('DJEN lote: homônimos cadastrados em linhas diferentes são partes diferentes', async ({page}) => {
+  const state=await acervoSetup(page);
+  state.items[1].numero_processo='00000000120268130001';
+  state.items[0].partes=['PESSOA FICTICIA'];
+  state.items[1].partes=['PESSOA FICTÍCIA DE TAL'];
+  await page.goto('/djen');
+  await page.getByRole('button',{name:'Importar',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  for(const [id,variacao] of [[98001,'PESSOA FICTICIA'],[98002,'PESSOA FICTÍCIA DE TAL']]){
+    const linha=await cadastrarNaLinha(page,dialog,id,{nome:'Pessoa Fictícia',variacao});
+    await linha.getByRole('button',{name:'Usar nova parte',exact:true}).click();
+  }
+  await dialog.getByRole('button',{name:'Confirmar importação (2)',exact:true}).click();
+  await expect(dialog).toContainText('2 de 2 importadas');
+  const corpos=state.actions.map(a=>a.body).sort((a,b)=>a.ids[0]-b.ids[0]);
+  expect(corpos).toHaveLength(2);
+  expect(corpos[0]).toMatchObject({ids:[98001],parte_nova:{tipo:'fisica',nome:'Pessoa Fictícia'},variacoes:['PESSOA FICTICIA']});
+  expect(corpos[1]).toMatchObject({ids:[98002],parte_nova:{tipo:'fisica',nome:'Pessoa Fictícia'},variacoes:['PESSOA FICTÍCIA DE TAL']});
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN lote: reaproveitar parte nova de outra linha soma as variações', async ({page}) => {
+  const state=await acervoSetup(page);
+  state.items[1].numero_processo='00000000120268130001';
+  state.items[0].partes=['AUTARQUIA FICTICIA - AF'];
+  state.items[1].partes=['PRESIDENTE DA AUTARQUIA FICTICIA - AF'];
+  await page.goto('/djen');
+  await page.getByRole('button',{name:'Importar',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  const primeira=await cadastrarNaLinha(page,dialog,98001,{nome:'Autarquia Fictícia',tipo:'Órgão público'});
+  await primeira.getByRole('button',{name:'Usar nova parte',exact:true}).click();
+  // Na outra linha, o operador escolhe a variação dela e reaproveita a parte preparada.
+  const segunda=dialog.locator('li').filter({has:page.getByRole('combobox',{name:'Parte da publicação 98002'})});
+  await segunda.getByRole('button',{name:'Cadastrar nova parte',exact:true}).click();
+  await expect(segunda.getByLabel(/Nome na publicação/)).toHaveValue('PRESIDENTE DA AUTARQUIA FICTICIA - AF');
+  await segunda.getByRole('button',{name:'Reaproveitar Autarquia Fictícia',exact:true}).click();
+  await expect(dialog.getByRole('combobox',{name:'Parte da publicação 98002'})).toContainText('Autarquia Fictícia');
+  await dialog.getByRole('button',{name:'Confirmar importação (2)',exact:true}).click();
+  await expect(dialog).toContainText('2 de 2 importadas');
+  expect(state.actions).toHaveLength(1);
+  expect(state.actions[0].body).toMatchObject({ids:[98001,98002],parte_nova:{tipo:'orgao_publico',nome:'Autarquia Fictícia'},
+    variacoes:['AUTARQUIA FICTICIA - AF','PRESIDENTE DA AUTARQUIA FICTICIA - AF']});
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN lote: parte nova em mais de 100 publicações nasce uma vez e a retomada usa o id', async ({page}) => {
+  const state=await acervoSetup(page);
+  // Um processo novo com 205 publicações: a escolha numa linha vale para todas.
+  const items=Array.from({length:205},(_,i)=>({...state.items[0],id:i+1,id_djen:99000+i,partes:['ÓRGÃO FICTÍCIO - OF']}));
+  await page.route('**/api/djen/acervo?**',route=>{
+    const p=new URL(route.request().url()).searchParams;
+    const n=Number(p.get('page')||1),t=Number(p.get('per_page')||20);
+    return route.fulfill({json:{success:true,data:{items:items.slice((n-1)*t,n*t),total:items.length,page:n,per_page:t,contextos:[]}}});
+  });
+  const chamadas=[];
+  await page.route('**/api/djen/busca-parte/importar',route=>{
+    const body=route.request().postDataJSON(); chamadas.push(body);
+    if(chamadas.length===1||chamadas.length===3)
+      return route.fulfill({status:500,json:{success:false,error:{message:'Falha simulada'}}});
+    return route.fulfill({json:{success:true,data:{...importacao(body),id_parte:body.parte_nova?901:null}}});
+  });
+  await page.goto('/djen');
+  await page.getByRole('button',{name:'Importar',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog).toContainText('205 publicações para importar; 205 aguardam');
+  const linha=await cadastrarNaLinha(page,dialog,99000,{nome:'Órgão Fictício',tipo:'Órgão público'});
+  await linha.getByRole('button',{name:'Usar nova parte',exact:true}).click();
+  await dialog.getByRole('button',{name:'Confirmar importação (205)',exact:true}).click();
+  await expect(dialog.getByRole('alert')).toContainText('Falha simulada');
+  // Nada importado ainda: o operador confirma de novo.
+  await dialog.getByRole('button',{name:'Confirmar importação (205)',exact:true}).click();
+  await expect(dialog.getByRole('alert')).toContainText('Falha simulada');
+  await expect(dialog).toContainText('100 de 205 importadas');
+  await dialog.getByRole('button',{name:'Continuar importação'}).click();
+  await expect(dialog).toContainText('205 de 205 importadas');
+  expect(chamadas.map(c=>c.ids.length)).toEqual([100,100,100,100,5]);
+  // Falha no primeiro envio: nada foi gravado, a parte nova vai de novo.
+  for(const c of chamadas.slice(0,2)) expect(c).toMatchObject({parte_nova:{tipo:'orgao_publico',nome:'Órgão Fictício'},variacoes:['ÓRGÃO FICTÍCIO - OF']});
+  expect(chamadas[1].ids).toEqual(chamadas[0].ids);
+  // Depois de criada, os envios seguintes e a retomada usam o id devolvido.
+  for(const c of chamadas.slice(2)){
+    expect(c).toMatchObject({id_parte:901,lado:'representado'});
+    expect(c).not.toHaveProperty('parte_nova');
+  }
+  expect(chamadas[3].ids).toEqual(chamadas[2].ids);
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN lote: processo cadastrado depois da captura entra sem escolher parte', async ({page}) => {
+  const state=await acervoSetup(page);
+  // A captura não vinculou (id_processo nulo), mas o processo com o número já existe.
+  state.items[0].processo_cadastrado=true;
+  state.items[1].processo_cadastrado=true;
+  await page.goto('/djen');
+  await page.getByRole('button',{name:'Importar',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog).toContainText('2 publicações para importar.');
+  await expect(dialog.getByText('Processo já cadastrado: entra sem escolher parte.')).toHaveCount(2);
+  await expect(dialog.getByRole('combobox',{name:/^Parte da publicação/})).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Confirmar importação (2)',exact:true}).click();
+  await expect(dialog).toContainText('2 de 2 importadas');
+  expect(state.actions).toHaveLength(1);
+  expect(state.actions[0].body).toEqual({ids:[98001,98002],contexto_ids:[]});
+  await dialog.getByRole('button',{name:'Fechar',exact:true}).click();
   expect(state.errors).toEqual([]);
 });
 

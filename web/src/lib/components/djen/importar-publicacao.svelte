@@ -9,6 +9,8 @@
 	}: { item: AcervoItem; ocupado: boolean; importar: (parte: EscolhaParte | null) => void } =
 		$props();
 	const candidatos = $derived(item.atendidos_sugeridos ?? []);
+	// Pelo número, não pela captura: o processo pode ter sido cadastrado depois.
+	const existente = $derived(!!(item.id_processo || item.processo_cadastrado));
 	let manual = $state<EscolhaParte | null | undefined>(undefined);
 	let mexeu = $state(false);
 	const escolha = $derived(
@@ -22,7 +24,7 @@
 
 <div class="space-y-2 rounded-md border bg-background/70 p-3">
 	<p class="text-sm font-medium">Parte para importar</p>
-	{#if item.id_processo}
+	{#if existente}
 		<p class="text-sm text-muted-foreground">A publicação será vinculada ao processo existente.</p>
 	{:else}
 		<p class="text-xs text-muted-foreground">
@@ -47,10 +49,10 @@
 		/>
 	{/if}
 	<Button
-		disabled={ocupado || (!item.id_processo && escolha === undefined)}
-		onclick={() => importar(item.id_processo ? null : (escolha ?? null))}
+		disabled={ocupado || (!existente && escolha === undefined)}
+		onclick={() => importar(existente ? null : (escolha ?? null))}
 	>
-		{item.id_processo
+		{existente
 			? 'Importar publicação'
 			: escolha === undefined
 				? 'Escolha a parte'

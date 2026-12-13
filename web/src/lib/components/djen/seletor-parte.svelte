@@ -8,14 +8,18 @@
 		nome: string;
 		/** Parte cadastrada no modal: só é gravada pela importação. */
 		nova?: ParteNovaInput;
-		/** Nome do destinatário no DJEN, gravado como variação da parte nova. */
-		variacao?: string;
+		/** Identidade da parte nova até ser gravada: um cadastro, uma parte (homônimos não se fundem). */
+		temp?: number;
+		/** Nomes do destinatário no DJEN, gravados como variações da parte nova. */
+		variacoes?: string[];
 	};
+
+	let ultimaTemp = 0;
 
 	export function chaveEscolha(e: EscolhaParte | null | undefined): string {
 		if (e === undefined) return '';
 		if (e === null) return 'sem_parte';
-		if (e.nova) return `n${e.nova.tipo}:${e.nova.nome}`;
+		if (e.nova) return `n${e.temp}`;
 		return e.id_parte !== null ? `p${e.id_parte}` : `a${e.id_atendido}`;
 	}
 
@@ -23,7 +27,7 @@
 	export function corpoParte(e: EscolhaParte | null) {
 		if (e === null) return { sem_parte: true };
 		const parte = e.nova
-			? { parte_nova: e.nova, variacao: e.variacao }
+			? { parte_nova: e.nova, variacoes: e.variacoes ?? [] }
 			: e.id_parte !== null
 				? { id_parte: e.id_parte }
 				: { id_atendido: e.id_atendido };
@@ -125,10 +129,20 @@
 			id_atendido: null,
 			nome,
 			nova: { tipo: nova.tipo, nome },
-			variacao: nova.variacao || undefined
+			temp: ++ultimaTemp,
+			variacoes: nova.variacao ? [nova.variacao] : []
 		});
 		modo = null;
 	}
+
+	// Reaproveitamento explícito de uma parte nova de outra linha: soma a variação desta.
+	function reaproveitar(o: EscolhaParte) {
+		const variacoes = new Set([...(o.variacoes ?? []), ...(nova.variacao ? [nova.variacao] : [])]);
+		escolher({ ...o, variacoes: [...variacoes] });
+		modo = null;
+	}
+
+	const preparadas = $derived(outras.filter((o) => o.nova));
 </script>
 
 <div class="space-y-2">
@@ -244,6 +258,29 @@
 								<span class="truncate">{c.nome}</span>
 								<Button type="button" size="sm" variant="ghost" onclick={() => usar(c)}>
 									Usar esta
+								</Button>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+			{#if preparadas.length}
+				<div class="text-sm">
+					<p class="text-xs text-muted-foreground">
+						Partes novas deste lote (a variação escolhida acima é somada):
+					</p>
+					<ul>
+						{#each preparadas as o (chaveEscolha(o))}
+							<li class="flex items-center justify-between gap-2">
+								<span class="truncate">{o.nome} ({TIPO_PARTE_LABEL[o.nova!.tipo]})</span>
+								<Button
+									type="button"
+									size="sm"
+									variant="ghost"
+									aria-label={`Reaproveitar ${o.nome}`}
+									onclick={() => reaproveitar(o)}
+								>
+									Reaproveitar
 								</Button>
 							</li>
 						{/each}

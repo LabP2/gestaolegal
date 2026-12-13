@@ -1113,11 +1113,14 @@ class DJENService:
             if id_atendido is not None or id_parte is not None:
                 raise ValidationException("Escolha uma parte só", field="parte_nova")
             parte_nova = ParteNovaInput.model_validate(parte_nova)
-        variacao = corpo.get("variacao")
-        if variacao is not None and (
-            parte_nova is None or not isinstance(variacao, str) or len(variacao) > 150
+        variacoes = corpo.get("variacoes") or []
+        if (
+            not isinstance(variacoes, list)
+            or len(variacoes) > 20
+            or (variacoes and parte_nova is None)
+            or any(not isinstance(v, str) or len(v) > 150 for v in variacoes)
         ):
-            raise ValidationException("Variação do nome inválida", field="variacao")
+            raise ValidationException("Variações do nome inválidas", field="variacoes")
         lado = corpo.get("lado")
         com_parte = id_atendido is not None or id_parte is not None or parte_nova is not None
         if com_parte and lado not in ("representado", "adversario", "interessado"):
@@ -1163,9 +1166,11 @@ class DJENService:
             if parte_nova is not None and sem_processo:
                 partes = ParteService()
                 id_parte = partes.criar_avulsa(parte_nova, "djen")
-                variacao = " ".join((variacao or "").split())
-                if variacao and normalizar_chave(variacao) != normalizar_chave(parte_nova.nome):
-                    partes.adicionar_nome(id_parte, variacao, "djen")
+                vistas = {normalizar_chave(parte_nova.nome)}
+                for variacao in (" ".join(v.split()) for v in variacoes):
+                    if variacao and normalizar_chave(variacao) not in vistas:
+                        vistas.add(normalizar_chave(variacao))
+                        partes.adicionar_nome(id_parte, variacao, "djen")
             for numero in sem_processo:
                 if len(numero) != 20:
                     raise ValidationException(
