@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, StrictBool, field_validator
 
 from gestaolegal.models.base_model import BaseModel
 
@@ -44,3 +44,4 @@ class ParteUpdateInput(_Aparar):
     cpf: str | None = Field(default=None, max_length=14)
     cnpj: str | None = Field(default=None, max_length=18)
     obs: str | None = None
+    ativo: StrictBool | None = None

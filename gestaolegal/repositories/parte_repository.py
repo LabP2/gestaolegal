@@ -62,6 +62,7 @@ class PartesRepository(BaseRepository):
             cpf_projetado.label("cpf"),
             cnpj_projetado.label("cnpj"),
             partes.c.obs,
+            partes.c.ativo,
             func.coalesce(atendidos.c.sem_triagem, False).label("sem_triagem"),
             atendidos.c.unidade_id.label("unidade_atendido"),
         ).select_from(self._junta_atendido())
@@ -154,7 +155,7 @@ class PartesRepository(BaseRepository):
                 unidades.c.nome.label("unidade"),  # distingue homônimos de unidades diferentes
             )
             .select_from(self._junta_atendido().outerjoin(unidades, self._da_unidade()))
-            .where(or_(nome_projetado.ilike(padrao), variacao)),
+            .where(partes.c.ativo.is_(True), or_(nome_projetado.ilike(padrao), variacao)),
             partes,
         )
         sem_parte = self.escopo(
@@ -385,6 +386,7 @@ class PartesRepository(BaseRepository):
                 nome_projetado.label("nome"),
                 cpf_projetado.label("cpf"),
                 cnpj_projetado.label("cnpj"),
+                partes.c.ativo,
                 func.coalesce(atendidos.c.sem_triagem, False).label("sem_triagem"),
                 total.label("total_processos"),
                 (geral - total).label("total_processos_outras"),

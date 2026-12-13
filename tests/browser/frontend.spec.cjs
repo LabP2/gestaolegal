@@ -983,7 +983,7 @@ test("processo sem caso: seleciona caso e atualiza detalhes após vincular", asy
 // --- partes do processo (PR #467) ------------------------------------------
 const parteSemAtendido = {
   id: 5, tipo: "juridica", id_atendido: null, nome: "Banco Fictício", cpf: null,
-  cnpj: "11222333000181", obs: null, sem_triagem: false, pode_editar: true,
+  cnpj: "11222333000181", obs: null, ativo: true, sem_triagem: false, pode_editar: true,
   ficha_visivel: false, nomes: [],
 };
 const parteLigada = {
@@ -1179,29 +1179,39 @@ test("partes: diálogo do caso inclui parte nova só ao salvar; fechar não grav
   expect(errors).toEqual([]);
 });
 
-test("partes: variações da parte sem atendido no diálogo de edição", async ({ page }) => {
-  const { chamadas, errors } = await processoComPartes(page);
+test("partes: lápis do processo abre a página de edição da parte", async ({ page }) => {
+  await processoComPartes(page);
+  await expect(page.getByLabel("Editar dados de Banco Fictício")).toHaveAttribute(
+    "href", "/processos/partes/5/editar");
   await page.getByLabel("Editar dados de Banco Fictício").click();
-  await expect(page.getByText("Nenhuma variação cadastrada.")).toBeVisible();
-  await page.getByLabel("Nova variação do nome").fill("BF Sigla");
+  await expect(page).toHaveURL(/\/processos\/partes\/5\/editar$/);
+  await expect(page.getByRole("heading", { name: "Editar parte" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("partes: variações da parte na ficha, sem espaços sobrando", async ({ page }) => {
+  const { chamadas, errors } = await telaPartes(page);
+  await page.goto("/processos/partes/5");
+  await expect(page.getByText("BF Sigla", { exact: true })).toBeVisible();
+  await page.getByLabel("Nova variação do nome").fill("  Banco   Fictício SA ");
   await page.getByRole("button", { name: "Adicionar", exact: true }).click();
-  await expect(page.getByRole("dialog").getByText("BF Sigla")).toBeVisible();
-  expect(chamadas).toContainEqual({ metodo: "POST", caminho: "/nomes", corpo: { nome: "BF Sigla" } });
+  await expect(page.getByText("Banco Fictício SA", { exact: true })).toBeVisible();
+  expect(chamadas).toContainEqual({ metodo: "POST", caminho: "/nomes", corpo: { nome: "Banco Fictício SA" } });
   expect(errors).toEqual([]);
 });
 
 test("partes: admin vê histórico com documento inteiro e desvincula com confirmação", async ({ page }) => {
-  const { chamadas, errors } = await processoComPartes(page);
-  await page.getByLabel("Editar dados de Banco Fictício").click();
-  await expect(page.getByRole("button", { name: "Desvincular do atendido" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Ver histórico" }).click();
+  const { chamadas, errors } = await telaPartes(page);
+  await page.goto("/processos/partes/5");
   const historico = page.getByRole("region", { name: "Histórico da parte" });
   await expect(historico.getByText("Criou")).toBeVisible();
   await expect(historico.getByText(/Admin Teste · Tela de partes/)).toBeVisible();
   await expect(historico.getByText("11222333000181")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.goto("/processos/partes/5/editar");
+  await expect(page.getByLabel("Nome", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Desvincular do atendido" })).toHaveCount(0);
 
-  await page.getByLabel("Editar dados de Pessoa Teste").click();
+  await page.goto("/processos/partes/6/editar");
   await page.getByRole("button", { name: "Desvincular do atendido" }).click();
   const confirmacao = page.getByRole("alertdialog");
   await expect(confirmacao).toContainText("Desvincular Pessoa Teste do atendido?");
@@ -1214,17 +1224,19 @@ test("partes: admin vê histórico com documento inteiro e desvincula com confir
 });
 
 test("partes: quem não é admin não vê histórico nem desvincular", async ({ page }) => {
-  const { chamadas } = await processoComPartes(page, { user: { ...user, urole: "orient" } });
-  await page.getByLabel("Editar dados de Pessoa Teste").click();
+  const { chamadas } = await telaPartes(page, { user: { ...user, urole: "orient" } });
+  await page.goto("/processos/partes/6");
   await expect(page.getByLabel("Nova variação do nome")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ver histórico" })).toHaveCount(0);
+  await expect(page.getByText("Histórico", { exact: true })).toHaveCount(0);
+  await page.goto("/processos/partes/6/editar");
+  await expect(page.getByLabel("Nome", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Desvincular do atendido" })).toHaveCount(0);
   expect(chamadas.filter((c) => c.caminho === "/auditoria")).toEqual([]);
 });
 
 // --- tela Partes (docs/plano-tela-partes.md) -------------------------------
 const itemLista = (p, extra = {}) => ({
-  id: p.id, nome: p.nome, tipo: p.tipo, id_atendido: p.id_atendido, sem_triagem: false,
+  id: p.id, nome: p.nome, tipo: p.tipo, id_atendido: p.id_atendido, sem_triagem: false, ativo: true,
   documento_mascarado: p.cpf ? "***.982.247-**" : "**.222.333/0001-**",
   total_processos: 1, total_processos_outras: 0, lados: ["adversario"], ...extra,
 });
@@ -1233,6 +1245,7 @@ async function telaPartes(page, overrides = {}) {
   const consultas = [];
   const chamadas = [];
   let nome = parteSemAtendido.nome;
+  let variacoes = [{ id: 1, nome: "BF Sigla" }];
   await page.route(/\/api\/partes\/lista(\?.*)?$/, async (route) => {
     const q = new URL(route.request().url()).searchParams;
     consultas.push(Object.fromEntries(q));
@@ -1264,11 +1277,15 @@ async function telaPartes(page, overrides = {}) {
       data = { processos: [{ id_processo: 91, numero: "00000010020268130000", numero_cnj: null,
         identificacao: null, status: true, id_caso: null, unidade: "Belo Horizonte",
         polo: "passivo", lado: "adversario" }], outras: 2 };
-    if (resto === "/nomes") data = [];
+    if (resto === "/nomes" && req.method() === "POST") {
+      variacoes = [...variacoes, { id: 70 + variacoes.length, nome: req.postDataJSON().nome }];
+      return route.fulfill({ status: 201, json: { success: true, data: variacoes } });
+    }
+    if (resto === "/nomes") data = variacoes;
     if (resto === "/auditoria")
       data = [{ id: 1, criado_em: "2026-12-07T12:00:00Z", id_usuario: 1, autor: "Admin Teste",
         unidade_id: 1, entidade: "parte", id_entidade: Number(id), origem: "tela_partes",
-        acao: "criar", antes: null, depois: { nome } }];
+        acao: "criar", antes: null, depois: { nome, cnpj: base.cnpj } }];
     await route.fulfill({ json: { success: true, data } });
   });
   return { ...ctx, consultas, chamadas };
@@ -1305,7 +1322,7 @@ test("tela Partes: menu, lista mascarada, busca e filtros vão para a API", asyn
   expect(errors).toEqual([]);
 });
 
-test("tela Partes: ficha mostra dados, processos, variações e edita pelo diálogo", async ({ page }) => {
+test("tela Partes: ficha mostra dados, processos, variações e edita em página", async ({ page }) => {
   const { chamadas, errors } = await telaPartes(page);
   await page.goto("/processos/partes");
   await page.getByRole("table").getByRole("link", { name: "Banco Fictício" }).click();
@@ -1317,30 +1334,31 @@ test("tela Partes: ficha mostra dados, processos, variações e edita pelo diál
   await expect(processos.getByText("Adversário")).toBeVisible();
   await expect(processos.getByText("Polo passivo")).toBeVisible();
   await expect(page.getByText("processos em outras unidades ou casos que você não vê")).toBeVisible();
-  await expect(page.getByRole("list", { name: "Variações do nome" })).toContainText("BF Sigla");
+  await expect(page.getByText("BF Sigla", { exact: true })).toBeVisible();
   await expect(page.getByText("Criou")).toBeVisible(); // histórico do admin
 
-  await page.getByRole("button", { name: "Editar parte" }).click();
-  const dialogo = page.getByRole("dialog");
-  await dialogo.getByLabel("Nome", { exact: true }).fill("Banco Fictício S.A.");
-  await dialogo.getByRole("button", { name: "Salvar" }).click();
+  await page.getByRole("link", { name: "Editar parte" }).click();
+  await expect(page).toHaveURL(/\/processos\/partes\/5\/editar$/);
+  await page.getByLabel("Nome", { exact: true }).fill("  Banco   Fictício S.A. ");
+  await page.getByRole("button", { name: "Salvar" }).click();
   await expect.poll(() => chamadas.filter((c) => c.metodo === "PUT").length).toBe(1);
   expect(chamadas.find((c) => c.metodo === "PUT").corpo).toEqual({ nome: "Banco Fictício S.A." });
+  // Salvar volta à ficha (sem deixar o formulário no histórico), com o nome novo.
+  await expect(page).toHaveURL(/\/processos\/partes\/5$/);
   await expect(page.getByRole("heading", { name: "Banco Fictício S.A." })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test("tela Partes: ligar parte avulsa a atendido pelo diálogo, com confirmação", async ({ page }) => {
+test("tela Partes: ligar parte avulsa a atendido na edição, com confirmação", async ({ page }) => {
   const { chamadas, errors } = await telaPartes(page);
   await page.route(/\/api\/partes\?q=/, (route) => route.fulfill({ json: { success: true, data: [
     { id_parte: null, id_atendido: 12, nome: "Banco Fictício Atendido", tipo: "juridica", sem_triagem: false, unidade: "Nova Lima" },
     { id_parte: 6, id_atendido: 11, nome: "Pessoa Teste", tipo: "fisica", sem_triagem: false, unidade: "Belo Horizonte" },
     { id_parte: 5, id_atendido: null, nome: "Banco Fictício", tipo: "juridica", sem_triagem: false },
   ] } }));
-  await page.goto("/processos/partes/5");
-  await page.getByRole("button", { name: "Editar parte" }).click();
-  const dialogo = page.getByRole("dialog");
-  await dialogo.getByLabel("Ligar a um atendido").fill("banco");
+  await page.goto("/processos/partes/5/editar");
+  const dialogo = page.locator("main");
+  await dialogo.getByLabel("Nome do atendido").fill("banco");
   // Só atendidos ainda sem parte podem ser ligados.
   await expect(dialogo.getByRole("button", { name: "Ligar a Banco Fictício Atendido" })).toBeVisible();
   await expect(dialogo.getByRole("button", { name: "Ligar a Pessoa Teste" })).toHaveCount(0);
@@ -1358,10 +1376,9 @@ test("tela Partes: ligar parte avulsa a atendido pelo diálogo, com confirmaçã
 
 test("tela Partes: parte já ligada não oferece ligar a atendido", async ({ page }) => {
   await telaPartes(page);
-  await page.goto("/processos/partes/6");
-  await page.getByRole("button", { name: "Editar parte" }).click();
-  await expect(page.getByRole("dialog").getByLabel("Nome", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Ligar a um atendido")).toHaveCount(0);
+  await page.goto("/processos/partes/6/editar");
+  await expect(page.getByLabel("Nome", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Nome do atendido")).toHaveCount(0);
 });
 
 test("tela Partes: estagiário não abre parte fora dos seus casos; na dele edita sem histórico", async ({ page }) => {
@@ -1371,7 +1388,7 @@ test("tela Partes: estagiário não abre parte fora dos seus casos; na dele edit
   await expect(page.getByRole("heading", { name: "Banco Fictício" })).toHaveCount(0);
   await page.goto("/processos/partes/6");
   await expect(page.getByRole("heading", { name: "Pessoa Teste" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Editar parte" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Editar parte" })).toBeVisible();
   await expect(page.getByText("Histórico")).toHaveCount(0);
   expect(chamadas.filter((c) => c.caminho === "/auditoria")).toEqual([]);
   await page.goto("/processos/partes");
@@ -1384,9 +1401,88 @@ test("tela Partes: em Todas as unidades a ficha não mostra o botão Editar part
   await page.addInitScript(() => localStorage.setItem("unidade_ativa", "todas"));
   await page.goto("/processos/partes/5");
   await expect(page.getByRole("heading", { name: "Banco Fictício" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Editar parte" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Editar parte" })).toHaveCount(0);
   // Garante que o modo está de fato ativo (o teste não passa por acaso).
   await expect(page.getByText("Todas as unidades").first()).toBeVisible();
+});
+
+test("tela Partes: admin inativa pela chave com aviso e reativa sem confirmar", async ({ page }) => {
+  const { chamadas, errors } = await telaPartes(page);
+  await page.goto("/processos/partes");
+  const linha = page.getByRole("row", { name: /Banco Fictício/ });
+  await expect(linha.getByRole("link", { name: "Editar parte" })).toHaveAttribute(
+    "href", "/processos/partes/5/editar");
+  await linha.getByRole("switch", { name: "Inativar Banco Fictício" }).click();
+  const confirmacao = page.getByRole("alertdialog");
+  await expect(confirmacao).toContainText("deixa de ser oferecida ao cadastrar processos");
+  await confirmacao.getByRole("button", { name: "Cancelar" }).click();
+  expect(chamadas.filter((c) => c.metodo === "PUT")).toEqual([]);
+  await linha.getByRole("switch", { name: "Inativar Banco Fictício" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Inativar" }).click();
+  await expect.poll(() => chamadas.filter((c) => c.metodo === "PUT").map((c) => c.corpo))
+    .toEqual([{ ativo: false }]);
+  expect(errors).toEqual([]);
+});
+
+test("tela Partes: quem não é admin não vê a chave", async ({ page }) => {
+  await telaPartes(page, { user: { ...user, urole: "orient" } });
+  await page.goto("/processos/partes");
+  await expect(page.getByRole("row", { name: /Banco Fictício/ })).toContainText("Ativa");
+  await expect(page.getByRole("switch")).toHaveCount(0);
+});
+
+test("editar parte: CPF ou CNPJ conforme o tipo, nunca os dois", async ({ page }) => {
+  const { chamadas, errors } = await telaPartes(page);
+  await page.goto("/processos/partes/5/editar");
+  // Pessoa jurídica: só CNPJ.
+  await expect(page.getByLabel("CNPJ")).toHaveValue("11222333000181");
+  await expect(page.getByLabel("CPF")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Tipo da parte" }).click();
+  await page.getByRole("option", { name: "Pessoa física" }).click();
+  await expect(page.getByRole("alert")).toContainText("Pessoa física não tem CNPJ");
+  await expect(page.getByRole("button", { name: "Salvar" })).toBeDisabled();
+  await page.getByLabel("CNPJ").fill("");
+  await expect(page.getByLabel("CNPJ")).toHaveCount(0);
+  await page.getByLabel("CPF").fill("529.982.247-25");
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect.poll(() => chamadas.filter((c) => c.metodo === "PUT").map((c) => c.corpo))
+    .toEqual([{ tipo: "fisica", cpf: "529.982.247-25", cnpj: null }]);
+  expect(errors).toEqual([]);
+});
+
+test("atendidos: admin inativa pela chave com o aviso e reativa sem confirmar", async ({ page }) => {
+  const { errors } = await setup(page);
+  const chamadas = [];
+  let status = 1;
+  await page.route(/\/api\/atendido\?/, (r) => r.fulfill({ json: { success: true, data: {
+    items: [{ ...atendido, status, is_assistido: false }], total: 1, page: 1, per_page: 20, total_pages: 1 } } }));
+  await page.route(/\/api\/atendido\/11(\/reativar)?$/, (r) => {
+    chamadas.push(r.request().method());
+    status = r.request().method() === "DELETE" ? 0 : 1;
+    return r.fulfill({ json: { success: true, data: null } });
+  });
+  await page.goto("/plantao/atendidos-assistidos?show_inactive=true");
+  const linha = page.getByRole("row", { name: /Pessoa Teste/ });
+  await expect(linha.getByTitle("Desativar")).toHaveCount(0);
+  await linha.getByRole("switch", { name: "Inativar Pessoa Teste" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText(
+    "O atendido/assistido será inativado. Você poderá reativá-lo depois exibindo os registros inativos.");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Inativar" }).click();
+  await expect(linha.getByRole("switch", { name: "Reativar Pessoa Teste" })).not.toBeChecked();
+  await linha.getByRole("switch", { name: "Reativar Pessoa Teste" }).click();
+  await expect(linha.getByRole("switch", { name: "Inativar Pessoa Teste" })).toBeChecked();
+  expect(chamadas).toEqual(["DELETE", "POST"]);
+  expect(errors).toEqual([]);
+});
+
+test("atendidos: quem não é admin vê o status sem a chave", async ({ page }) => {
+  await setup(page, { user: { ...user, urole: "orient" } });
+  await page.route(/\/api\/atendido\?/, (r) => r.fulfill({ json: { success: true, data: {
+    items: [{ ...atendido, status: 1, is_assistido: false }], total: 1, page: 1, per_page: 20, total_pages: 1 } } }));
+  await page.goto("/plantao/atendidos-assistidos");
+  await expect(page.getByRole("row", { name: /Pessoa Teste/ })).toBeVisible();
+  await expect(page.getByRole("switch")).toHaveCount(0);
 });
 
 test('DJEN: monitoramento pagina as três abas e mostra o contador', async ({ page }) => {

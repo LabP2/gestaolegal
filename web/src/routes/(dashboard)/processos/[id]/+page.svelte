@@ -16,7 +16,6 @@
 	import VincularProcessoCaso from '#lib/components/djen/vincular-processo-caso.svelte';
 	import PublicacoesProcesso from '#lib/components/djen/publicacoes-processo.svelte';
 	import EtiquetaChip from '#lib/components/processos/etiqueta-chip.svelte';
-	import ParteDialog from '#lib/components/processos/parte-dialog.svelte';
 	import { partesParaApi } from '#lib/components/processos/partes-editor.svelte';
 	import { api } from '#lib/api-client.ts';
 	import { goto, refreshAll } from '$app/navigation';
@@ -51,14 +50,6 @@
 	);
 	const linkEditar = $derived(`/processos/${processo.id}/editar`);
 	const podeEditarPartes = $derived(processo.partes.some((p) => p.pode_editar));
-
-	let parteEmEdicao = $state<number | null>(null);
-	let dialogoParte = $state(false);
-
-	function editarParte(idParte: number) {
-		parteEmEdicao = idParte;
-		dialogoParte = true;
-	}
 
 	/** Inclui um atendido do caso como representado, mantendo as demais partes. */
 	async function incluirAtendido(a: { id_atendido: number; nome: string }) {
@@ -258,7 +249,7 @@
 											class="ml-auto h-8 w-8"
 											title="Editar dados da parte"
 											aria-label="Editar dados de {parte.nome}"
-											onclick={() => editarParte(parte.id_parte)}
+											href="/processos/partes/{parte.id_parte}/editar"
 										>
 											<Pencil class="h-4 w-4" />
 										</Button>
@@ -307,12 +298,5 @@
 			{/if}
 		</div>
 	</div>
-
-	<ParteDialog
-		idParte={parteEmEdicao}
-		bind:open={dialogoParte}
-		urole={me.urole}
-		onSalvo={refreshAll}
-	/>
 {/if}
 <ArquivosDoDono base={`processos/${processo.id}`} visivel={abaArquivos} />

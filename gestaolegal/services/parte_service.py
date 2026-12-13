@@ -7,6 +7,7 @@ parte, inclusive de atendido de outra unidade, e a auditoria que cobre isso.
 - `PAPEIS_PARTICIPANTE` editam só partes de processos de casos de que
   participam.
 - Desvincular parte de atendido: só `admin` (decisão 15).
+- Ativar e inativar a parte: só `admin`, como o atendido.
 - Toda alteração de identidade grava `auditoria_cadastro` na mesma transação
   (a sessão da requisição faz o commit no fim).
 """
@@ -42,7 +43,9 @@ PAPEIS_SEM_CASO = ("admin", "prof", "orient", "colab_proj")
 PAPEIS_PARTICIPANTE = ("estag_direito", "colab_ext")
 PAPEIS_DESVINCULAR = ("admin",)
 PAPEIS_AUDITORIA = ("admin",)
+PAPEIS_ATIVAR = ("admin",)
 CAMPOS_IDENTIDADE = ("tipo", "id_atendido", "nome", "cpf", "cnpj", "obs")
+CAMPOS_EDITAVEIS = CAMPOS_IDENTIDADE + ("ativo",)
 TIPOS = ("fisica", "juridica", "orgao_publico")
 LADOS = ("representado", "adversario", "interessado")
 
@@ -66,6 +69,18 @@ def documento(valor: str | None, campo: str) -> str | None:
     elif len(digitos) != 14 or not digitos.isascii():
         raise ValidationException("CNPJ inválido", field="cnpj")
     return digitos
+
+
+def conferir_documentos(tipo: str, cpf: str | None, cnpj: str | None) -> None:
+    """A parte tem CPF ou CNPJ, nunca os dois, conforme o tipo."""
+    if cpf and cnpj:
+        raise ValidationException("Informe CPF ou CNPJ, não os dois", field="cnpj")
+    if tipo == "fisica" and cnpj:
+        raise ValidationException("Pessoa física não tem CNPJ: informe o CPF", field="cnpj")
+    if tipo != "fisica" and cpf:
+        raise ValidationException(
+            "Pessoa jurídica ou órgão público não tem CPF: informe o CNPJ", field="cpf"
+        )
 
 
 def mascarar(digitos: str | None) -> str | None:
@@ -157,6 +172,7 @@ class ParteService:
         pode = self.pode_editar(parte["id"], user)
         saida = {k: v for k, v in parte.items() if k != "unidade_atendido"}
         saida["sem_triagem"] = bool(parte["sem_triagem"])
+        saida["ativo"] = bool(parte["ativo"])
         saida["pode_editar"] = pode
         saida["ficha_visivel"] = self.ficha_visivel(parte["unidade_atendido"])
         if not pode:
@@ -264,8 +280,7 @@ class ParteService:
     @staticmethod
     def _documentos(dados: ParteNovaInput) -> tuple[str | None, str | None]:
         cpf, cnpj = documento(dados.cpf, "cpf"), documento(dados.cnpj, "cnpj")
-        if cpf and cnpj:
-            raise ValidationException("Informe CPF ou CNPJ, não os dois", field="cnpj")
+        conferir_documentos(dados.tipo, cpf, cnpj)
         return cpf, cnpj
 
     def conferir(self, dados: ParteCreateInput, user: UserInfo) -> dict[str, Any]:
@@ -335,9 +350,22 @@ class ParteService:
         for obrigatorio in ("nome", "tipo"):
             if obrigatorio in campos and getattr(dados, obrigatorio) is None:
                 raise ValidationException("Campo obrigatório", field=obrigatorio)
-        antes = {k: parte[k] for k in CAMPOS_IDENTIDADE}
+        if "ativo" in campos:
+            if user.urole not in PAPEIS_ATIVAR:
+                raise ForbiddenException()
+            if dados.ativo is None:
+                raise ValidationException("Campo obrigatório", field="ativo")
+        antes = {k: parte[k] for k in CAMPOS_EDITAVEIS}
         aviso = None
-        locais = {c: getattr(dados, c) for c in ("tipo", "obs") if c in campos}
+        locais = {c: getattr(dados, c) for c in ("tipo", "obs", "ativo") if c in campos}
+        if campos & {"tipo", "cpf", "cnpj"}:
+            conferir_documentos(
+                locais.get("tipo", parte["tipo"]),
+                *(
+                    documento(getattr(dados, c), c) if c in campos else parte[c]
+                    for c in ("cpf", "cnpj")
+                ),
+            )
         if parte["id_atendido"]:
             self._editar_atendido(parte["id_atendido"], dados, campos)
         else:
@@ -346,10 +374,6 @@ class ParteService:
             for campo in ("cpf", "cnpj"):
                 if campo in campos:
                     locais[campo] = documento(getattr(dados, campo), campo)
-            cpf = locais.get("cpf", parte["cpf"])
-            cnpj = locais.get("cnpj", parte["cnpj"])
-            if cpf and cnpj:
-                raise ValidationException("Informe CPF ou CNPJ, não os dois", field="cnpj")
             novo = next(
                 ((c, locais[c]) for c in ("cpf", "cnpj") if locais.get(c) and locais[c] != parte[c]),
                 None,
@@ -360,14 +384,16 @@ class ParteService:
                     "Já existe outra parte com este documento", field=novo[0]
                 )
             if dono:
-                self.repo.atualizar(id_parte, {k: v for k, v in locais.items() if k in ("tipo", "obs")})
+                self.repo.atualizar(
+                    id_parte, {k: v for k, v in locais.items() if k in ("tipo", "obs", "ativo")}
+                )
                 self.ligar(id_parte, dono[1], user, origem="tela_partes")
                 return {"parte": self.detalhe(id_parte, user), "aviso": dono[2]}
         self.repo.atualizar(id_parte, locais)
         atual = self.repo.por_id(id_parte)
         assert atual is not None
         self._guardar_nome_antigo(id_parte, antes["nome"], atual["nome"])
-        depois = {k: atual[k] for k in CAMPOS_IDENTIDADE}
+        depois = {k: atual[k] for k in CAMPOS_EDITAVEIS}
         if depois != antes:
             ligada = parte["id_atendido"] is not None
             self.repo.auditar(
@@ -551,6 +577,7 @@ class ParteService:
                 "tipo": r["tipo"],
                 "id_atendido": r["id_atendido"],
                 "sem_triagem": bool(r["sem_triagem"]),
+                "ativo": bool(r["ativo"]),
                 # Lista sempre mascarada (plano, P2); inteiro só no detalhe, para quem edita.
                 "documento_mascarado": mascarar(r["cpf"] or r["cnpj"]),
                 "total_processos": r["total_processos"],

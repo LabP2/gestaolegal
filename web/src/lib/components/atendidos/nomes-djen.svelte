@@ -35,10 +35,12 @@
 
 	async function adicionar(event: SubmitEvent) {
 		event.preventDefault();
-		if (!novo.trim()) return;
+		// Sem espaço nas pontas nem repetido: o servidor faz o mesmo.
+		const nome = novo.trim().replace(/\s+/g, ' ');
+		if (!nome) return;
 		enviando = true;
 		try {
-			nomes = await api.post<AtendidoNome[]>(`${base}/nomes`, { nome: novo });
+			nomes = await api.post<AtendidoNome[]>(`${base}/nomes`, { nome });
 			novo = '';
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Não foi possível adicionar o nome.'));

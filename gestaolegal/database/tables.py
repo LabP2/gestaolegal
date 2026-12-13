@@ -1032,6 +1032,8 @@ partes = Table(
     Column("cpf", String(11), nullable=True),
     Column("cnpj", String(14), nullable=True),
     Column("obs", Text, nullable=True),
+    # Inativa: fica nos processos, mas sai do seletor de partes.
+    Column("ativo", Boolean, nullable=False, server_default="1"),
     Column("criado_em", DateTime, nullable=False),
     Column("id_criado_por", Integer, nullable=True),  # nulo: criada pela migração
     coluna_tenant(),
