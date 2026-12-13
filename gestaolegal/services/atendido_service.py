@@ -367,12 +367,12 @@ class AtendidoService:
     # (docs/plano-partes-processo.md, §5). A rota e a tela não mudam.
 
     def nomes(self, atendido_id: int) -> list[dict[str, Any]]:
-        from gestaolegal.repositories.parte_repository import PartesRepository
+        from gestaolegal.services.parte_service import ParteService
 
         self._da_unidade(atendido_id)
-        repo = PartesRepository()
-        id_parte = repo.por_atendido(atendido_id)
-        return repo.nomes(id_parte) if id_parte else []
+        servico = ParteService()
+        id_parte = servico.repo.por_atendido(atendido_id)
+        return servico.com_monitor(servico.repo.nomes(id_parte)) if id_parte else []
 
     def adicionar_nome(self, atendido_id: int, nome: Any) -> list[dict[str, Any]]:
         from gestaolegal.services.parte_service import ParteService
@@ -382,6 +382,16 @@ class AtendidoService:
         # Único caso em que o atendido vira parte sem estar num processo (§3.1).
         id_parte = servico.parte_do_atendido(atendido_id, "tela_atendido")
         return servico.adicionar_nome(id_parte, nome, "tela_atendido")
+
+    def editar_nome(self, atendido_id: int, nome_id: int, nome: Any) -> list[dict[str, Any]]:
+        from gestaolegal.services.parte_service import ParteService
+
+        self._da_unidade(atendido_id)
+        servico = ParteService()
+        id_parte = servico.repo.por_atendido(atendido_id)
+        if id_parte is None:
+            raise NotFoundException(resource="Nome", resource_id=nome_id)
+        return servico.editar_nome(id_parte, nome_id, nome, "tela_atendido")
 
     def remover_nome(self, atendido_id: int, nome_id: int) -> None:
         from gestaolegal.services.parte_service import ParteService

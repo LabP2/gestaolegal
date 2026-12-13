@@ -83,6 +83,11 @@ def conferir_documentos(tipo: str, cpf: str | None, cnpj: str | None) -> None:
         )
 
 
+def grafia_do_monitor(nome: str) -> str:
+    """Como o monitor por nome grava o `valor` (DjenMonitoramentoService.normalizar)."""
+    return " ".join(nome.split()).upper()
+
+
 def mascarar(digitos: str | None) -> str | None:
     """Mostra só o miolo: ***.456.789-** e **.345.678/0001-**."""
     if not digitos:
@@ -498,33 +503,102 @@ class ParteService:
 
     # --- variações do nome (§2.3) --------------------------------------------
 
+    # A variação serve para reconhecer e sugerir a parte. Monitorar no DJEN é
+    # uma chave por variação: um monitor por nome da unidade ativa
+    # (`djen_monitoramentos`, tipo "parte"), achado pela grafia. Assim os
+    # monitores cadastrados antes, na tela do DJEN, aparecem na variação igual.
+
     def nomes(self, id_parte: int, user: UserInfo) -> list[dict[str, Any]]:
         self._exigir_leitura(id_parte, user)
-        return self.repo.nomes(id_parte)
+        return self.com_monitor(self.repo.nomes(id_parte))
 
-    def adicionar_nome(self, id_parte: int, nome: Any, origem: str, user: UserInfo | None = None) -> list[dict[str, Any]]:
-        """`user` None: quem chama já conferiu a permissão (tela do atendido)."""
-        parte = self._exigir_edicao(id_parte, user) if user else self.repo.por_id(id_parte)
-        assert parte is not None
+    @staticmethod
+    def _monitores(nomes: list[str]) -> dict[str, dict[str, Any]] | None:
+        """Monitores das grafias na unidade ativa; None se o usuário não gere o
+        DJEN, se o DJEN está desligado ou sem unidade ativa ("todas")."""
+        from gestaolegal.repositories.djen_monitoramento_repository import (
+            DjenMonitoramentoRepository,
+        )
+        from gestaolegal.repositories.tenant_repository import TenantRepository
+        from gestaolegal.services.djen_service import PAPEIS_GESTAO
+
+        try:
+            user = RequestContext.get_current_user()
+            unidade = RequestContext.get_unidade_ativa()
+        except (RuntimeError, ValidationException):
+            return None
+        if user.urole not in PAPEIS_GESTAO or not TenantRepository().djen_ativo(
+            RequestContext.get_tenant()
+        ):
+            return None
+        return DjenMonitoramentoRepository().monitores_de_nomes(
+            unidade, [grafia_do_monitor(n) for n in nomes]
+        )
+
+    def com_monitor(self, nomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        monitores = self._monitores([n["nome"] for n in nomes])
+        if monitores is None:
+            return nomes
+        return [{**n, "monitor": monitores.get(grafia_do_monitor(n["nome"]))} for n in nomes]
+
+    def _exigir_sem_monitor(self, nome: str) -> None:
+        monitor = (self._monitores([nome]) or {}).get(grafia_do_monitor(nome))
+        if monitor and monitor["ativo"]:
+            raise ValidationException(
+                "Esta variação é monitorada no DJEN: desligue o monitoramento antes", field="nome"
+            )
+
+    def _nome_valido(self, id_parte: int, nome_parte: str | None, nome: Any, nome_id: int | None = None) -> str:
         if not isinstance(nome, str) or not " ".join(nome.split()):
             raise ValidationException("Informe o nome", field="nome")
         nome = " ".join(nome.split())
         if len(nome) > 150:
             raise ValidationException("Nome com mais de 150 caracteres", field="nome")
-        if normalizar_chave(nome) == normalizar_chave(parte["nome"]) or self.repo.nome_existe(
-            id_parte, nome
-        ):
+        repetido = (
+            self.repo.nome_existe_outro(id_parte, nome, nome_id)
+            if nome_id
+            else self.repo.nome_existe(id_parte, nome)
+        )
+        if normalizar_chave(nome) == normalizar_chave(nome_parte) or repetido:
             raise ValidationException("Este nome já está cadastrado", field="nome")
+        return nome
+
+    def adicionar_nome(self, id_parte: int, nome: Any, origem: str, user: UserInfo | None = None) -> list[dict[str, Any]]:
+        """`user` None: quem chama já conferiu a permissão (tela do atendido)."""
+        parte = self._exigir_edicao(id_parte, user) if user else self.repo.por_id(id_parte)
+        assert parte is not None
+        nome = self._nome_valido(id_parte, parte["nome"], nome)
         nome_id = self.repo.adicionar_nome(id_parte, nome)
         self.repo.auditar("parte_nome", nome_id, id_parte, origem, "criar", depois={"nome": nome})
-        return self.repo.nomes(id_parte)
+        return self.com_monitor(self.repo.nomes(id_parte))
+
+    def editar_nome(
+        self, id_parte: int, nome_id: int, nome: Any, origem: str, user: UserInfo | None = None
+    ) -> list[dict[str, Any]]:
+        parte = self._exigir_edicao(id_parte, user) if user else self.repo.por_id(id_parte)
+        assert parte is not None
+        atual = self.repo.nome_por_id(id_parte, nome_id)
+        if atual is None:
+            raise NotFoundException(resource="Nome", resource_id=nome_id)
+        nome = self._nome_valido(id_parte, parte["nome"], nome, nome_id)
+        if nome != atual["nome"]:
+            self._exigir_sem_monitor(atual["nome"])
+            self.repo.atualizar_nome(nome_id, nome)
+            self.repo.auditar(
+                "parte_nome", nome_id, id_parte, origem, "editar",
+                antes={"nome": atual["nome"]}, depois={"nome": nome},
+            )
+        return self.com_monitor(self.repo.nomes(id_parte))
 
     def remover_nome(self, id_parte: int, nome_id: int, origem: str, user: UserInfo | None = None) -> None:
         if user:
             self._exigir_edicao(id_parte, user)
-        removido = self.repo.remover_nome(id_parte, nome_id)
-        if removido is None:
+        atual = self.repo.nome_por_id(id_parte, nome_id)
+        if atual is None:
             raise NotFoundException(resource="Nome", resource_id=nome_id)
+        self._exigir_sem_monitor(atual["nome"])
+        removido = self.repo.remover_nome(id_parte, nome_id)
+        assert removido is not None
         self.repo.auditar(
             "parte_nome", nome_id, id_parte, origem, "remover", antes={"nome": removido["nome"]}
         )

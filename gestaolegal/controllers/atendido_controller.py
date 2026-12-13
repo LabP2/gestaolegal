@@ -243,6 +243,16 @@ def adicionar_nome(id: int):
     return success_response(data=nomes, message="Nome adicionado", status_code=201)
 
 
+@atendido_controller.route("/<int:id>/nomes/<int:nome_id>", methods=["PUT"])
+@authorized(*PAPEIS_SEM_CASO)
+def editar_nome(id: int, nome_id: int):
+    json_data = request.get_json(silent=True)
+    nome = json_data.get("nome") if isinstance(json_data, dict) else None
+    return success_response(
+        data=AtendidoService().editar_nome(id, nome_id, nome), message="Nome alterado"
+    )
+
+
 @atendido_controller.route("/<int:id>/nomes/<int:nome_id>", methods=["DELETE"])
 @authorized(*PAPEIS_SEM_CASO)
 def remover_nome(id: int, nome_id: int):

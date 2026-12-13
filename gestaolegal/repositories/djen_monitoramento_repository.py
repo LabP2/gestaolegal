@@ -252,6 +252,21 @@ class DjenMonitoramentoRepository(BaseRepository):
             ).values(ativo=True, removido=False, tribunais=tribunais, automatico=False)
         )
 
+    def monitores_de_nomes(self, unidade, valores):
+        """Monitores por nome da unidade, não removidos, pela grafia (`valor`)."""
+        if not valores:
+            return {}
+        stmt = self.escopo(
+            select(m.c.id, m.c.valor, m.c.ativo, m.c.tribunais).where(
+                m.c.tipo == "parte",
+                m.c.unidade_id == unidade,
+                m.c.removido.is_(False),
+                m.c.valor.in_(valores),
+            ),
+            m,
+        )
+        return {r["valor"]: dict(r) for r in self.session.execute(stmt).mappings()}
+
     def monitor_visivel(self, id, user):
         return (
             self.session.execute(
