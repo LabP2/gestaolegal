@@ -163,7 +163,7 @@
 		vinculadas?: number;
 		teto_atingido?: boolean;
 	};
-	type Resumo = { encontradas: number; novas: number; falhas: number; teto: boolean };
+	type Resumo = { encontradas: number; novas: number; falhas: [string, string][]; teto: boolean };
 
 	let buscando = $state<AtendidoNome | null>(null);
 	let de = $state('');
@@ -192,12 +192,13 @@
 		buscando = nome;
 	}
 
-	async function buscarAnteriores(event: SubmitEvent) {
-		event.preventDefault();
+	// `fila` vazia: o período inteiro; senão, só as janelas que falharam antes.
+	async function buscarAnteriores(event?: SubmitEvent, repetir?: [string, string][]) {
+		event?.preventDefault();
 		if (!buscando || erroPeriodo) return;
 		const nome = buscando.nome;
-		const fila = janelas(de, ate);
-		const total: Resumo = { encontradas: 0, novas: 0, falhas: 0, teto: false };
+		const fila = repetir ?? janelas(de, ate);
+		const total: Resumo = { encontradas: 0, novas: 0, falhas: [], teto: false };
 		ocupado = true;
 		resumo = null;
 		try {
@@ -214,9 +215,9 @@
 					total.encontradas += resultados.reduce((n, r) => n + r.encontradas, 0);
 					total.novas += resultados.reduce((n, r) => n + r.novas, 0);
 					total.teto ||= resultados.some((r) => r.teto_atingido);
-					if (resultados.some((r) => r.status !== 'ok')) total.falhas++;
+					if (resultados.some((r) => r.status !== 'ok')) total.falhas.push([inicio, fim]);
 				} catch (err) {
-					total.falhas++;
+					total.falhas.push([inicio, fim]);
 					toast.error(mensagemDeErro(err, `Falha no período de ${formatDateOnly(inicio)}.`));
 				}
 			}
@@ -426,12 +427,26 @@
 							ter ficado de fora. Repita com um período menor.
 						</p>
 					{/if}
-					{#if resumo.falhas}
+					{#if resumo.falhas.length}
+						{@const falhas = resumo.falhas}
 						<p class="text-destructive">
-							{resumo.falhas}
-							{resumo.falhas === 1 ? 'período falhou' : 'períodos falharam'} ou vieram incompletos. Consulte
-							os logs do DJEN e repita.
+							{falhas.length === 1 ? 'Este período falhou' : 'Estes períodos falharam'} ou vieram incompletos:
 						</p>
+						<ul class="list-disc pl-5 text-destructive" aria-label="Períodos com falha">
+							{#each falhas as [inicio, fim] (inicio)}
+								<li>{formatDateOnly(inicio)} a {formatDateOnly(fim)}</li>
+							{/each}
+						</ul>
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							class="mt-1"
+							disabled={ocupado}
+							onclick={() => buscarAnteriores(undefined, falhas)}
+						>
+							Repetir só {falhas.length === 1 ? 'este período' : 'estes períodos'}
+						</Button>
 					{/if}
 					{#if buscando}
 						<a

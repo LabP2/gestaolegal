@@ -725,3 +725,38 @@ def test_monitor_por_nome_aparece_na_variacao_e_trava_edicao(client, auth_header
     [nome] = get_success_data(client.get(url, headers=auth_headers))
     assert nome["monitor"]["ativo"] is False
     assert client.put(f"{url}/{nome['id']}", json={"nome": "UF"}, headers=auth_headers).status_code == 200
+
+
+def test_trava_de_variacao_monitorada_vale_para_qualquer_papel(client, auth_headers, djen, app):
+    """Quem não gere o DJEN não vê o monitor, mas também não solta a variação dele."""
+    with app.app_context():
+        criar_usuario("colab_proj.partes@gl.com", SENHA, "colab_proj", "Colaborador partes")
+    colab = headers_para(client, "colab_proj.partes@gl.com", SENHA)
+    adv = criar_parte(client, auth_headers, nome=_unico("Fundação Fictícia"))["parte"]
+    url = f"/api/partes/{adv['id']}/nomes"
+    [nome] = get_success_data(client.post(url, json={"nome": "FF Sigla"}, headers=auth_headers))
+    client.post("/api/djen/monitoramentos", headers=auth_headers,
+                json={"tipo": "parte", "valor": "FF Sigla", "tribunais": ["TJMG"]})
+    [visto] = get_success_data(client.get(url, headers=colab))
+    assert "monitor" not in visto  # sem PAPEIS_GESTAO, o campo não vem
+    for h in (auth_headers, colab):
+        r = client.put(f"{url}/{nome['id']}", json={"nome": "FF Outra"}, headers=h)
+        assert r.status_code == 400 and "monitorada" in str(r.get_json())
+        assert client.delete(f"{url}/{nome['id']}", headers=h).status_code == 400
+
+
+def test_trava_de_variacao_monitorada_confere_todas_as_unidades(
+    client, auth_headers, auth_headers_nl, djen
+):
+    adv = criar_parte(client, auth_headers, nome=_unico("Instituto Fictício"))["parte"]
+    url = f"/api/partes/{adv['id']}/nomes"
+    [nome] = get_success_data(client.post(url, json={"nome": "IF Sigla"}, headers=auth_headers))
+    client.post("/api/djen/monitoramentos", headers=auth_headers,
+                json={"tipo": "parte", "valor": "IF Sigla", "tribunais": ["TJMG"]})
+    # Em Nova Lima não há monitor desta grafia: o campo vem nulo, mas a trava vale.
+    [visto] = get_success_data(client.get(url, headers=auth_headers_nl))
+    assert visto["monitor"] is None
+    r = client.put(f"{url}/{nome['id']}", json={"nome": "IF Outra"}, headers=auth_headers_nl)
+    assert r.status_code == 400
+    assert "Belo Horizonte" not in str(r.get_json())  # não expõe a outra unidade
+    assert client.delete(f"{url}/{nome['id']}", headers=auth_headers_nl).status_code == 400

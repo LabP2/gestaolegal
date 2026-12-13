@@ -1498,6 +1498,30 @@ test("variações: buscar publicações anteriores fatia o período e não cadas
   expect(errors).toEqual([]);
 });
 
+test("variações: busca anterior lista os períodos com falha e repete só eles", async ({ page }) => {
+  const { djen, errors } = await variacoesComDjen(page);
+  let falhar = true;
+  await page.route(/\/api\/djen\/monitoramentos\/buscar$/, async (route) => {
+    const corpo = route.request().postDataJSON();
+    djen.push({ caminho: "/buscar", corpo });
+    const erro = falhar && corpo.de === "2026-01-31";
+    await route.fulfill({ json: { success: true, data: [{ status: erro ? "erro" : "ok", encontradas: erro ? 0 : 1, novas: erro ? 0 : 1 }] } });
+  });
+  await page.getByRole("button", { name: "Buscar publicações anteriores de BF Sigla" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByLabel("De").fill("2026-01-01");
+  await dialogo.getByLabel("Até").fill("2026-03-31");
+  await dialogo.getByRole("button", { name: "Buscar" }).click();
+  const falhas = dialogo.getByRole("list", { name: "Períodos com falha" });
+  await expect(falhas).toHaveText("31/01/2026 a 01/03/2026");
+  expect(djen.length).toBe(3);
+  falhar = false;
+  await dialogo.getByRole("button", { name: "Repetir só este período" }).click();
+  await expect(falhas).toHaveCount(0);
+  expect(djen.slice(3).map((c) => [c.corpo.de, c.corpo.ate])).toEqual([["2026-01-31", "2026-03-01"]]);
+  expect(errors).toEqual([]);
+});
+
 test("variações: sem DJEN para o usuário, não há chave nem busca", async ({ page }) => {
   await telaPartes(page);
   await page.goto("/processos/partes/5");

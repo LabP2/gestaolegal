@@ -541,11 +541,19 @@ class ParteService:
             return nomes
         return [{**n, "monitor": monitores.get(grafia_do_monitor(n["nome"]))} for n in nomes]
 
-    def _exigir_sem_monitor(self, nome: str) -> None:
-        monitor = (self._monitores([nome]) or {}).get(grafia_do_monitor(nome))
-        if monitor and monitor["ativo"]:
+    @staticmethod
+    def _exigir_sem_monitor(nome: str) -> None:
+        """Integridade, não apresentação: vale para qualquer papel e confere todas
+        as unidades do tenant. A mensagem não diz em qual unidade está o monitor."""
+        from gestaolegal.repositories.djen_monitoramento_repository import (
+            DjenMonitoramentoRepository,
+        )
+
+        if DjenMonitoramentoRepository().nome_monitorado(grafia_do_monitor(nome)):
             raise ValidationException(
-                "Esta variação é monitorada no DJEN: desligue o monitoramento antes", field="nome"
+                "Esta variação é monitorada no DJEN: o monitoramento precisa ser desligado"
+                " antes (por quem gere o DJEN, em cada unidade que o usa)",
+                field="nome",
             )
 
     def _nome_valido(self, id_parte: int, nome_parte: str | None, nome: Any, nome_id: int | None = None) -> str:
