@@ -4,8 +4,6 @@
 	import type { PageProps } from './$types';
 	import Eye from '@lucide/svelte/icons/eye';
 	import Edit from '@lucide/svelte/icons/edit';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { refreshAll } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
@@ -15,6 +13,7 @@
 	import { page } from '$app/state';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import Checkbox from '#lib/components/ui/checkbox/checkbox.svelte';
+	import ChaveAtivo from '#lib/components/chave-ativo.svelte';
 	import { usePaginatedFilters } from '#lib';
 	import { colunaUnidade, unidadeAtiva, soConsulta } from '#lib/stores/unidade.ts';
 
@@ -48,21 +47,15 @@
 
 	const isAdmin = $derived(me.urole === 'admin');
 
-	async function handleDelete(id: number) {
-		if (!isAdmin) return;
-
-		await api.delete(`atendido/${id}`);
-
-		applyFilters();
-	}
-	async function handleReactivate(id: number) {
-		if (!isAdmin) return;
+	// Inativar não apaga: o atendido some da lista até marcar "Incluir inativos".
+	async function alterarStatus(id: number, ativo: boolean) {
 		try {
-			await api.post(`atendido/${id}/reativar`, {});
+			if (ativo) await api.post(`atendido/${id}/reativar`, {});
+			else await api.delete(`atendido/${id}`);
 			await refreshAll();
-			toast.success('Atendido reativado com sucesso');
+			toast.success(ativo ? 'Atendido reativado' : 'Atendido inativado');
 		} catch (error) {
-			toast.error(mensagemDeErro(error, 'Erro ao reativar atendido'));
+			toast.error(mensagemDeErro(error, 'Não foi possível alterar o status do atendido.'));
 		}
 	}
 </script>
@@ -115,6 +108,15 @@
 				</div>
 			</div>
 
+			{#snippet celulaStatus(a: { id: number; nome: string; status: number })}
+				<ChaveAtivo
+					ativo={!!a.status}
+					nome={a.nome}
+					titulo="Inativar {a.nome}?"
+					aviso="O atendido/assistido será inativado. Você poderá reativá-lo depois exibindo os registros inativos."
+					alterar={(ativo) => alterarStatus(a.id, ativo)}
+				/>
+			{/snippet}
 			<DataTable
 				data={atendidos}
 				onPageChange={(page) => applyFilters({ page })}
@@ -123,7 +125,10 @@
 					...colunaUnidade($unidadeAtiva, me.unidades),
 					{ header: 'CPF', key: 'cpf', class: 'w-[120px]' },
 					{ header: 'Contato', key: 'celular', class: 'w-[150px]' },
-					{ header: 'Status', key: 'status', type: 'status', class: 'w-[100px]' },
+					// Só o admin inativa e reativa; os demais veem o status.
+					isAdmin
+						? { header: 'Status', key: 'status', class: 'w-[130px]', cell: celulaStatus }
+						: { header: 'Status', key: 'status', type: 'status', class: 'w-[100px]' },
 					{
 						header: 'Tipo',
 						key: 'is_assistido',
@@ -155,29 +160,6 @@
 							href: (a) => `/plantao/atendidos-assistidos/${a.id}/tornar-assistido`,
 							icon: UserPlus,
 							show: (a) => !a.is_assistido
-						},
-						{
-							title: 'Reativar',
-							exigeUnidade: true,
-							icon: RotateCcw,
-							show: (a) => !a.status && isAdmin,
-							onClick: (a) => handleReactivate(a.id)
-						},
-						{
-							title: 'Desativar',
-							exigeUnidade: true,
-							icon: Trash2,
-							show: (a) => a.status && isAdmin,
-							onClick: async (a) => {
-								await handleDelete(a.id);
-							},
-							confirm: {
-								title: 'Desativar atendido?',
-								description:
-									'O atendido/assistido será inativado. Você poderá reativá-lo depois exibindo os registros inativos.',
-								confirmText: 'Desativar'
-							},
-							class: 'h-8 w-8 p-0 text-destructive hover:text-destructive'
 						}
 					]
 				}}

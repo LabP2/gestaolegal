@@ -20,6 +20,8 @@ export interface Parte {
 	cpf: string | null;
 	cnpj: string | null;
 	obs: string | null;
+	/** Inativa: fica nos processos, mas sai do seletor de partes. */
+	ativo: boolean;
 	sem_triagem: boolean;
 	pode_editar: boolean;
 	/** O usuário vê a unidade do atendido (pode abrir a ficha). */
@@ -98,6 +100,7 @@ export interface ParteListaItem {
 	tipo: TipoParte;
 	id_atendido: number | null;
 	sem_triagem: boolean;
+	ativo: boolean;
 	/** Sempre mascarado na lista; inteiro só no detalhe, para quem edita. */
 	documento_mascarado: string | null;
 	/** Processos que o usuário vê (unidade e, para participante, seus casos). */

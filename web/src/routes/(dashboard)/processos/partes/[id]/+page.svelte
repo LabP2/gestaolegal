@@ -4,19 +4,17 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
-	import ParteDialog from '#lib/components/processos/parte-dialog.svelte';
 	import ParteAuditoria from '#lib/components/processos/parte-auditoria.svelte';
-	import { refreshAll } from '$app/navigation';
+	import NomesDjen from '#lib/components/atendidos/nomes-djen.svelte';
 	import { LADO_PARTE_LABEL, POLO_PARTE_LABEL, TIPO_PARTE_LABEL } from '#lib/types/index.ts';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import type { PageProps } from './$types';
 
-	// Ficha da parte (docs/plano-tela-partes.md, §4). A edição é o mesmo
-	// diálogo da tela do processo; processos de fora só aparecem como contagem.
+	// Ficha da parte (docs/plano-tela-partes.md, §4), com a edição em página
+	// própria, como a do atendido. Processos de fora só aparecem como contagem.
 	let { data }: PageProps = $props();
 	const { parte, vinculos, me } = $derived(data);
-	let editando = $state(false);
 
 	function documento(d: string | null): string | null {
 		if (!d) return null;
@@ -43,11 +41,12 @@
 					<Badge variant="outline">Avulsa</Badge>
 				{/if}
 				{#if parte.sem_triagem}<Badge variant="outline">Sem triagem</Badge>{/if}
+				{#if !parte.ativo}<Badge variant="destructive">Inativa</Badge>{/if}
 			</div>
 		</div>
 		<!-- "Todas as unidades" é só consulta: o botão some, em vez de ficar desativado. -->
 		{#if parte.pode_editar && !$soConsulta.disabled}
-			<Button onclick={() => (editando = true)}>
+			<Button href="/processos/partes/{parte.id}/editar">
 				<Pencil class="mr-2 h-4 w-4" />
 				Editar parte
 			</Button>
@@ -89,18 +88,9 @@
 			</Card.Content>
 		</Card.Root>
 
-		<Card.Root>
-			<Card.Header><Card.Title>Variações do nome</Card.Title></Card.Header>
-			<Card.Content class="text-sm">
-				{#if parte.nomes?.length}
-					<ul class="list-disc space-y-1 pl-5" aria-label="Variações do nome">
-						{#each parte.nomes as n (n.id)}<li>{n.nome}</li>{/each}
-					</ul>
-				{:else}
-					<p class="text-muted-foreground">Nenhuma variação cadastrada.</p>
-				{/if}
-			</Card.Content>
-		</Card.Root>
+		{#key parte.id}
+			<NomesDjen base="partes/{parte.id}" podeEditar={parte.pode_editar} />
+		{/key}
 
 		<Card.Root class="md:col-span-2">
 			<Card.Header><Card.Title>Processos</Card.Title></Card.Header>
@@ -146,5 +136,3 @@
 		{/if}
 	</div>
 </div>
-
-<ParteDialog idParte={parte.id} bind:open={editando} urole={me.urole} onSalvo={refreshAll} />

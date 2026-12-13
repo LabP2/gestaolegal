@@ -582,3 +582,91 @@ def test_atendido_de_outra_unidade_so_entra_depois_de_ser_parte(client, auth_hea
     proc = processo_sem_caso(client, auth_headers, corpo)
     [parte] = proc["partes"]
     assert parte["id_atendido"] == a["id"] and parte["ficha_visivel"] is False
+
+
+# --- ativo e documento conforme o tipo (13/12/2026) -------------------------
+
+
+def test_so_admin_inativa_e_parte_inativa_sai_do_seletor(client, auth_headers, papeis):
+    nome = _unico("Inativável Fictícia")
+    parte = criar_parte(client, auth_headers, nome=nome)["parte"]
+    assert parte["ativo"] is True
+    url = f"/api/partes/{parte['id']}"
+    assert client.put(url, headers=papeis["orient"]["h"], json={"ativo": False}).status_code == 403
+    assert client.put(url, headers=auth_headers, json={"ativo": "não"}).status_code == 400
+    assert client.put(url, headers=auth_headers, json={"ativo": None}).status_code == 400
+
+    r = client.put(url, headers=auth_headers, json={"ativo": False})
+    assert r.status_code == 200, r.get_json()
+    assert get_success_data(r)["parte"]["ativo"] is False
+    busca = get_success_data(client.get(f"/api/partes?q={nome}", headers=auth_headers))
+    assert [c for c in busca if c["id_parte"] == parte["id"]] == []
+    lista = get_success_data(client.get(f"/api/partes/lista?q={nome}", headers=auth_headers))
+    assert [p["ativo"] for p in lista["items"]] == [False]  # a lista mostra, com a chave desligada
+    [registro] = _linhas(auditoria_cadastro, entidade="parte", id_entidade=parte["id"], acao="editar")
+    assert registro["antes"]["ativo"] and not registro["depois"]["ativo"]
+
+    assert client.put(url, headers=auth_headers, json={"ativo": True}).status_code == 200
+    busca = get_success_data(client.get(f"/api/partes?q={nome}", headers=auth_headers))
+    assert [c["id_parte"] for c in busca] == [parte["id"]]
+
+
+def test_documento_conforme_o_tipo_na_criacao(client, auth_headers):
+    assert conferir_parte(client, auth_headers, status=400, tipo="fisica", cnpj=cnpj_novo())
+    erro = conferir_parte(client, auth_headers, status=400, tipo="juridica", cpf=cpf_novo())
+    assert "CPF" in str(erro)
+    assert conferir_parte(client, auth_headers, status=400, tipo="orgao_publico", cpf=cpf_novo())
+    assert conferir_parte(client, auth_headers, tipo="orgao_publico", cnpj=cnpj_novo())
+
+
+def test_documento_conforme_o_tipo_na_edicao_da_parte_sem_atendido(client, auth_headers):
+    cpf = cpf_novo()
+    parte = criar_parte(client, auth_headers, cpf=cpf)["parte"]
+    url = f"/api/partes/{parte['id']}"
+    # Trocar o tipo sem trocar o documento: recusado; trocando os dois, aceito.
+    assert client.put(url, headers=auth_headers, json={"tipo": "juridica"}).status_code == 400
+    assert client.put(url, headers=auth_headers, json={"cnpj": cnpj_novo()}).status_code == 400
+    cnpj = cnpj_novo()
+    r = client.put(url, headers=auth_headers, json={"tipo": "juridica", "cpf": None, "cnpj": cnpj})
+    assert r.status_code == 200, r.get_json()
+    dados = get_success_data(r)["parte"]
+    assert (dados["tipo"], dados["cpf"], dados["cnpj"]) == ("juridica", None, cnpj)
+
+
+def test_documento_conforme_o_tipo_na_parte_ligada_a_atendido(client, auth_headers):
+    a = atendido(client, auth_headers, cpf=cpf_novo())
+    proc = processo_sem_caso(client, auth_headers, [{"id_atendido": a["id"], "lado": "representado"}])
+    url = f"/api/partes/{proc['partes'][0]['id_parte']}"
+    # Os dois juntos no atendido: recusado antes de gravar.
+    assert client.put(url, headers=auth_headers, json={"cnpj": cnpj_novo()}).status_code == 400
+    assert client.put(url, headers=auth_headers, json={"tipo": "orgao_publico"}).status_code == 400
+    [gravado] = _linhas(atendidos, id=a["id"])
+    assert gravado["cnpj"] is None
+    r = client.put(url, headers=auth_headers,
+                   json={"tipo": "orgao_publico", "cpf": None, "cnpj": cnpj_novo()})
+    assert r.status_code == 200, r.get_json()
+    [gravado] = _linhas(atendidos, id=a["id"])
+    assert gravado["cpf"] is None and gravado["cnpj"]
+
+
+def test_cadastro_antigo_em_conflito_edita_os_demais_campos(client, auth_headers):
+    """Atendido legado com CPF e CNPJ: nome e obs seguem editáveis; trocar documento, não."""
+    cpf = cpf_novo()
+    a = atendido(client, auth_headers, cpf=cpf)
+    proc = processo_sem_caso(client, auth_headers, [{"id_atendido": a["id"], "lado": "representado"}])
+    id_parte = proc["partes"][0]["id_parte"]
+    session = db_session_module.get_session()
+    try:
+        with sem_tenant("teste: legado com CPF e CNPJ"):
+            session.execute(atendidos.update().where(atendidos.c.id == a["id"])
+                            .values(cnpj="11.222.333/0001-81"))
+            session.execute(partes.update().where(partes.c.id == id_parte).values(tipo="juridica"))
+            session.commit()
+    finally:
+        session.close()
+    url = f"/api/partes/{id_parte}"
+    r = client.put(url, headers=auth_headers, json={"nome": "Nome Corrigido Fictício", "obs": "Obs"})
+    assert r.status_code == 200, r.get_json()
+    # Reenviar tipo e documento iguais não é mudança: aceito.
+    assert client.put(url, headers=auth_headers, json={"tipo": "juridica", "cpf": cpf}).status_code == 200
+    assert client.put(url, headers=auth_headers, json={"cnpj": cnpj_novo()}).status_code == 400

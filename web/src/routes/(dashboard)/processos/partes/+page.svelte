@@ -15,6 +15,12 @@
 		type ParteListaItem
 	} from '#lib/types/index.ts';
 	import Eye from '@lucide/svelte/icons/eye';
+	import Pencil from '@lucide/svelte/icons/pencil';
+	import ChaveAtivo from '#lib/components/chave-ativo.svelte';
+	import { api } from '#lib/api-client.ts';
+	import { mensagemDeErro } from '#lib/utils/erros.ts';
+	import { refreshAll } from '$app/navigation';
+	import { toast } from 'svelte-sonner';
 	import type { PageProps } from './$types';
 
 	// Catálogo de partes (docs/plano-tela-partes.md, §3). Não há "Nova parte":
@@ -22,6 +28,18 @@
 	let { data }: PageProps = $props();
 	const { partes, me } = $derived(data);
 	const veOrfas = $derived(PROCESSO_PAPEIS_SEM_CASO.includes(me.urole));
+	// Ativar e inativar: só admin (a API recusa os demais).
+	const admin = $derived(me.urole === 'admin');
+
+	async function alterarStatus(p: ParteListaItem, ativo: boolean) {
+		try {
+			await api.put(`partes/${p.id}`, { ativo });
+			toast.success(ativo ? 'Parte reativada' : 'Parte inativada');
+			await refreshAll();
+		} catch (err) {
+			toast.error(mensagemDeErro(err, 'Não foi possível alterar o status da parte.'));
+		}
+	}
 
 	type Filtros = {
 		q: string;
@@ -182,6 +200,21 @@
 				{/if}
 			</div>
 		{/snippet}
+		{#snippet celulaStatus(p: ParteListaItem)}
+			{#if admin}
+				<ChaveAtivo
+					ativo={p.ativo}
+					nome={p.nome}
+					titulo="Inativar {p.nome}?"
+					aviso="A parte continua nos processos em que já está, mas deixa de ser oferecida ao cadastrar processos. Você pode reativá-la depois por esta lista."
+					alterar={(ativo) => alterarStatus(p, ativo)}
+				/>
+			{:else if !p.ativo}
+				<Badge variant="secondary">Inativa</Badge>
+			{:else}
+				<span class="text-sm">Ativa</span>
+			{/if}
+		{/snippet}
 		{#snippet celulaTipo(p: ParteListaItem)}
 			{TIPO_PARTE_LABEL[p.tipo]}
 		{/snippet}
@@ -196,11 +229,20 @@
 				{ header: 'CPF/CNPJ', key: 'documento_mascarado', type: 'mono', class: 'w-[180px]' },
 				{ header: 'Atendido', key: 'id_atendido', class: 'w-[150px]', cell: celulaAtendido },
 				{ header: 'Processos', key: 'total_processos', class: 'w-[150px]', cell: celulaProcessos },
-				{ header: 'Lados', key: 'lados', class: 'w-[220px]', cell: celulaLados }
+				{ header: 'Lados', key: 'lados', class: 'w-[220px]', cell: celulaLados },
+				{ header: 'Status', key: 'ativo', class: 'w-[130px]', cell: celulaStatus }
 			]}
 			actions={{
-				class: 'w-[70px] text-right',
-				buttons: [{ title: 'Ver parte', href: (p) => `/processos/partes/${p.id}`, icon: Eye }]
+				class: 'w-[100px] text-right',
+				buttons: [
+					{ title: 'Ver parte', href: (p) => `/processos/partes/${p.id}`, icon: Eye },
+					{
+						title: 'Editar parte',
+						exigeUnidade: true,
+						href: (p) => `/processos/partes/${p.id}/editar`,
+						icon: Pencil
+					}
+				]
 			}}
 		/>
 	</div>

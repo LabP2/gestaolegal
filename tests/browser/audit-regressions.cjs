@@ -74,7 +74,7 @@ const paginated = (items) => ({ items, total: items.length, page: 1, per_page: 5
     await page.getByRole('button', { name: 'Novo Processo', exact: true }).waitFor();
     assert.equal(await first().count(), 0);
     await page.goto(base + '/plantao/atendidos-assistidos?show_inactive=true');
-    await page.getByRole('row').filter({ hasText: person.nome }).getByTitle('Reativar', { exact: true }).click();
+    await page.getByRole('row').filter({ hasText: person.nome }).getByRole('switch', { name: 'Reativar ' + person.nome }).click();
     await page.getByRole('row').filter({ hasText: person.nome }).getByText('Ativo', { exact: true }).waitFor();
     assert.equal(restored, 1);
     await page.reload();
