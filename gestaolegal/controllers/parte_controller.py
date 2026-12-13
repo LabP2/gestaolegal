@@ -137,6 +137,15 @@ def adicionar_nome(id: int):
     return success_response(data=nomes, message="Nome adicionado", status_code=201)
 
 
+@parte_controller.route("/<int:id>/nomes/<int:nome_id>", methods=["PUT"])
+@authorized(*PAPEIS_LEITURA)
+def editar_nome(id: int, nome_id: int):
+    nomes = ParteService().editar_nome(
+        id, nome_id, _corpo().get("nome"), "tela_partes", RequestContext.get_current_user()
+    )
+    return success_response(data=nomes, message="Nome alterado")
+
+
 @parte_controller.route("/<int:id>/nomes/<int:nome_id>", methods=["DELETE"])
 @authorized(*PAPEIS_LEITURA)
 def remover_nome(id: int, nome_id: int):

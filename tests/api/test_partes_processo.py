@@ -29,7 +29,7 @@ from .conftest import (
     get_success_data,
     headers_para,
 )
-from .test_djen_api import criar_caso, mascara, numero_cnj_novo  # noqa: F401
+from .test_djen_api import criar_caso, djen, mascara, numero_cnj_novo  # noqa: F401
 
 SENHA = "senha12345"
 _seq = itertools.count(1)
@@ -670,3 +670,93 @@ def test_cadastro_antigo_em_conflito_edita_os_demais_campos(client, auth_headers
     # Reenviar tipo e documento iguais não é mudança: aceito.
     assert client.put(url, headers=auth_headers, json={"tipo": "juridica", "cpf": cpf}).status_code == 200
     assert client.put(url, headers=auth_headers, json={"cnpj": cnpj_novo()}).status_code == 400
+
+
+# --- variações editáveis e monitoramento por variação (13/12/2026) ---------
+
+
+def test_variacao_editavel_sem_espacos_e_com_auditoria(client, auth_headers, papeis):
+    adv = criar_parte(client, auth_headers, nome=_unico("Banco Fictício"))["parte"]
+    url = f"/api/partes/{adv['id']}/nomes"
+    [nome] = get_success_data(client.post(url, json={"nome": "BF Sigla"}, headers=auth_headers))
+    client.post(url, json={"nome": "BF Outra"}, headers=auth_headers)
+    assert "monitor" not in nome  # DJEN desligado: a variação não fala de monitoramento
+    r = client.put(f"{url}/{nome['id']}", json={"nome": "  BF   Nova "}, headers=auth_headers)
+    assert r.status_code == 200, r.get_json()
+    assert [n["nome"] for n in get_success_data(r)] == ["BF Nova", "BF Outra"]
+    # Igual a outra variação ou ao próprio nome: recusada.
+    assert client.put(f"{url}/{nome['id']}", json={"nome": "bf outra"}, headers=auth_headers).status_code == 400
+    assert client.put(f"{url}/{nome['id']}", json={"nome": adv["nome"]}, headers=auth_headers).status_code == 400
+    assert client.put(f"{url}/{nome['id']}", json={"nome": "  "}, headers=auth_headers).status_code == 400
+    assert client.put(f"{url}/999999", json={"nome": "X Y"}, headers=auth_headers).status_code == 404
+    estag = papeis["estag_direito"]["h"]
+    assert client.put(f"{url}/{nome['id']}", json={"nome": "BF X"}, headers=estag).status_code == 403
+    [registro] = _linhas(auditoria_cadastro, entidade="parte_nome", id_entidade=nome["id"], acao="editar")
+    assert (registro["antes"], registro["depois"]) == ({"nome": "BF Sigla"}, {"nome": "BF Nova"})
+
+
+def test_variacao_do_atendido_editavel(client, auth_headers):
+    a = atendido(client, auth_headers)
+    url = f"/api/atendido/{a['id']}/nomes"
+    [nome] = get_success_data(client.post(url, json={"nome": "Sigla Fictícia"}, headers=auth_headers))
+    r = client.put(f"{url}/{nome['id']}", json={"nome": "Sigla  Fictícia - SF"}, headers=auth_headers)
+    assert r.status_code == 200, r.get_json()
+    assert [n["nome"] for n in get_success_data(r)] == ["Sigla Fictícia - SF"]
+
+
+def test_monitor_por_nome_aparece_na_variacao_e_trava_edicao(client, auth_headers, djen, papeis):
+    adv = criar_parte(client, auth_headers, nome=_unico("Universidade Fictícia"))["parte"]
+    url = f"/api/partes/{adv['id']}/nomes"
+    [nome] = get_success_data(client.post(url, json={"nome": "Univ Fictícia - UF"}, headers=auth_headers))
+    assert nome["monitor"] is None
+    # Monitor cadastrado antes, pela tela do DJEN, com outra caixa e espaços: é o da variação.
+    r = client.post("/api/djen/monitoramentos", headers=auth_headers,
+                    json={"tipo": "parte", "valor": " univ  fictícia - uf ", "tribunais": ["TRF6"]})
+    assert r.status_code == 201, r.get_json()
+    [nome] = get_success_data(client.get(url, headers=auth_headers))
+    assert nome["monitor"]["ativo"] is True and nome["monitor"]["tribunais"] == ["TRF6"]
+    assert get_success_data(client.get(url, headers=papeis["orient"]["h"]))[0]["monitor"]["ativo"]
+    # Monitorada: editar ou remover deixaria o monitor solto.
+    assert client.put(f"{url}/{nome['id']}", json={"nome": "UF"}, headers=auth_headers).status_code == 400
+    assert client.delete(f"{url}/{nome['id']}", headers=auth_headers).status_code == 400
+    r = client.patch(f"/api/djen/monitoramentos/{nome['monitor']['id']}", headers=auth_headers,
+                     json={"ativo": False})
+    assert r.status_code == 200, r.get_json()
+    [nome] = get_success_data(client.get(url, headers=auth_headers))
+    assert nome["monitor"]["ativo"] is False
+    assert client.put(f"{url}/{nome['id']}", json={"nome": "UF"}, headers=auth_headers).status_code == 200
+
+
+def test_trava_de_variacao_monitorada_vale_para_qualquer_papel(client, auth_headers, djen, app):
+    """Quem não gere o DJEN não vê o monitor, mas também não solta a variação dele."""
+    with app.app_context():
+        criar_usuario("colab_proj.partes@gl.com", SENHA, "colab_proj", "Colaborador partes")
+    colab = headers_para(client, "colab_proj.partes@gl.com", SENHA)
+    adv = criar_parte(client, auth_headers, nome=_unico("Fundação Fictícia"))["parte"]
+    url = f"/api/partes/{adv['id']}/nomes"
+    [nome] = get_success_data(client.post(url, json={"nome": "FF Sigla"}, headers=auth_headers))
+    client.post("/api/djen/monitoramentos", headers=auth_headers,
+                json={"tipo": "parte", "valor": "FF Sigla", "tribunais": ["TJMG"]})
+    [visto] = get_success_data(client.get(url, headers=colab))
+    assert "monitor" not in visto  # sem PAPEIS_GESTAO, o campo não vem
+    for h in (auth_headers, colab):
+        r = client.put(f"{url}/{nome['id']}", json={"nome": "FF Outra"}, headers=h)
+        assert r.status_code == 400 and "monitorada" in str(r.get_json())
+        assert client.delete(f"{url}/{nome['id']}", headers=h).status_code == 400
+
+
+def test_trava_de_variacao_monitorada_confere_todas_as_unidades(
+    client, auth_headers, auth_headers_nl, djen
+):
+    adv = criar_parte(client, auth_headers, nome=_unico("Instituto Fictício"))["parte"]
+    url = f"/api/partes/{adv['id']}/nomes"
+    [nome] = get_success_data(client.post(url, json={"nome": "IF Sigla"}, headers=auth_headers))
+    client.post("/api/djen/monitoramentos", headers=auth_headers,
+                json={"tipo": "parte", "valor": "IF Sigla", "tribunais": ["TJMG"]})
+    # Em Nova Lima não há monitor desta grafia: o campo vem nulo, mas a trava vale.
+    [visto] = get_success_data(client.get(url, headers=auth_headers_nl))
+    assert visto["monitor"] is None
+    r = client.put(f"{url}/{nome['id']}", json={"nome": "IF Outra"}, headers=auth_headers_nl)
+    assert r.status_code == 400
+    assert "Belo Horizonte" not in str(r.get_json())  # não expõe a outra unidade
+    assert client.delete(f"{url}/{nome['id']}", headers=auth_headers_nl).status_code == 400

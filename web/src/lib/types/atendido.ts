@@ -74,6 +74,12 @@ export interface AssistidoPessoaJuridica {
 export interface AtendidoNome {
 	id: number;
 	nome: string;
+	/**
+	 * Monitor por nome do DJEN com esta grafia, na unidade ativa (null: sem
+	 * monitor). Ausente para quem não gere o DJEN, com o DJEN desligado ou em
+	 * "Todas as unidades".
+	 */
+	monitor?: { id: number; ativo: boolean; tribunais: string[] } | null;
 }
 
 /** Corpo de `POST /api/atendido/simplificado`. */

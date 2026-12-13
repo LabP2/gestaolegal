@@ -1422,6 +1422,114 @@ test("tela Partes: em Todas as unidades a ficha não mostra o botão Editar part
   await expect(page.getByText("Todas as unidades").first()).toBeVisible();
 });
 
+// --- variações: editar, monitorar no DJEN e buscar anteriores (13/12/2026) ---
+async function variacoesComDjen(page, overrides = {}) {
+  const ctx = await telaPartes(page, {
+    user: { ...user, tenant: { sigla: "ENS", djen_ativo: true } }, ...overrides,
+  });
+  const djen = [];
+  let nomes = [{ id: 1, nome: "BF Sigla", monitor: null }];
+  await page.route(/\/api\/partes\/5\/nomes(\/\d+)?$/, async (route) => {
+    const req = route.request();
+    if (req.method() === "PUT") {
+      const { nome } = req.postDataJSON();
+      ctx.chamadas.push({ metodo: "PUT", caminho: new URL(req.url()).pathname, corpo: { nome } });
+      nomes = nomes.map((n) => ({ ...n, nome }));
+    }
+    await route.fulfill({ json: { success: true, data: nomes } });
+  });
+  await page.route(/\/api\/djen\/monitoramentos(\/.*)?$/, async (route) => {
+    const req = route.request();
+    const caminho = new URL(req.url()).pathname.replace("/api/djen/monitoramentos", "");
+    djen.push({ metodo: req.method(), caminho, corpo: req.postDataJSON() });
+    if (caminho === "/buscar")
+      return route.fulfill({ json: { success: true, data: [{ status: "ok", encontradas: 3, novas: 2 }] } });
+    if (req.method() === "POST")
+      nomes = nomes.map((n) => ({ ...n, monitor: { id: 9, ativo: true, tribunais: req.postDataJSON().tribunais } }));
+    if (req.method() === "PATCH") nomes = nomes.map((n) => ({ ...n, monitor: { ...n.monitor, ativo: false } }));
+    await route.fulfill({ json: { success: true, data: null } });
+  });
+  await page.goto("/processos/partes/5");
+  return { ...ctx, djen };
+}
+
+test("variações: editar sem espaços sobrando, ligar e desligar o monitoramento", async ({ page }) => {
+  const { chamadas, djen, errors } = await variacoesComDjen(page);
+  await page.getByRole("button", { name: "Editar BF Sigla" }).click();
+  await page.getByLabel("Novo texto de BF Sigla").fill("  BF   Nova ");
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByText("BF Nova", { exact: true })).toBeVisible();
+  expect(chamadas).toContainEqual({ metodo: "PUT", caminho: "/api/partes/5/nomes/1", corpo: { nome: "BF Nova" } });
+
+  await page.getByRole("switch", { name: "Monitorar BF Nova no DJEN" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByRole("button", { name: "Monitorar", exact: true }).click();
+  await expect(dialogo.getByRole("alert")).toContainText("selecione ao menos um tribunal");
+  expect(djen).toEqual([]);
+  await dialogo.getByRole("combobox", { name: "Tribunais", exact: true }).click();
+  await page.getByRole("option", { name: "TRF6", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await dialogo.getByRole("button", { name: "Monitorar", exact: true }).click();
+  await expect(page.getByRole("switch", { name: "Monitorar BF Nova no DJEN" })).toBeChecked();
+  await expect(page.getByText("Monitorar no DJEN (TRF6)")).toBeVisible();
+  expect(djen[0]).toEqual({ metodo: "POST", caminho: "", corpo: { tipo: "parte", valor: "BF Nova", tribunais: ["TRF6"] } });
+
+  await page.getByRole("switch", { name: "Monitorar BF Nova no DJEN" }).click();
+  await expect(page.getByRole("switch", { name: "Monitorar BF Nova no DJEN" })).not.toBeChecked();
+  expect(djen[1]).toEqual({ metodo: "PATCH", caminho: "/9", corpo: { ativo: false } });
+  expect(errors).toEqual([]);
+});
+
+test("variações: buscar publicações anteriores fatia o período e não cadastra nada", async ({ page }) => {
+  const { djen, errors } = await variacoesComDjen(page);
+  await page.getByRole("button", { name: "Buscar publicações anteriores de BF Sigla" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByLabel("De").fill("2026-01-01");
+  await dialogo.getByLabel("Até").fill("2026-03-01");
+  await dialogo.getByRole("button", { name: "Buscar" }).click();
+  await expect(dialogo.getByText("6 publicações encontradas, 4 novas no acervo.")).toBeVisible();
+  expect(djen.map((c) => [c.caminho, c.corpo.de, c.corpo.ate])).toEqual([
+    ["/buscar", "2026-01-01", "2026-01-30"],
+    ["/buscar", "2026-01-31", "2026-03-01"],
+  ]);
+  expect(djen.every((c) => c.corpo.tipo === "parte" && c.corpo.valor === "BF Sigla")).toBe(true);
+  await expect(dialogo.getByRole("link", { name: "Ver no acervo" })).toHaveAttribute(
+    "href", "/djen?nome_parte=BF%20Sigla");
+  expect(errors).toEqual([]);
+});
+
+test("variações: busca anterior lista os períodos com falha e repete só eles", async ({ page }) => {
+  const { djen, errors } = await variacoesComDjen(page);
+  let falhar = true;
+  await page.route(/\/api\/djen\/monitoramentos\/buscar$/, async (route) => {
+    const corpo = route.request().postDataJSON();
+    djen.push({ caminho: "/buscar", corpo });
+    const erro = falhar && corpo.de === "2026-01-31";
+    await route.fulfill({ json: { success: true, data: [{ status: erro ? "erro" : "ok", encontradas: erro ? 0 : 1, novas: erro ? 0 : 1 }] } });
+  });
+  await page.getByRole("button", { name: "Buscar publicações anteriores de BF Sigla" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByLabel("De").fill("2026-01-01");
+  await dialogo.getByLabel("Até").fill("2026-03-31");
+  await dialogo.getByRole("button", { name: "Buscar" }).click();
+  const falhas = dialogo.getByRole("list", { name: "Períodos com falha" });
+  await expect(falhas).toHaveText("31/01/2026 a 01/03/2026");
+  expect(djen.length).toBe(3);
+  falhar = false;
+  await dialogo.getByRole("button", { name: "Repetir só este período" }).click();
+  await expect(falhas).toHaveCount(0);
+  expect(djen.slice(3).map((c) => [c.corpo.de, c.corpo.ate])).toEqual([["2026-01-31", "2026-03-01"]]);
+  expect(errors).toEqual([]);
+});
+
+test("variações: sem DJEN para o usuário, não há chave nem busca", async ({ page }) => {
+  await telaPartes(page);
+  await page.goto("/processos/partes/5");
+  await expect(page.getByText("BF Sigla", { exact: true })).toBeVisible();
+  await expect(page.getByRole("switch")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Buscar publicações anteriores/ })).toHaveCount(0);
+});
+
 test("tela Partes: admin inativa pela chave com aviso e reativa sem confirmar", async ({ page }) => {
   const { chamadas, errors } = await telaPartes(page);
   await page.goto("/processos/partes");

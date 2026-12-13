@@ -530,6 +530,34 @@ class PartesRepository(BaseRepository):
         self.session.flush()
         return result.lastrowid
 
+    def nome_por_id(self, id_parte: int, nome_id: int) -> dict[str, Any] | None:
+        stmt = self.escopo(
+            select(parte_nomes.c.id, parte_nomes.c.nome).where(
+                parte_nomes.c.id == nome_id, parte_nomes.c.id_parte == id_parte
+            ),
+            parte_nomes,
+        )
+        row = self.session.execute(stmt).mappings().first()
+        return dict(row) if row else None
+
+    def nome_existe_outro(self, id_parte: int, nome: str, nome_id: int) -> bool:
+        stmt = self.escopo(
+            select(parte_nomes.c.id).where(
+                parte_nomes.c.id_parte == id_parte,
+                parte_nomes.c.nome_normalizado == normalizar_chave(nome),
+                parte_nomes.c.id != nome_id,
+            ),
+            parte_nomes,
+        )
+        return self.session.execute(stmt).first() is not None
+
+    def atualizar_nome(self, nome_id: int, nome: str) -> None:
+        self.session.execute(
+            self.escopo(
+                sql_update(parte_nomes).where(parte_nomes.c.id == nome_id), parte_nomes
+            ).values(nome=nome, nome_normalizado=normalizar_chave(nome))
+        )
+
     def remover_nome(self, id_parte: int, nome_id: int) -> dict[str, Any] | None:
         stmt = self.escopo(
             select(parte_nomes.c.id, parte_nomes.c.nome).where(

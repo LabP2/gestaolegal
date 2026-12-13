@@ -322,6 +322,9 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("DELETE", "/api/atendido/<int:id>/nomes/<int:nome_id>"): Rota(
         "id", {"id": "parte", "nome_id": "atendido_nome"}
     ),
+    ("PUT", "/api/atendido/<int:id>/nomes/<int:nome_id>"): Rota(
+        "id", {"id": "parte", "nome_id": "atendido_nome"}, json=lambda _: {"nome": "Outro nome"}
+    ),
     ("POST", "/api/atendido/<int:id>/tornar-assistido"): Rota("id", {"id": "atendido_livre"}, json=_assistido),
     # --- casos ---
     ("GET", "/api/caso/"): Rota("colecao", query=f"search={BUSCA}"),
@@ -541,6 +544,9 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ),
     ("DELETE", "/api/partes/<int:id>/nomes/<int:nome_id>"): Rota(
         "id", {"id": "parte_catalogo", "nome_id": "parte_nome"}
+    ),
+    ("PUT", "/api/partes/<int:id>/nomes/<int:nome_id>"): Rota(
+        "id", {"id": "parte_catalogo", "nome_id": "parte_nome"}, json=lambda _: {"nome": "Outro"}
     ),
     ("GET", "/api/processos"): Rota("colecao", query=f"parte={BUSCA}&status=todos"),
     ("POST", "/api/processos"): Rota("escrita", json=_processo_sem_caso),
