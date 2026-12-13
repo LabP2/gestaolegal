@@ -358,14 +358,14 @@ class ParteService:
         antes = {k: parte[k] for k in CAMPOS_EDITAVEIS}
         aviso = None
         locais = {c: getattr(dados, c) for c in ("tipo", "obs", "ativo") if c in campos}
-        if campos & {"tipo", "cpf", "cnpj"}:
-            conferir_documentos(
-                locais.get("tipo", parte["tipo"]),
-                *(
-                    documento(getattr(dados, c), c) if c in campos else parte[c]
-                    for c in ("cpf", "cnpj")
-                ),
-            )
+        # Só confere quando tipo ou documento mudam de fato: o cadastro antigo em
+        # conflito continua editável nos demais campos.
+        final = (
+            locais.get("tipo", parte["tipo"]),
+            *(documento(getattr(dados, c), c) if c in campos else parte[c] for c in ("cpf", "cnpj")),
+        )
+        if final != (parte["tipo"], parte["cpf"], parte["cnpj"]):
+            conferir_documentos(*final)
         if parte["id_atendido"]:
             self._editar_atendido(parte["id_atendido"], dados, campos)
         else:

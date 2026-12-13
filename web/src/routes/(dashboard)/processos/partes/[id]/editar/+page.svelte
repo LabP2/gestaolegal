@@ -42,7 +42,8 @@
 	const fisica = $derived(form.tipo === 'fisica');
 	const mostraCpf = $derived(fisica || !!form.cpf.trim());
 	const mostraCnpj = $derived(!fisica || !!form.cnpj.trim());
-	const erroDocumento = $derived(
+	const espacos = (v: string) => v.trim().replace(/\s+/g, ' ');
+	const conflito = $derived(
 		form.cpf.trim() && form.cnpj.trim()
 			? 'Informe CPF ou CNPJ, não os dois.'
 			: fisica && form.cnpj.trim()
@@ -51,8 +52,14 @@
 					? 'Pessoa jurídica ou órgão público não tem CPF: apague o CPF.'
 					: ''
 	);
-
-	const espacos = (v: string) => v.trim().replace(/\s+/g, ' ');
+	// Cadastro antigo em conflito só trava o Salvar quando tipo ou documento mudam;
+	// editar nome ou observações continua possível (o servidor faz o mesmo).
+	const mudouDocumento = $derived(
+		form.tipo !== parte.tipo ||
+			(espacos(form.cpf) || null) !== (parte.cpf || null) ||
+			(espacos(form.cnpj) || null) !== (parte.cnpj || null)
+	);
+	const erroDocumento = $derived(mudouDocumento ? conflito : '');
 
 	async function salvar(event: SubmitEvent) {
 		event.preventDefault();
@@ -195,6 +202,10 @@
 					</div>
 					{#if erroDocumento}
 						<p class="text-sm text-destructive" role="alert">{erroDocumento}</p>
+					{:else if conflito}
+						<p class="text-sm text-muted-foreground" role="status">
+							Cadastro antigo: {conflito} Os demais campos podem ser salvos assim mesmo.
+						</p>
 					{/if}
 					<div>
 						<label for="editar-parte-obs" class="mb-1 block text-sm font-medium">Observações</label>

@@ -1451,6 +1451,42 @@ test("editar parte: CPF ou CNPJ conforme o tipo, nunca os dois", async ({ page }
   expect(errors).toEqual([]);
 });
 
+test("editar parte: cadastro antigo em conflito salva nome e obs; trocar documento continua recusado", async ({ page }) => {
+  const { errors } = await telaPartes(page);
+  const legados = {
+    7: { ...parteLigada, id: 7, tipo: "juridica", nome: "Empresa Antiga", cpf: "52998224725", cnpj: "11222333000181" },
+    8: { ...parteLigada, id: 8, tipo: "fisica", nome: "Pessoa Antiga", cpf: null, cnpj: "11222333000181" },
+  };
+  const puts = [];
+  await page.route(/\/api\/partes\/[78]$/, async (route) => {
+    const req = route.request();
+    const parte = legados[new URL(req.url()).pathname.split("/").pop()];
+    if (req.method() === "PUT") puts.push(req.postDataJSON());
+    await route.fulfill({ json: { success: true, data: req.method() === "PUT" ? { parte, aviso: null } : parte } });
+  });
+
+  await page.goto("/processos/partes/7/editar");
+  await expect(page.getByRole("status").filter({ hasText: "Cadastro antigo" })).toContainText("não os dois");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.getByLabel("Nome", { exact: true }).fill("Empresa Antiga Ltda");
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect.poll(() => puts).toEqual([{ nome: "Empresa Antiga Ltda" }]);
+
+  await page.goto("/processos/partes/8/editar");
+  await expect(page.getByRole("status").filter({ hasText: "Cadastro antigo" })).toContainText("Pessoa física não tem CNPJ");
+  await page.getByLabel("Observações").fill("Conferir documento");
+  await expect(page.getByRole("button", { name: "Salvar" })).toBeEnabled();
+  // Mexer no documento sem resolver o conflito: volta a travar.
+  await page.getByLabel("CNPJ").fill("11.444.777/0001-61");
+  await expect(page.getByRole("alert")).toContainText("Pessoa física não tem CNPJ");
+  await expect(page.getByRole("button", { name: "Salvar" })).toBeDisabled();
+  await page.getByLabel("CNPJ").fill("11222333000181");
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ obs: "Conferir documento" });
+  expect(errors).toEqual([]);
+});
+
 test("atendidos: admin inativa pela chave com o aviso e reativa sem confirmar", async ({ page }) => {
   const { errors } = await setup(page);
   const chamadas = [];

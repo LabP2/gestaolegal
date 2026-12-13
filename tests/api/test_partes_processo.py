@@ -647,3 +647,26 @@ def test_documento_conforme_o_tipo_na_parte_ligada_a_atendido(client, auth_heade
     assert r.status_code == 200, r.get_json()
     [gravado] = _linhas(atendidos, id=a["id"])
     assert gravado["cpf"] is None and gravado["cnpj"]
+
+
+def test_cadastro_antigo_em_conflito_edita_os_demais_campos(client, auth_headers):
+    """Atendido legado com CPF e CNPJ: nome e obs seguem editáveis; trocar documento, não."""
+    cpf = cpf_novo()
+    a = atendido(client, auth_headers, cpf=cpf)
+    proc = processo_sem_caso(client, auth_headers, [{"id_atendido": a["id"], "lado": "representado"}])
+    id_parte = proc["partes"][0]["id_parte"]
+    session = db_session_module.get_session()
+    try:
+        with sem_tenant("teste: legado com CPF e CNPJ"):
+            session.execute(atendidos.update().where(atendidos.c.id == a["id"])
+                            .values(cnpj="11.222.333/0001-81"))
+            session.execute(partes.update().where(partes.c.id == id_parte).values(tipo="juridica"))
+            session.commit()
+    finally:
+        session.close()
+    url = f"/api/partes/{id_parte}"
+    r = client.put(url, headers=auth_headers, json={"nome": "Nome Corrigido Fictício", "obs": "Obs"})
+    assert r.status_code == 200, r.get_json()
+    # Reenviar tipo e documento iguais não é mudança: aceito.
+    assert client.put(url, headers=auth_headers, json={"tipo": "juridica", "cpf": cpf}).status_code == 200
+    assert client.put(url, headers=auth_headers, json={"cnpj": cnpj_novo()}).status_code == 400
