@@ -1,83 +1,63 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import * as Select from '#lib/components/ui/select/index.ts';
-	import BaseSelectorDialog from '#lib/components/base-selector-dialog.svelte';
 	import type { AcervoItem } from '#lib/types/djen.ts';
+	import SeletorParte, { type EscolhaParte } from './seletor-parte.svelte';
 	let {
 		item,
 		ocupado,
 		importar
-	}: { item: AcervoItem; ocupado: boolean; importar: (id: number | null) => void } = $props();
-	let escolha = $state<string | null>(null);
-	let manual = $state<{ id: number; nome: string } | null>(null);
+	}: { item: AcervoItem; ocupado: boolean; importar: (parte: EscolhaParte | null) => void } =
+		$props();
 	const candidatos = $derived(item.atendidos_sugeridos ?? []);
-	const opcoes = $derived(
-		manual && !candidatos.some((a) => a.id === manual?.id) ? [...candidatos, manual] : candidatos
-	);
-	const selecionado = $derived(
-		escolha ?? (candidatos.length === 1 ? String(candidatos[0].id) : '')
+	// Pelo número, não pela captura: o processo pode ter sido cadastrado depois.
+	const existente = $derived(!!(item.id_processo || item.processo_cadastrado));
+	let manual = $state<EscolhaParte | null | undefined>(undefined);
+	let mexeu = $state(false);
+	const escolha = $derived(
+		mexeu
+			? manual
+			: candidatos.length === 1
+				? { id_parte: null, id_atendido: candidatos[0].id, nome: candidatos[0].nome }
+				: undefined
 	);
 </script>
 
 <div class="space-y-2 rounded-md border bg-background/70 p-3">
 	<p class="text-sm font-medium">Parte para importar</p>
-	{#if item.id_processo}
+	{#if existente}
 		<p class="text-sm text-muted-foreground">A publicação será vinculada ao processo existente.</p>
 	{:else}
 		<p class="text-xs text-muted-foreground">
 			{candidatos.length === 1
-				? 'Atendido sugerido por nome completo ou variação cadastrada. Confirme antes de importar.'
+				? 'Parte sugerida por nome completo ou variação cadastrada. Confirme antes de importar.'
 				: candidatos.length > 1
-					? 'Mais de um atendido corresponde às partes. Escolha quem associar.'
-					: 'Nenhum atendido identificado pelo nome. Escolha uma parte ou importe sem parte.'}
+					? 'Mais de uma parte corresponde aos destinatários. Escolha quem associar.'
+					: 'Nenhuma parte identificada pelo nome. Busque, cadastre uma nova ou importe sem parte.'}
 		</p>
-		<div class="flex flex-wrap items-center gap-2">
-			<Select.Root
-				type="single"
-				value={selecionado}
-				onValueChange={(v) => (escolha = v)}
-				disabled={ocupado}
-			>
-				<Select.Trigger class="w-full sm:w-72" aria-label={`Parte da publicação ${item.id_djen}`}>
-					<span class="truncate">
-						{opcoes.find((a) => String(a.id) === selecionado)?.nome ?? 'Sem parte selecionada'}
-					</span>
-				</Select.Trigger>
-				<Select.Content>
-					<Select.Item value="sem_parte">Sem parte</Select.Item>
-					{#each opcoes as a}<Select.Item value={String(a.id)}>
-							{a.nome} · #{a.id}
-						</Select.Item>{/each}
-				</Select.Content>
-			</Select.Root>
-			{#if !ocupado}
-				<BaseSelectorDialog
-					apiEndpoint="atendido"
-					dialogTitle="Escolher parte da publicação"
-					dialogDescription="Selecione um atendido da unidade para associar ao processo."
-					buttonText="Escolher outro atendido"
-					emptyStateText="Nenhum atendido encontrado"
-					searchPlaceholder="Buscar por nome ou CPF"
-					multiSelect={false}
-					onSelect={(itens) => {
-						manual = itens[0] ?? null;
-						escolha = manual ? String(manual.id) : 'sem_parte';
-					}}
-				/>
-			{/if}
-		</div>
+		<SeletorParte
+			valor={escolha}
+			escolher={(e) => {
+				manual = e;
+				mexeu = true;
+			}}
+			rotulo={`Parte da publicação ${item.id_djen}`}
+			sugeridos={candidatos}
+			destinatarios={(item.partes_com_polo?.map((p) => p.nome) ?? item.partes ?? []).filter(
+				(n): n is string => !!n
+			)}
+			disabled={ocupado}
+		/>
 	{/if}
 	<Button
-		disabled={ocupado}
-		onclick={() =>
-			importar(
-				item.id_processo || !selecionado || selecionado === 'sem_parte' ? null : Number(selecionado)
-			)}
+		disabled={ocupado || (!existente && escolha === undefined)}
+		onclick={() => importar(existente ? null : (escolha ?? null))}
 	>
-		{item.id_processo
+		{existente
 			? 'Importar publicação'
-			: selecionado && selecionado !== 'sem_parte'
-				? 'Confirmar parte e importar'
-				: 'Importar sem parte'}
+			: escolha === undefined
+				? 'Escolha a parte'
+				: escolha
+					? 'Confirmar parte e importar'
+					: 'Importar sem parte'}
 	</Button>
 </div>

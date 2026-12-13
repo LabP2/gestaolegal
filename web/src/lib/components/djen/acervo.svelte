@@ -18,6 +18,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import ImportarPublicacao from './importar-publicacao.svelte';
+	import { corpoParte, type EscolhaParte } from './seletor-parte.svelte';
 	import ImportarLote from './importar-lote.svelte';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { formatDateOnly } from '#lib/utils/date.ts';
@@ -380,7 +381,7 @@
 		acao: string,
 		rotulo?: RotuloExemplo,
 		ids?: number[],
-		atendido: number | null = null
+		parte: EscolhaParte | null = null
 	) {
 		if (ocupado || (acao === 'classificar' && !contextoId)) return;
 		toast.dismiss('classificacao-rapida');
@@ -401,9 +402,7 @@
 					ids: lote,
 					rotulo,
 					contexto_ids: contextoId ? [Number(contextoId)] : contextosAvaliados,
-					id_atendido: atendido,
-					...(atendido === null ? {} : { lado: 'representado' }),
-					...(acao === 'importar' ? { sem_parte: atendido === null } : {})
+					...(acao === 'importar' ? corpoParte(parte) : {})
 				});
 				concluidas += lote.length;
 				if (todasDoFiltro) excluidos = [...new Set([...excluidos, ...lote])];
@@ -1009,7 +1008,7 @@
 				selecionados={selecionadosVisiveis}
 				{ocupado}
 				{selecionar}
-				importar={(id, atendido) => agir('importar', undefined, [id], atendido)}
+				importar={(id, parte) => agir('importar', undefined, [id], parte)}
 			/>
 		{:else}
 			<ul class="space-y-3">
@@ -1112,7 +1111,7 @@
 								<ImportarPublicacao
 									{item}
 									{ocupado}
-									importar={(id) => agir('importar', undefined, [item.id_djen], id)}
+									importar={(parte) => agir('importar', undefined, [item.id_djen], parte)}
 								/>
 							{/if}
 							<PublicacaoRodape {item} />

@@ -172,6 +172,8 @@ export interface ImportacaoBuscaParte {
 	vinculadas: number;
 	processos_criados: number[];
 	nao_encontradas: number[];
+	/** Parte criada por `parte_nova` neste envio; nula se nenhuma foi criada. */
+	id_parte: number | null;
 }
 
 /** Banco de exemplos rotulados (treino da sugestão automática). */
@@ -243,6 +245,8 @@ export interface AcervoItem {
 	comunicacao_id: number | null;
 	id_processo: number | null;
 	id_caso: number | null;
+	/** Há um processo ativo da unidade com este número (a importação dispensa parte). */
+	processo_cadastrado?: boolean;
 }
 export interface ContextoDjen {
 	descricao?: string | null;
