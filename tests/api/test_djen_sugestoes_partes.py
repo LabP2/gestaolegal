@@ -164,3 +164,129 @@ def test_polo_filtra_a_mesma_parte_no_acervo_e_operacao(client, auth_headers, lo
             assert r.status_code == 200, r.json
             assert {i['numero_processo'] for i in get_success_data(r)['items']} == {numeros[i] for i in ids}
         assert client.get(f'{rota}?polo=X', headers=auth_headers).status_code == 400
+
+
+# --- parte escolhida nos modais de importação --------------------------------
+
+
+def _importar(client, h, **corpo):
+    return client.post(
+        "/api/djen/busca-parte/importar",
+        headers=h,
+        json={"ids": [91002], "contexto_ids": [], **corpo},
+    )
+
+
+def test_parte_nova_nasce_na_importacao_com_variacao_e_uma_so_vez(client, auth_headers, lote):
+    nova = {"tipo": "orgao_publico", "nome": "Órgão Fictício de Teste"}
+    variacao = "ORGAO FICTICIO DE TESTE - OFT - BH"
+    # 91001 é de processo já cadastrado: nada a criar, a parte não nasce.
+    r = _importar(client, auth_headers, ids=[91001], parte_nova=nova, variacao=variacao, lado="representado")
+    assert r.status_code == 200, r.json
+    assert get_success_data(r)["id_parte"] is None
+    assert get_success_data(client.get("/api/partes?q=Órgão Fictício", headers=auth_headers)) == []
+
+    r = _importar(client, auth_headers, parte_nova=nova, variacao=variacao, lado="representado")
+    assert r.status_code == 200, r.json
+    dados = get_success_data(r)
+    [pid] = dados["processos_criados"]
+    parte = get_success_data(client.get(f"/api/partes/{dados['id_parte']}", headers=auth_headers))
+    assert parte["id_atendido"] is None and parte["tipo"] == "orgao_publico"
+    assert [n["nome"] for n in parte["nomes"]] == [variacao]
+    # A variação acha a parte na busca do seletor.
+    achadas = get_success_data(client.get("/api/partes?q=OFT - BH", headers=auth_headers))
+    assert [c["id_parte"] for c in achadas] == [parte["id"]]
+    detalhe = get_success_data(client.get(f"/api/processos/{pid}", headers=auth_headers))
+    assert [(p["id_parte"], p["lado"]) for p in detalhe["partes"]] == [
+        (parte["id"], "representado")
+    ]
+
+
+def test_parte_nova_invalida_ou_com_outra_parte_e_recusada(client, auth_headers, lote):
+    nova = {"tipo": "juridica", "nome": "Empresa Fictícia Ltda"}
+    for corpo in [
+        {"parte_nova": {**nova, "tipo": "outro"}, "lado": "representado"},
+        {"parte_nova": nova, "id_parte": 1, "lado": "representado"},
+        {"parte_nova": nova, "variacao": "x" * 151, "lado": "representado"},
+        {"sem_parte": True, "variacao": "Solta"},
+        {"parte_nova": nova},
+        # Uma parte tem CPF ou CNPJ, nunca os dois.
+        {"parte_nova": {**nova, "cpf": "52998224725", "cnpj": "11222333000181"}, "lado": "representado"},
+    ]:
+        assert _importar(client, auth_headers, **corpo).status_code == 400, corpo
+    assert get_success_data(client.get("/api/partes?q=Empresa Fictícia", headers=auth_headers)) == []
+
+
+def test_variacao_igual_ao_nome_nao_duplica(client, auth_headers, lote):
+    r = _importar(
+        client, auth_headers, lado="representado",
+        parte_nova={"tipo": "juridica", "nome": "Empresa Fictícia Ltda"},
+        variacao="  EMPRESA  FICTICIA LTDA ",
+    )
+    assert r.status_code == 200, r.json
+    id_parte = get_success_data(r)["id_parte"]
+    assert get_success_data(client.get(f"/api/partes/{id_parte}", headers=auth_headers))["nomes"] == []
+
+
+def test_importar_recusa_parte_de_outro_tenant_e_atendido_de_outra_unidade(
+    client, auth_headers, lote
+):
+    session = get_session()
+    with contexto_tenant(TENANT_OUTRO):
+        alheia = session.execute(
+            insert(partes).values(
+                tipo="orgao_publico", nome="Órgão Alheio Fictício",
+                criado_em=agora_utc(), tenant_id=TENANT_OUTRO,
+            )
+        ).lastrowid
+        session.commit()
+    with contexto_tenant(TENANT_DAJ):
+        de_nl = session.execute(
+            insert(atendidos).values(
+                nome="Atendida de Nova Lima Fictícia", unidade_id=UNIDADE_NL,
+                tenant_id=TENANT_DAJ, status=1, sem_triagem=True,
+            )
+        ).lastrowid
+        session.commit()
+    assert get_success_data(
+        client.get("/api/partes?q=Órgão Alheio", headers=auth_headers)
+    ) == []
+    r = _importar(client, auth_headers, id_parte=alheia, lado="representado")
+    assert r.status_code == 400 and r.json["error"]["details"]["field"] == "id_parte", r.json
+    r = _importar(client, auth_headers, id_atendido=de_nl, lado="representado")
+    assert r.status_code == 400 and r.json["error"]["details"]["field"] == "id_atendido", r.json
+    with contexto_tenant(TENANT_DAJ):
+        propria = session.execute(
+            insert(partes).values(
+                tipo="orgao_publico", nome="Órgão Próprio Fictício",
+                criado_em=agora_utc(), tenant_id=TENANT_DAJ,
+            )
+        ).lastrowid
+        session.commit()
+    r = _importar(client, auth_headers, id_parte=propria, lado="representado")
+    assert r.status_code == 200, r.json
+    [pid] = get_success_data(r)["processos_criados"]
+    detalhe = get_success_data(client.get(f"/api/processos/{pid}", headers=auth_headers))
+    assert [p["id_parte"] for p in detalhe["partes"]] == [propria]
+    with contexto_tenant(TENANT_OUTRO):
+        session.execute(
+            partes.delete().where(partes.c.tenant_id == TENANT_OUTRO, partes.c.id == alheia)
+        )
+        session.commit()
+    with contexto_tenant(TENANT_DAJ):
+        session.execute(
+            update(atendidos)
+            .where(atendidos.c.tenant_id == TENANT_DAJ, atendidos.c.id == de_nl)
+            .values(status=0)
+        )
+        session.commit()
+
+
+def test_publicacao_de_processo_existente_importa_sem_parte(client, auth_headers, lote):
+    # 91001 é de processo já cadastrado: o lote manda sem parte e sem `sem_parte`.
+    r = client.post(
+        "/api/djen/busca-parte/importar", headers=auth_headers,
+        json={"ids": [91001], "contexto_ids": []},
+    )
+    assert r.status_code == 200, r.json
+    assert get_success_data(r)["processos_criados"] == []

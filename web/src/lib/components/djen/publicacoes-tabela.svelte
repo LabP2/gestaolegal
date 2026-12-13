@@ -10,6 +10,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import Checkbox from '#lib/components/ui/checkbox/checkbox.svelte';
 	import ImportarPublicacao from './importar-publicacao.svelte';
+	import type { EscolhaParte } from './seletor-parte.svelte';
 	import { formatDateOnly } from '#lib/utils/date.ts';
 	import type { AcervoItem } from '#lib/types/djen.ts';
 	let {
@@ -23,7 +24,7 @@
 		selecionados: number[];
 		ocupado: boolean;
 		selecionar: (id: number, valor: boolean) => void;
-		importar: (id: number, atendido: number | null) => void;
+		importar: (id: number, parte: EscolhaParte | null) => void;
 	} = $props();
 	let confirmacao = $state<AcervoItem | null>(null);
 	let expandidos = $state<number[]>([]);
@@ -191,7 +192,7 @@
 								{#if item.situacao !== 'vinculada'}<ImportarPublicacao
 										{item}
 										{ocupado}
-										importar={(id) => importar(item.id_djen, id)}
+										importar={(parte) => importar(item.id_djen, parte)}
 									/>{/if}
 								<div class="flex flex-wrap gap-4 text-primary underline">
 									<a
@@ -241,16 +242,21 @@
 		{#if confirmacao}
 			<p class="font-mono text-sm">{formatarCnj(confirmacao.numero_processo)}</p>
 			<p class="text-sm">
-				{(confirmacao.atendidos_sugeridos ?? []).map((a) => a.nome).join(' · ') ||
-					'Nenhum atendido sugerido.'}
+				Destinatários: {(
+					confirmacao.partes_com_polo?.map((p) => p.nome) ??
+					confirmacao.partes ??
+					[]
+				)
+					.filter(Boolean)
+					.join(' · ') || 'não informados.'}
 			</p>
 			{#if confirmacao.situacao !== 'vinculada'}
 				<ImportarPublicacao
 					item={confirmacao}
 					{ocupado}
-					importar={(id) => {
+					importar={(parte) => {
 						if (confirmacao) {
-							importar(confirmacao.id_djen, id);
+							importar(confirmacao.id_djen, parte);
 							confirmacao = null;
 						}
 					}}

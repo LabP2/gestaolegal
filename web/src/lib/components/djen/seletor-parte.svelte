@@ -1,0 +1,263 @@
+<script lang="ts" module>
+	import type { ParteNovaInput } from '#lib/types/index.ts';
+
+	/** Parte para importar uma publicação; `null` é "importar sem parte". */
+	export type EscolhaParte = {
+		id_parte: number | null;
+		id_atendido: number | null;
+		nome: string;
+		/** Parte cadastrada no modal: só é gravada pela importação. */
+		nova?: ParteNovaInput;
+		/** Nome do destinatário no DJEN, gravado como variação da parte nova. */
+		variacao?: string;
+	};
+
+	export function chaveEscolha(e: EscolhaParte | null | undefined): string {
+		if (e === undefined) return '';
+		if (e === null) return 'sem_parte';
+		if (e.nova) return `n${e.nova.tipo}:${e.nova.nome}`;
+		return e.id_parte !== null ? `p${e.id_parte}` : `a${e.id_atendido}`;
+	}
+
+	/** Campos da parte no corpo de `POST djen/busca-parte/importar`. */
+	export function corpoParte(e: EscolhaParte | null) {
+		if (e === null) return { sem_parte: true };
+		const parte = e.nova
+			? { parte_nova: e.nova, variacao: e.variacao }
+			: e.id_parte !== null
+				? { id_parte: e.id_parte }
+				: { id_atendido: e.id_atendido };
+		// shortcut: lado fixo até decidirem se a importação deixa escolher.
+		return { ...parte, lado: 'representado', sem_parte: false };
+	}
+</script>
+
+<script lang="ts">
+	import { api } from '#lib/api-client.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import { TIPO_PARTE_LABEL, type ParteCandidata, type TipoParte } from '#lib/types/index.ts';
+	import { mensagemDeErro } from '#lib/utils/erros.ts';
+
+	let {
+		valor,
+		escolher,
+		rotulo,
+		sugeridos = [],
+		destinatarios = [],
+		outras = [],
+		disabled = false
+	}: {
+		/** `undefined`: ainda não escolhida. */
+		valor: EscolhaParte | null | undefined;
+		escolher: (e: EscolhaParte | null) => void;
+		rotulo: string;
+		sugeridos?: { id: number; nome: string }[];
+		destinatarios?: string[];
+		/** Partes escolhidas em outras publicações do mesmo lote. */
+		outras?: EscolhaParte[];
+		disabled?: boolean;
+	} = $props();
+
+	const TIPOS = Object.entries(TIPO_PARTE_LABEL) as [TipoParte, string][];
+	const opcoes = $derived.by(() => {
+		const todas: EscolhaParte[] = [
+			...sugeridos.map((a) => ({ id_parte: null, id_atendido: a.id, nome: a.nome })),
+			...outras,
+			...(valor ? [valor] : [])
+		];
+		return [...new Map(todas.map((o) => [chaveEscolha(o), o])).values()];
+	});
+
+	let modo = $state<'buscar' | 'cadastrar' | null>(null);
+	let termo = $state('');
+	let candidatas = $state<ParteCandidata[]>([]);
+	let erro = $state('');
+	let espera: ReturnType<typeof setTimeout> | undefined;
+	let nova = $state({ nome: '', tipo: 'fisica' as TipoParte, variacao: '' });
+
+	function aoDigitar(q: string) {
+		clearTimeout(espera);
+		espera = setTimeout(async () => {
+			erro = '';
+			try {
+				candidatas =
+					q.trim().length < 2
+						? []
+						: await api.get<ParteCandidata[]>(`partes?q=${encodeURIComponent(q.trim())}`);
+			} catch (e) {
+				erro = mensagemDeErro(e, 'Não foi possível buscar as partes.');
+			}
+		}, 300);
+	}
+
+	function usar(c: ParteCandidata) {
+		// O back recusa id_parte e id_atendido juntos: a parte já existente vai pelo id dela.
+		escolher({
+			id_parte: c.id_parte,
+			id_atendido: c.id_parte === null ? c.id_atendido : null,
+			nome: c.nome
+		});
+		modo = null;
+		termo = '';
+		candidatas = [];
+	}
+
+	function abrirCadastro() {
+		const nome = destinatarios[0] ?? '';
+		nova = { nome, tipo: 'fisica', variacao: nome };
+		candidatas = [];
+		modo = 'cadastrar';
+		aoDigitar(nome);
+	}
+
+	function cadastrar(event: SubmitEvent) {
+		event.preventDefault();
+		const nome = nova.nome.trim();
+		if (!nome) {
+			erro = 'Informe o nome da parte.';
+			return;
+		}
+		escolher({
+			id_parte: null,
+			id_atendido: null,
+			nome,
+			nova: { tipo: nova.tipo, nome },
+			variacao: nova.variacao || undefined
+		});
+		modo = null;
+	}
+</script>
+
+<div class="space-y-2">
+	<div class="flex flex-wrap items-center gap-2">
+		<Select.Root
+			type="single"
+			value={chaveEscolha(valor)}
+			onValueChange={(k) =>
+				escolher(k === 'sem_parte' ? null : (opcoes.find((o) => chaveEscolha(o) === k) ?? null))}
+			{disabled}
+		>
+			<Select.Trigger
+				class="w-full sm:w-72 {valor === undefined ? 'border-destructive' : ''}"
+				aria-label={rotulo}
+			>
+				<span class="truncate">
+					{valor === undefined ? 'Escolha a parte' : valor === null ? 'Sem parte' : valor.nome}
+				</span>
+			</Select.Trigger>
+			<Select.Content>
+				<Select.Item value="sem_parte">Sem parte</Select.Item>
+				{#each opcoes as o (chaveEscolha(o))}
+					<Select.Item value={chaveEscolha(o)}>{o.nome}{o.nova ? ' (nova)' : ''}</Select.Item>
+				{/each}
+			</Select.Content>
+		</Select.Root>
+		{#if !disabled}
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				onclick={() => {
+					modo = modo === 'buscar' ? null : 'buscar';
+					candidatas = [];
+				}}
+			>
+				Buscar parte
+			</Button>
+			<Button type="button" variant="outline" size="sm" onclick={abrirCadastro}>
+				Cadastrar nova parte
+			</Button>
+		{/if}
+	</div>
+
+	{#if modo === 'buscar' && !disabled}
+		<div class="space-y-1 rounded-md border p-2">
+			<Input
+				placeholder="Buscar parte ou atendido pelo nome"
+				aria-label="Buscar parte ou atendido pelo nome"
+				bind:value={termo}
+				oninput={() => aoDigitar(termo)}
+			/>
+			{#if termo.trim().length >= 2}
+				<ul class="max-h-48 overflow-y-auto">
+					{#each candidatas as c (c.id_parte ?? `a${c.id_atendido}`)}
+						<li>
+							<button
+								type="button"
+								class="flex w-full flex-wrap items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-accent"
+								onclick={() => usar(c)}
+							>
+								<span class="font-medium">{c.nome}</span>
+								{#if c.id_atendido}<Badge variant="outline">Atendido</Badge>
+								{:else}<Badge variant="secondary">{TIPO_PARTE_LABEL[c.tipo]}</Badge>{/if}
+								{#if c.unidade}<span class="text-xs text-muted-foreground">{c.unidade}</span>{/if}
+							</button>
+						</li>
+					{:else}
+						<li class="px-2 py-1.5 text-sm text-muted-foreground">Nenhuma parte encontrada.</li>
+					{/each}
+				</ul>
+			{/if}
+		</div>
+	{/if}
+
+	{#if modo === 'cadastrar' && !disabled}
+		<form class="space-y-2 rounded-md border p-2" onsubmit={cadastrar}>
+			<div class="grid gap-2 sm:grid-cols-[1fr_auto]">
+				<Input
+					aria-label="Nome da nova parte"
+					placeholder="Nome da parte"
+					maxlength={150}
+					bind:value={nova.nome}
+					oninput={() => aoDigitar(nova.nome)}
+				/>
+				<Select.Root type="single" bind:value={nova.tipo}>
+					<Select.Trigger class="w-full sm:w-44" aria-label="Tipo da nova parte">
+						{TIPO_PARTE_LABEL[nova.tipo]}
+					</Select.Trigger>
+					<Select.Content>
+						{#each TIPOS as [v, r] (v)}<Select.Item value={v}>{r}</Select.Item>{/each}
+					</Select.Content>
+				</Select.Root>
+			</div>
+			{#if destinatarios.length}
+				<label class="block text-xs text-muted-foreground">
+					Nome na publicação, guardado como variação para as próximas
+					<select
+						class="mt-1 block w-full rounded-md border bg-background px-2 py-1.5 text-sm text-foreground"
+						bind:value={nova.variacao}
+					>
+						<option value="">Não guardar variação</option>
+						{#each destinatarios as d (d)}<option value={d}>{d}</option>{/each}
+					</select>
+				</label>
+			{/if}
+			{#if candidatas.length}
+				<div class="text-sm">
+					<p class="text-xs text-muted-foreground">Já cadastradas com nome parecido:</p>
+					<ul>
+						{#each candidatas.slice(0, 5) as c (c.id_parte ?? `a${c.id_atendido}`)}
+							<li class="flex items-center justify-between gap-2">
+								<span class="truncate">{c.nome}</span>
+								<Button type="button" size="sm" variant="ghost" onclick={() => usar(c)}>
+									Usar esta
+								</Button>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+			<p class="text-xs text-muted-foreground">A parte é gravada ao importar a publicação.</p>
+			<div class="flex gap-2">
+				<Button type="submit" size="sm">Usar nova parte</Button>
+				<Button type="button" size="sm" variant="ghost" onclick={() => (modo = null)}>
+					Cancelar
+				</Button>
+			</div>
+		</form>
+	{/if}
+	{#if erro}<p role="alert" class="text-sm text-destructive">{erro}</p>{/if}
+</div>

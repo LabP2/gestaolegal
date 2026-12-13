@@ -840,7 +840,7 @@ test('DJEN: treino altera apenas rótulo e mantém decisão ao reabrir', async (
   await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
   await page.getByRole('button', { name: 'Relevante', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Selecionar publicação 98001' })).toHaveCount(0);
-  expect(state.actions).toEqual([{ path: '/api/djen/contextos/1/classificar', body: { ids: [98001], rotulo: 'relevante', contexto_ids:[1], id_atendido: null } }]);
+  expect(state.actions).toEqual([{ path: '/api/djen/contextos/1/classificar', body: { ids: [98001], rotulo: 'relevante', contexto_ids:[1] } }]);
   await page.goto('/djen/classificacao?contexto_id=1&rotulo=');
   await expect(page.getByRole('checkbox', { name: 'Selecionar publicação 98001' })).toBeVisible();
   expect(state.items[0].situacao).toBe('nao_importada');
@@ -857,11 +857,16 @@ test('DJEN: treino altera apenas rótulo e mantém decisão ao reabrir', async (
   expect(state.errors).toEqual([]);
 });
 
+// Sem caixa global: cada publicação que aguarda parte recebe "Sem parte" na própria linha.
 async function importarSemParte(page) {
  await page.getByRole('button',{name:'Importar',exact:true}).click();
  const dialog=page.getByRole('dialog');
- await dialog.getByText('Opções de importação',{exact:true}).click();
- await dialog.getByRole('checkbox',{name:'Importar sem associar parte',exact:true}).check();
+ await expect(dialog).toContainText('publicações para importar');
+ const pendentes=dialog.getByRole('combobox',{name:/^Parte da publicação/}).filter({hasText:'Escolha a parte'});
+ while(await pendentes.count()){
+  await pendentes.first().click();
+  await page.getByRole('option',{name:'Sem parte',exact:true}).click();
+ }
  await dialog.getByRole('button',{name:/^Confirmar importação/}).click();
  await expect(dialog).toContainText('Os lotes concluídos estão salvos.');
  await dialog.getByRole('button',{name:'Fechar',exact:true}).click();
@@ -1777,7 +1782,7 @@ test('DJEN: card mostra partes, confirma sugestão e lote permite sem parte', as
   await page.getByRole('button',{name:'Revisar',exact:true}).first().click();
   await page.getByRole('button',{name:'Revisar',exact:true}).first().click();
   await expect(page.getByRole('combobox',{name:'Parte da publicação 98001'})).toContainText('Fulana Fictícia');
-  await expect(page.getByRole('combobox',{name:'Parte da publicação 98002'})).toContainText('Sem parte selecionada');
+  await expect(page.getByRole('combobox',{name:'Parte da publicação 98002'})).toContainText('Escolha a parte');
   await expect(page.getByRole('button',{name:'Selecionar Atendidos',exact:true})).toHaveCount(0);
   await page.setViewportSize({width:768,height:1024});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -1788,7 +1793,8 @@ test('DJEN: card mostra partes, confirma sugestão e lote permite sem parte', as
   await page.getByRole('checkbox',{name:'Selecionar publicação 98002'}).check();
   await importarSemParte(page);
   await expect(page.getByRole('link',{name:'Processo #71'})).toHaveCount(2);
-  expect(state.actions[1].body).toMatchObject({ids:[98002],id_atendido:null,sem_parte:true});
+  expect(state.actions[1].body).toMatchObject({ids:[98002],sem_parte:true});
+  expect(state.actions[1].body).not.toHaveProperty('id_atendido');
   expect(state.errors).toEqual([]);
 });
 
@@ -1823,8 +1829,9 @@ test('DJEN lote sugerido: revisa seleção e exclui ambiguidades', async ({page}
   await page.getByRole('checkbox',{name:'Selecionar esta página'}).check();
   await page.getByRole('button',{name:'Importar',exact:true}).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('1 publicações aptas');
-  await expect(dialog).toContainText('1 fora do lote');
+  await expect(dialog).toContainText('2 publicações para importar; 1 aguardam a escolha da parte');
+  await expect(dialog.getByRole('combobox',{name:'Parte da publicação 98002'})).toContainText('Escolha a parte');
+  await expect(dialog.getByRole('button',{name:'Confirmar importação (1)',exact:true})).toBeEnabled();
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await expect(dialog).toHaveCSS('opacity','1');
@@ -1860,7 +1867,7 @@ test('DJEN lote sugerido: todo filtro pagina, divide lotes e retoma falha', asyn
   await page.goto('/djen?nome_parte=UFMG&tribunal=TRT3&situacao=nao_importada');
   await page.getByRole('button',{name:'Importar',exact:true}).click();
   const dialog=page.getByRole('dialog');
-  await expect(dialog).toContainText('205 publicações aptas');
+  await expect(dialog).toContainText('205 publicações para importar.');
   expect(chamadas).toHaveLength(0);
   expect(leituras.filter(p=>p.per_page==='100').map(p=>p.page)).toEqual(['1','2','3']);
   for(const p of leituras) expect(p).toMatchObject({nome_parte:'UFMG',tribunal:'TRT3',situacao:'nao_importada'});
@@ -1876,6 +1883,51 @@ test('DJEN lote sugerido: todo filtro pagina, divide lotes e retoma falha', asyn
   expect(state.errors).toEqual([]);
 });
 
+test('DJEN lote: parte por publicação, busca no catálogo e cadastro de parte nova', async ({page}) => {
+  const state=await acervoSetup(page);
+  state.items[1].numero_processo='00000000120268130001';
+  state.items[0].partes_com_polo=[{nome:'ÓRGÃO FICTÍCIO - OF - BH',polo:'P'},{nome:'Fulano Fictício',polo:'A'}];
+  state.items[1].partes=['Empresa Fictícia'];
+  const buscas=[];
+  await page.route('**/api/partes?**',route=>{
+    buscas.push(new URL(route.request().url()).searchParams.get('q'));
+    return route.fulfill({json:{success:true,data:[{id_parte:7,id_atendido:null,nome:'Empresa Fictícia Ltda',tipo:'juridica',sem_triagem:false}]}});
+  });
+  await page.goto('/djen');
+  await page.getByRole('button',{name:'Importar',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog).toContainText('2 aguardam a escolha da parte');
+  await expect(dialog).toContainText('ÓRGÃO FICTÍCIO - OF - BH · Fulano Fictício');
+  await expect(dialog.getByRole('button',{name:/^Confirmar importação/})).toBeDisabled();
+  const linha=id=>dialog.locator('li').filter({has:page.getByRole('combobox',{name:`Parte da publicação ${id}`})});
+  // Parte nova: nasce na importação, com o nome do DJEN como variação.
+  await linha(98001).getByRole('button',{name:'Cadastrar nova parte',exact:true}).click();
+  await expect(linha(98001).getByLabel('Nome da nova parte')).toHaveValue('ÓRGÃO FICTÍCIO - OF - BH');
+  await linha(98001).getByLabel('Nome da nova parte').fill('Órgão Fictício');
+  await page.screenshot({path:'/tmp/djen-lote-cadastro-parte.png'});
+  await linha(98001).getByRole('combobox',{name:'Tipo da nova parte'}).click();
+  await page.getByRole('option',{name:'Órgão público',exact:true}).click();
+  await linha(98001).getByRole('button',{name:'Usar nova parte',exact:true}).click();
+  await expect(dialog.getByRole('combobox',{name:'Parte da publicação 98001'})).toContainText('Órgão Fictício');
+  // Parte do catálogo: vai pelo id_parte.
+  await linha(98002).getByRole('button',{name:'Buscar parte',exact:true}).click();
+  await linha(98002).getByLabel('Buscar parte ou atendido pelo nome').fill('Empresa');
+  await linha(98002).getByRole('button',{name:/Empresa Fictícia Ltda/}).click();
+  await expect(dialog.getByRole('combobox',{name:'Parte da publicação 98002'})).toContainText('Empresa Fictícia Ltda');
+  expect(buscas).toContain('Empresa');
+  expect(state.actions).toHaveLength(0);
+  await dialog.getByRole('button',{name:'Confirmar importação (2)',exact:true}).click();
+  await expect(dialog).toContainText('2 de 2 importadas');
+  const corpos=state.actions.map(a=>a.body);
+  expect(corpos).toContainEqual(expect.objectContaining({ids:[98001],lado:'representado',sem_parte:false,
+    parte_nova:{tipo:'orgao_publico',nome:'Órgão Fictício'},variacao:'ÓRGÃO FICTÍCIO - OF - BH'}));
+  expect(corpos).toContainEqual(expect.objectContaining({ids:[98002],id_parte:7,lado:'representado',sem_parte:false}));
+  for(const corpo of corpos) expect(corpo).not.toHaveProperty('id_atendido');
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
 test('DJEN lote sugerido: não associa partes divergentes ao mesmo processo', async ({page}) => {
   const state=await acervoSetup(page);
   state.items[0].atendidos_sugeridos=[{id:42,nome:'Parte A'}];
@@ -1883,10 +1935,17 @@ test('DJEN lote sugerido: não associa partes divergentes ao mesmo processo', as
   await page.goto('/djen');
   await page.getByRole('button',{name:'Importar',exact:true}).click();
   const dialog=page.getByRole('dialog');
-  await expect(dialog).toContainText('0 publicações aptas');
-  await expect(dialog).toContainText('2 fora do lote');
+  await expect(dialog).toContainText('2 aguardam a escolha da parte');
   await expect(dialog.getByRole('button',{name:/^Confirmar importação/})).toBeDisabled();
   expect(state.actions).toHaveLength(0);
+  // Escolher numa linha vale para todas as do mesmo processo novo.
+  await dialog.getByRole('combobox',{name:'Parte da publicação 98001'}).click();
+  await page.getByRole('option',{name:'Parte A',exact:true}).click();
+  await expect(dialog.getByRole('combobox',{name:'Parte da publicação 98002'})).toContainText('Parte A');
+  await dialog.getByRole('button',{name:'Confirmar importação (2)',exact:true}).click();
+  await expect(dialog).toContainText('2 de 2 importadas');
+  expect(state.actions).toHaveLength(1);
+  expect(state.actions[0].body).toMatchObject({ids:[98001,98002],id_atendido:42,lado:'representado'});
 });
 
 for(const tela of ['casos','djen']) test(`Paginação simétrica: ${tela}, filtros e tamanho preservados`,async({page})=>{
@@ -1980,7 +2039,7 @@ test('DJEN: filtro múltiplo de tribunais persiste na paginação e no lote',asy
  await page.reload();
  await expect(trigger).toContainText('TJMG, TRT3');
  await page.getByRole('button',{name:'Importar',exact:true}).click();
- await expect(page.getByRole('dialog')).toContainText('1 publicações aptas');
+ await expect(page.getByRole('dialog')).toContainText('2 publicações para importar.');
  expect(consultas.find(p=>p.per_page==='100')).toMatchObject({tribunal:'TJMG,TRT3'});
  await page.getByRole('button',{name:'Fechar',exact:true}).click();
  await page.getByRole('button',{name:'Limpar filtros',exact:true}).click();
@@ -1999,9 +2058,9 @@ test('DJEN: importação simples escolhe alcance antes de confirmar',async({page
  await page.getByRole('button',{name:'Importar',exact:true}).click();
  const dialog=page.getByRole('dialog');
  await expect(dialog.getByRole('radio',{name:'Selecionadas (1)',exact:true})).toBeChecked();
- await expect(dialog).toContainText('1 publicações aptas');
+ await expect(dialog).toContainText('1 publicações para importar.');
  await dialog.getByRole('radio',{name:'Todas do filtro (2)',exact:true}).check();
- await expect(dialog).toContainText('2 publicações aptas');
+ await expect(dialog).toContainText('2 publicações para importar.');
  expect(state.actions).toHaveLength(0);
  await dialog.getByRole('radio',{name:'Selecionadas (1)',exact:true}).check();
  await expect(dialog.getByRole('button',{name:'Confirmar importação (1)',exact:true})).toBeEnabled();
@@ -2033,7 +2092,7 @@ test('DJEN: polo da parte acompanha nome, paginação e importação',async({pag
  await page.reload();
  await expect(polo).toContainText('Passivo');
  await page.getByRole('button',{name:'Importar',exact:true}).click();
- await expect(page.getByRole('dialog')).toContainText('1 publicações aptas');
+ await expect(page.getByRole('dialog')).toContainText('2 publicações para importar.');
  expect(consultas.find(p=>p.per_page==='100')).toMatchObject({polo:'P',nome_parte:'UFMG'});
  await page.getByRole('button',{name:'Fechar',exact:true}).click();
  await page.getByRole('button',{name:'Limpar filtros',exact:true}).click();

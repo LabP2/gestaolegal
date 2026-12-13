@@ -5,8 +5,15 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
+	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import type { AcervoItem, AcervoPagina } from '#lib/types/djen.ts';
 	import { toast } from 'svelte-sonner';
+	import { SvelteSet } from 'svelte/reactivity';
+	import SeletorParte, {
+		chaveEscolha,
+		corpoParte,
+		type EscolhaParte
+	} from './seletor-parte.svelte';
 
 	let {
 		itens,
@@ -25,14 +32,17 @@
 		contextoIds: number[];
 		ocupado?: boolean;
 	} = $props();
-	type Grupo = { id: number | null; nome: string; ids: number[] };
+	/** `escolha` undefined: falta decidir; publicação de processo existente dispensa parte. */
+	type Linha = { item: AcervoItem; escolha: EscolhaParte | null | undefined };
 	let aberto = $state(false);
 	let todas = $state(false);
-	let semParte = $state(false);
 	let amostra = $state<AcervoItem[]>([]);
 	let carregarSelecao = false;
 	let tamanhoSelecao = $state(0);
-	let grupos = $state<Grupo[]>([]);
+	let linhas = $state<Linha[]>([]);
+	/** Partes escolhidas à mão numa linha, oferecidas às demais. */
+	let outras = $state<EscolhaParte[]>([]);
+	const feitas = new SvelteSet<number>();
 	let ignoradas = $state(0);
 	let processadas = $state(0);
 	let quantidade = $state(0);
@@ -42,7 +52,30 @@
 	let origem = '';
 	let preparando = $state(false);
 	let importando = $state(false);
-	const pendentes = $derived(grupos.reduce((n, grupo) => n + grupo.ids.length, 0));
+	const prontas = $derived(
+		linhas.filter(
+			(l) => !feitas.has(l.item.id_djen) && (l.item.id_processo || l.escolha !== undefined)
+		)
+	);
+	const pendentes = $derived(prontas.length);
+	const aguardando = $derived(
+		linhas.filter(
+			(l) => !feitas.has(l.item.id_djen) && !l.item.id_processo && l.escolha === undefined
+		).length
+	);
+
+	function destinatarios(item: AcervoItem): string[] {
+		return (item.partes_com_polo?.map((p) => p.nome) ?? item.partes ?? []).filter(
+			(n): n is string => !!n
+		);
+	}
+
+	// Um processo novo recebe uma parte só: a escolha vale para todas as publicações dele.
+	function escolher(numero: string, e: EscolhaParte | null) {
+		for (const l of linhas)
+			if (l.item.numero_processo === numero && !l.item.id_processo) l.escolha = e;
+		if (e && !outras.some((o) => chaveEscolha(o) === chaveEscolha(e))) outras = [...outras, e];
+	}
 	beforeNavigate(({ cancel }) => {
 		if (preparando || importando) {
 			cancel();
@@ -54,7 +87,7 @@
 		todas = quantidadeSelecionada === 0;
 		carregarSelecao = !todas;
 		tamanhoSelecao = quantidadeSelecionada;
-		semParte = false;
+		outras = [];
 		amostra = itens.filter((item) => selecionados.includes(item.id_djen));
 		preparar();
 	}
@@ -62,7 +95,8 @@
 	async function preparar() {
 		aberto = true;
 		ocupado = preparando = true;
-		grupos = [];
+		linhas = [];
+		feitas.clear();
 		erro = '';
 		processadas = quantidade = ignoradas = 0;
 		progresso = 'Preparando lote…';
@@ -88,32 +122,26 @@
 				}
 			}
 			lista = [...new Map(lista.map((item) => [item.id_djen, item])).values()];
-			// Um processo novo não pode receber partes diferentes pela ordem dos lotes.
-			const porProcesso = new Map<string, Set<number>>();
+			// Sugestão só quando todas as publicações do processo apontam a mesma parte.
+			const porProcesso = new Map<string, Map<number, string>>();
 			for (const item of lista) {
-				if (item.situacao === 'vinculada') continue;
-				const ids = porProcesso.get(item.numero_processo) ?? new Set<number>();
-				for (const parte of item.atendidos_sugeridos ?? []) ids.add(parte.id);
-				porProcesso.set(item.numero_processo, ids);
+				const sugestoes = porProcesso.get(item.numero_processo) ?? new Map<number, string>();
+				for (const a of item.atendidos_sugeridos ?? []) sugestoes.set(a.id, a.nome);
+				porProcesso.set(item.numero_processo, sugestoes);
 			}
-			const porParte = new Map<number | null, Grupo>();
-			for (const item of lista) {
-				const candidatos = item.atendidos_sugeridos ?? [];
-				if (
-					item.situacao === 'vinculada' ||
-					(!semParte &&
-						(candidatos.length !== 1 || (porProcesso.get(item.numero_processo)?.size ?? 0) > 1))
-				) {
-					ignoradas++;
-					continue;
-				}
-				const parte = semParte ? { id: null, nome: 'Sem parte associada' } : candidatos[0];
-				const grupo = porParte.get(parte.id) ?? { ...parte, ids: [] };
-				grupo.ids.push(item.id_djen);
-				porParte.set(parte.id, grupo);
-			}
-			grupos = [...porParte.values()];
-			quantidade = grupos.reduce((n, grupo) => n + grupo.ids.length, 0);
+			const abertas = lista.filter((item) => item.situacao !== 'vinculada');
+			ignoradas = lista.length - abertas.length;
+			linhas = abertas.map((item) => {
+				const sugestoes = [...(porProcesso.get(item.numero_processo) ?? [])];
+				return {
+					item,
+					escolha:
+						sugestoes.length === 1
+							? { id_parte: null, id_atendido: sugestoes[0][0], nome: sugestoes[0][1] }
+							: undefined
+				};
+			});
+			quantidade = linhas.length;
 		} catch (e) {
 			erro = mensagemDeErro(
 				e,
@@ -132,18 +160,52 @@
 		ocupado = importando = true;
 		erro = '';
 		try {
-			for (const grupo of grupos) {
-				while (grupo.ids.length) {
-					const ids = grupo.ids.slice(0, 100);
-					progresso = `Importando para ${grupo.nome}: ${processadas} de ${quantidade} concluídas…`;
-					await api.post('djen/busca-parte/importar', {
-						ids,
-						id_atendido: grupo.id,
-						...(grupo.id === null ? {} : { lado: 'representado' }),
-						sem_parte: grupo.id === null,
-						contexto_ids: contextos
-					});
-					grupo.ids = grupo.ids.slice(ids.length);
+			// Agrupa por parte; publicação de processo existente vai sem parte.
+			const grupos = new Map<
+				string,
+				{ escolha: EscolhaParte | null; existente: boolean; ids: number[] }
+			>();
+			for (const l of prontas) {
+				const chave = l.item.id_processo ? 'existente' : chaveEscolha(l.escolha);
+				const grupo = grupos.get(chave) ?? {
+					escolha: l.escolha ?? null,
+					existente: !!l.item.id_processo,
+					ids: []
+				};
+				grupo.ids.push(l.item.id_djen);
+				grupos.set(chave, grupo);
+			}
+			const total = prontas.length;
+			let concluidas = 0;
+			for (const grupo of grupos.values()) {
+				const nome = grupo.existente
+					? 'processos existentes'
+					: (grupo.escolha?.nome ?? 'sem parte');
+				for (let inicio = 0; inicio < grupo.ids.length; inicio += 100) {
+					const ids = grupo.ids.slice(inicio, inicio + 100);
+					progresso = `Importando (${nome}): ${concluidas} de ${total} concluídas…`;
+					const resposta = await api.post<{ id_parte: number | null }>(
+						'djen/busca-parte/importar',
+						{
+							ids,
+							...(grupo.existente ? {} : corpoParte(grupo.escolha)),
+							contexto_ids: contextos
+						}
+					);
+					// A parte nova nasce no primeiro envio; os seguintes usam o id dela.
+					if (grupo.escolha?.nova && resposta.id_parte) {
+						const gravada = {
+							id_parte: resposta.id_parte,
+							id_atendido: null,
+							nome: grupo.escolha.nome
+						};
+						const antiga = chaveEscolha(grupo.escolha);
+						for (const l of linhas) if (chaveEscolha(l.escolha) === antiga) l.escolha = gravada;
+						outras = outras.map((o) => (chaveEscolha(o) === antiga ? gravada : o));
+						grupo.escolha = gravada;
+					}
+					for (const id of ids) feitas.add(id);
+					concluidas += ids.length;
 					processadas += ids.length;
 				}
 			}
@@ -179,7 +241,7 @@
 	}}
 >
 	<Dialog.Content
-		class="max-h-[calc(100dvh-2rem)] overflow-y-auto break-words"
+		class="max-h-[calc(100dvh-2rem)] overflow-y-auto break-words sm:max-w-3xl"
 		showCloseButton={!preparando && !importando}
 		onInteractOutside={(e) => {
 			if (preparando || importando) e.preventDefault();
@@ -191,7 +253,8 @@
 		<Dialog.Header>
 			<Dialog.Title>Importar publicações</Dialog.Title>
 			<Dialog.Description>
-				Confira o alcance da importação e as partes antes de confirmar.
+				Confira a parte de cada publicação antes de confirmar. Publicação sem parte escolhida fica
+				fora até você decidir.
 			</Dialog.Description>
 		</Dialog.Header>
 		<fieldset
@@ -223,43 +286,49 @@
 				/>Todas do filtro ({total})
 			</label>
 		</fieldset>
-		{#if !processadas}
-			<details class="text-sm">
-				<summary class="cursor-pointer text-muted-foreground">Opções de importação</summary>
-				<label class="mt-3 flex items-center gap-2">
-					<input
-						type="checkbox"
-						checked={semParte}
-						disabled={preparando || importando}
-						onchange={(e) => {
-							semParte = e.currentTarget.checked;
-							preparar();
-						}}
-					/>Importar sem associar parte
-				</label>
-				<p class="mt-2 text-xs text-muted-foreground">
-					Por padrão, usamos as partes sugeridas. Processos existentes mantêm suas partes.
-				</p>
-			</details>
-		{/if}
-
 		{#if preparando || importando}<p role="status" aria-live="polite">
 				{progresso || 'Preparando lote…'}
 			</p>{/if}
 		{#if !preparando}
-			<p>{quantidade} publicações aptas para importar.</p>
-			<ul class="max-h-60 space-y-2 overflow-auto text-sm">
-				{#each grupos as grupo}<li>
-						<strong>{grupo.nome} · #{grupo.id}</strong>: {grupo.ids.length} pendentes
-					</li>{/each}
-			</ul>
-			<p class="text-sm text-muted-foreground">
-				{ignoradas} fora do lote: {semParte
-					? 'já importadas.'
-					: 'já importadas ou precisam de revisão da parte.'}
+			<p class="text-sm">
+				{quantidade} publicações para importar{aguardando
+					? `; ${aguardando} aguardam a escolha da parte`
+					: ''}. {ignoradas} já importadas ficam fora.
 			</p>
+			<ul class="max-h-[50vh] divide-y overflow-y-auto rounded-md border text-sm">
+				{#each linhas as linha (linha.item.id_djen)}
+					<li class="space-y-2 p-2">
+						<div class="flex flex-wrap items-baseline gap-x-3">
+							<span class="font-mono">{formatarCnj(linha.item.numero_processo)}</span>
+							<span
+								class="line-clamp-2 min-w-0 flex-1 basis-48 text-xs text-muted-foreground"
+								title={destinatarios(linha.item).join(' · ')}
+							>
+								{destinatarios(linha.item).join(' · ') || 'Destinatários não informados'}
+							</span>
+						</div>
+						{#if feitas.has(linha.item.id_djen)}
+							<p class="text-xs text-muted-foreground">Importada.</p>
+						{:else if linha.item.id_processo}
+							<p class="text-xs text-muted-foreground">
+								Processo já cadastrado: entra sem escolher parte.
+							</p>
+						{:else}
+							<SeletorParte
+								valor={linha.escolha}
+								escolher={(e) => escolher(linha.item.numero_processo, e)}
+								rotulo={`Parte da publicação ${linha.item.id_djen}`}
+								sugeridos={linha.item.atendidos_sugeridos}
+								destinatarios={destinatarios(linha.item)}
+								{outras}
+								disabled={importando}
+							/>
+						{/if}
+					</li>
+				{/each}
+			</ul>
 			{#if processadas}<p role="status">
-					{processadas} de {quantidade} importadas. Os lotes concluídos estão salvos.
+					{processadas} de {processadas + pendentes} importadas. Os lotes concluídos estão salvos.
 				</p>{/if}
 		{/if}
 		{#if erro}<p role="alert" class="text-destructive">{erro}</p>{/if}

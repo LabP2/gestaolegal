@@ -39,6 +39,7 @@ from gestaolegal.models.djen import (
     ResultadoCaptura,
 )
 from gestaolegal.models.processo import Processo
+from gestaolegal.models.parte_input import ParteNovaInput
 from gestaolegal.models.processo_input import ParteInput, ProcessoDjenInput
 from gestaolegal.repositories.parte_repository import PartesRepository
 from gestaolegal.models.user import UserInfo
@@ -57,6 +58,7 @@ from gestaolegal.repositories.tenant_repository import TenantRepository
 from gestaolegal.services.notificacao_service import NotificacaoService
 from gestaolegal.services.referencias import exigir_existente
 from gestaolegal.utils.cnj import mascarar_cnj
+from gestaolegal.utils.texto import normalizar_chave
 from gestaolegal.utils.tempo import agora_utc, hoje_brasilia, utc_para_brasilia
 
 logger = logging.getLogger(__name__)
@@ -1075,8 +1077,9 @@ class DJENService:
 
         O conteúdo vem do acervo persistido, nunca do corpo da requisição. Cada publicação é vinculada ao processo da unidade com o
         mesmo número; sem processo, cria-se um processo sem caso com a parte
-        informada (`id_atendido`). Tudo numa transação.
+        informada (`id_atendido`, `id_parte` ou `parte_nova`). Tudo numa transação.
         """
+        from gestaolegal.services.parte_service import ParteService
         from gestaolegal.services.processo_service import ProcessoService
 
         if user.urole not in PAPEIS_GESTAO:
@@ -1103,8 +1106,20 @@ class DJENService:
             or not PartesRepository().ids_existentes({id_parte})
         ):
             raise ValidationException("Parte não encontrada", field="id_parte")
+        # Parte cadastrada no modal: só nasce se a importação criar processo,
+        # uma vez para todos os números, com o nome do DJEN como variação.
+        parte_nova = corpo.get("parte_nova")
+        if parte_nova is not None:
+            if id_atendido is not None or id_parte is not None:
+                raise ValidationException("Escolha uma parte só", field="parte_nova")
+            parte_nova = ParteNovaInput.model_validate(parte_nova)
+        variacao = corpo.get("variacao")
+        if variacao is not None and (
+            parte_nova is None or not isinstance(variacao, str) or len(variacao) > 150
+        ):
+            raise ValidationException("Variação do nome inválida", field="variacao")
         lado = corpo.get("lado")
-        com_parte = id_atendido is not None or id_parte is not None
+        com_parte = id_atendido is not None or id_parte is not None or parte_nova is not None
         if com_parte and lado not in ("representado", "adversario", "interessado"):
             raise ValidationException("Informe o lado da parte", field="lado")
         sem_parte = corpo.get("sem_parte", False)
@@ -1145,6 +1160,12 @@ class DJENService:
                     "Publicação vinculada a outra unidade", field="ids"
                 )
             servico = ProcessoService()
+            if parte_nova is not None and sem_processo:
+                partes = ParteService()
+                id_parte = partes.criar_avulsa(parte_nova, "djen")
+                variacao = " ".join((variacao or "").split())
+                if variacao and normalizar_chave(variacao) != normalizar_chave(parte_nova.nome):
+                    partes.adicionar_nome(id_parte, variacao, "djen")
             for numero in sem_processo:
                 if len(numero) != 20:
                     raise ValidationException(
@@ -1216,6 +1237,8 @@ class DJENService:
             "vinculadas": resultado.vinculadas,
             "processos_criados": criados,
             "nao_encontradas": nao_encontradas,
+            # A parte nova criada aqui: os próximos lotes a usam pelo id.
+            "id_parte": id_parte if parte_nova is not None else None,
         }
 
     @classmethod
