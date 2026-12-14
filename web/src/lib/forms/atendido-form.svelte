@@ -110,6 +110,14 @@
 		restaurar: (dados) => ($formData = { ...$formData, ...dados })
 	});
 
+	// "Pretende constituir PJ" era texto livre: a resposta antiga fica, mas é apontada.
+	const respostaAntigaPretende = $derived(
+		$formData.pretende_constituir_pj &&
+			!['sim', 'nao', 'talvez'].includes($formData.pretende_constituir_pj)
+			? $formData.pretende_constituir_pj
+			: null
+	);
+
 	let showRepresentanteLegal = $derived(
 		$formData.pj_constituida === 'sim' && $formData.repres_legal === false
 	);
@@ -187,7 +195,7 @@
 			/>
 
 			<MaskedInput
-				label="CPF"
+				label="CPF (opcional)"
 				name="cpf"
 				{form}
 				bind:value={$formData.cpf}
@@ -196,7 +204,7 @@
 			/>
 
 			<MaskedInput
-				label="CNPJ (se aplicável)"
+				label="CNPJ (opcional)"
 				name="cnpj"
 				{form}
 				bind:value={$formData.cnpj}
@@ -278,7 +286,7 @@
 			</div>
 
 			<SimpleInput
-				label="Número"
+				label="Número (opcional)"
 				name="numero"
 				{form}
 				bind:value={$formData.numero}
@@ -294,7 +302,7 @@
 			/>
 
 			<SimpleInput
-				label="Bairro"
+				label="Bairro (opcional)"
 				name="bairro"
 				{form}
 				bind:value={$formData.bairro}
@@ -346,7 +354,7 @@
 
 			{#if $formData.como_conheceu === 'orgaos_pub'}
 				<SimpleInput
-					label="Indicação do Órgão"
+					label="Indicação do Órgão (opcional)"
 					name="indicacao_orgao"
 					{form}
 					bind:value={$formData.indicacao_orgao}
@@ -396,26 +404,26 @@
 			/>
 
 			{#if $formData.pj_constituida === 'sim'}
-				<div class="flex items-center space-x-2">
-					<input
-						type="checkbox"
-						id="repres_legal"
-						bind:checked={$formData.repres_legal}
-						class="h-4 w-4 rounded border-gray-300"
-					/>
-					<label
-						for="repres_legal"
-						class="text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-					>
-						O atendido é o representante legal?
-					</label>
-				</div>
+				<SimpleSelect
+					label="O atendido é o representante?"
+					name="repres_legal"
+					{form}
+					bind:value={
+						() => ($formData.repres_legal == null ? '' : $formData.repres_legal ? 'sim' : 'nao'),
+						(v: string) => ($formData.repres_legal = v === 'sim')
+					}
+					options={[
+						{ value: 'sim', label: 'Sim' },
+						{ value: 'nao', label: 'Não' }
+					]}
+					placeholder="Selecione"
+				/>
 
 				{#if showRepresentanteLegal}
 					<div class="grid gap-4 border-l-4 border-primary pl-4 md:grid-cols-2">
 						<div class="md:col-span-2">
 							<SimpleInput
-								label="Nome do Representante Legal"
+								label="Nome do Representante"
 								name="nome_repres_legal"
 								{form}
 								bind:value={$formData.nome_repres_legal}
@@ -424,7 +432,7 @@
 						</div>
 
 						<MaskedInput
-							label="CPF do Representante"
+							label="CPF do Representante (opcional)"
 							name="cpf_repres_legal"
 							{form}
 							bind:value={$formData.cpf_repres_legal}
@@ -433,7 +441,7 @@
 						/>
 
 						<SimpleInput
-							label="RG do Representante"
+							label="RG do Representante (opcional)"
 							name="rg_repres_legal"
 							{form}
 							bind:value={$formData.rg_repres_legal}
@@ -441,7 +449,7 @@
 						/>
 
 						<MaskedInput
-							label="Contato do Representante"
+							label="Contato do Representante (opcional)"
 							name="contato_repres_legal"
 							type="tel"
 							{form}
@@ -451,21 +459,31 @@
 						/>
 
 						<SimpleDatePicker
-							label="Data de Nascimento do Representante"
+							label="Data de Nascimento do Representante (opcional)"
 							name="nascimento_repres_legal"
 							{form}
 							bind:value={$formData.nascimento_repres_legal}
 						/>
 					</div>
 				{/if}
-			{:else}
-				<SimpleInput
+			{:else if $formData.pj_constituida === 'nao'}
+				<SimpleSelect
 					label="Pretende constituir PJ?"
 					name="pretende_constituir_pj"
 					{form}
 					bind:value={$formData.pretende_constituir_pj}
-					placeholder="Sim/Não/Talvez"
+					options={[
+						{ value: 'sim', label: 'Sim' },
+						{ value: 'nao', label: 'Não' },
+						{ value: 'talvez', label: 'Talvez' }
+					]}
+					placeholder="Selecione"
 				/>
+				{#if respostaAntigaPretende}
+					<p class="text-sm text-amber-700" role="note">
+						Resposta do cadastro antigo: “{respostaAntigaPretende}”. Escolha Sim, Não ou Talvez.
+					</p>
+				{/if}
 			{/if}
 		</Card.Content>
 	</Card.Root>

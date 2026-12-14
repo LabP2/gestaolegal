@@ -14,7 +14,7 @@ import { z } from 'zod/v4';
 
 export const casoCreateFormSchema = z
 	.object({
-		id_usuario_responsavel: z.number().min(1, 'Usuário responsável é obrigatório'),
+		id_usuario_responsavel: z.number().min(1, 'Relator do Caso é obrigatório'),
 		area_direito: z.enum(AREA_DIREITO_VALUES, { error: 'Escolha uma área do direito' }),
 		sub_area: z.string().nullish(),
 		id_orientador: z.number().optional().nullable(),

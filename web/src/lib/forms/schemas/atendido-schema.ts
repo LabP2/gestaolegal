@@ -1,5 +1,5 @@
 import { z } from 'zod/v4';
-import { validateCPF } from '#lib/utils/cpf-validator.ts';
+import { validateCNPJ, validateCPF } from '#lib/utils/cpf-validator.ts';
 
 const baseAtendidoFormSchema = z
 	.object({
@@ -10,17 +10,15 @@ const baseAtendidoFormSchema = z
 
 		data_nascimento: z.string().nonempty('Data de nascimento é obrigatória'),
 
-		cpf: z
-			.string()
-			.nonempty('CPF é obrigatório')
-			.refine((cpf) => validateCPF(cpf), {
-				message: 'CPF inválido'
-			}),
+		// CPF e CNPJ são opcionais (#176, #365); quando informados, são conferidos.
+		cpf: z.string().refine((cpf) => !cpf || validateCPF(cpf), {
+			message: 'CPF inválido'
+		}),
 
 		cnpj: z
 			.string()
 			.max(18, 'CNPJ deve ter no máximo 18 caracteres')
-			.regex(/^\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}$/, 'CNPJ inválido')
+			.refine((cnpj) => !cnpj || validateCNPJ(cnpj), { message: 'CNPJ inválido' })
 			.nullish(),
 
 		telefone: z.string().max(18, 'Telefone deve ter no máximo 18 caracteres').nullish(),
@@ -47,14 +45,11 @@ const baseAtendidoFormSchema = z
 			.max(100, 'Logradouro deve ter no máximo 100 caracteres')
 			.nonempty('Logradouro é obrigatório'),
 
-		numero: z.string().max(8, 'Número deve ter no máximo 8 caracteres').nonempty(),
+		numero: z.string().max(8, 'Número deve ter no máximo 8 caracteres').nullish(),
 
 		complemento: z.string().max(100, 'Complemento deve ter no máximo 100 caracteres').nullish(),
 
-		bairro: z
-			.string()
-			.max(100, 'Bairro deve ter no máximo 100 caracteres')
-			.nonempty('Bairro é obrigatório'),
+		bairro: z.string().max(100, 'Bairro deve ter no máximo 100 caracteres').nullish(),
 
 		cep: z.string().nonempty('CEP é obrigatório'),
 
@@ -77,38 +72,25 @@ const baseAtendidoFormSchema = z
 
 		indicacao_orgao: z.string().max(80, 'Muito longo').nullish(),
 
-		procurou_outro_local: z
-			.enum(['sim', 'nao'], {
-				error: 'Selecione se procurou outro local'
-			})
-			.default('nao'),
+		// Sem resposta pré-selecionada: a pessoa precisa responder (reteste do PR #512).
+		procurou_outro_local: z.enum(['sim', 'nao'], {
+			error: 'Selecione se procurou outro local'
+		}),
 
-		procurou_qual_local: z.string().max(80, 'Muito longo').nullish(),
+		procurou_qual_local: z.string().trim().max(80, 'Muito longo').nullish(),
 
 		obs: z.string().max(1000, 'Observações muito longas').nullish(),
 
-		pj_constituida: z
-			.enum(['sim', 'nao'], {
-				error: 'Selecione se a PJ está constituída'
-			})
-			.default('nao'),
+		// Sem resposta pré-selecionada: a pessoa precisa responder (reteste do PR #512).
+		pj_constituida: z.enum(['sim', 'nao'], {
+			error: 'Selecione se a PJ está constituída'
+		}),
 
 		repres_legal: z.boolean().nullish(),
 
 		nome_repres_legal: z.string().max(80, 'Nome muito longo').nullish(),
 
-		cpf_repres_legal: z
-			.string()
-			.refine(
-				(cpf) => {
-					if (!cpf) return true;
-					return validateCPF(cpf);
-				},
-				{
-					message: 'CPF do representante legal inválido'
-				}
-			)
-			.nullish(),
+		cpf_repres_legal: z.string().nullish(),
 
 		contato_repres_legal: z.string().max(18, 'Contato muito longo').nullish(),
 
@@ -118,18 +100,6 @@ const baseAtendidoFormSchema = z
 
 		pretende_constituir_pj: z.string().max(80, 'Muito longo').nullish()
 	})
-	.refine(
-		(data) => {
-			if (data.como_conheceu === 'orgaos_pub') {
-				return !!data.indicacao_orgao;
-			}
-			return true;
-		},
-		{
-			message: 'Indicação do órgão é obrigatória quando conheceu por órgãos públicos',
-			path: ['indicacao_orgao']
-		}
-	)
 	.refine(
 		(data) => {
 			if (data.procurou_outro_local === 'sim') {
@@ -142,35 +112,37 @@ const baseAtendidoFormSchema = z
 			path: ['procurou_qual_local']
 		}
 	)
-	.refine(
-		(data) => {
-			if (data.pj_constituida === 'sim') {
-				return !!data.cnpj;
-			}
-			return true;
-		},
-		{
-			message: 'CNPJ é obrigatório quando PJ está constituída',
-			path: ['cnpj']
-		}
-	)
-	.refine(
-		(data) => {
-			if (data.pj_constituida === 'sim' && data.repres_legal === false) {
-				return (
-					!!data.nome_repres_legal &&
-					!!data.cpf_repres_legal &&
-					!!data.contato_repres_legal &&
-					!!data.nascimento_repres_legal
-				);
-			}
-			return true;
-		},
-		{
-			message: 'Dados do representante legal são obrigatórios',
-			path: ['nome_repres_legal']
-		}
-	);
+	.superRefine((data, ctx) => {
+		// Rascunhos antigos guardavam texto livre aqui; a API aceita só estas respostas.
+		const pretende = data.pretende_constituir_pj;
+		if (data.pj_constituida === 'nao' && pretende && !['sim', 'nao', 'talvez'].includes(pretende))
+			ctx.addIssue({
+				code: 'custom',
+				path: ['pretende_constituir_pj'],
+				message: 'Escolha Sim, Não ou Talvez'
+			});
+		// Os campos do representante só valem quando a tela os mostra (#365).
+		if (data.pj_constituida !== 'sim') return;
+		if (data.repres_legal == null)
+			ctx.addIssue({
+				code: 'custom',
+				path: ['repres_legal'],
+				message: 'Informe se o atendido é o representante'
+			});
+		if (data.repres_legal !== false) return;
+		if (!data.nome_repres_legal?.trim())
+			ctx.addIssue({
+				code: 'custom',
+				path: ['nome_repres_legal'],
+				message: 'Nome do representante é obrigatório'
+			});
+		if (data.cpf_repres_legal && !validateCPF(data.cpf_repres_legal))
+			ctx.addIssue({
+				code: 'custom',
+				path: ['cpf_repres_legal'],
+				message: 'CPF do representante legal inválido'
+			});
+	});
 
 export const atendidoCreateFormSchema = baseAtendidoFormSchema;
 export const atendidoUpdateFormSchema = baseAtendidoFormSchema;
@@ -192,7 +164,14 @@ export type AtendidoSearchFormSchema = typeof atendidoSearchSchema;
 // Exceção restrita aos documentos e respostas legadas encontrados no ensaio. O estado
 // original vem do GET; campos preservados são omitidos do payload de edição.
 export function legacyEditSchema(original: Record<string, unknown>) {
-	const fields = ['cpf', 'cnpj', 'procurou_outro_local', 'pj_constituida'] as const;
+	const fields = [
+		'cpf',
+		'cnpj',
+		'procurou_outro_local',
+		'pj_constituida',
+		'repres_legal',
+		'pretende_constituir_pj'
+	] as const;
 	const relaxed = z.object({
 		...baseAtendidoFormSchema.shape,
 		cpf: z.string(),
@@ -208,7 +187,8 @@ export function legacyEditSchema(original: Record<string, unknown>) {
 				const preservado = (value[field] ?? '') === (original[field] ?? '');
 				// Tornar uma pessoa em PJ exige CNPJ; a exceção vale só na condição original.
 				const mesmaCondicaoPJ = value.pj_constituida === (original.pj_constituida ?? '');
-				if (fields.includes(field) && preservado && (field !== 'cnpj' || mesmaCondicaoPJ)) continue;
+				const dependePJ = field === 'cnpj' || field === 'repres_legal';
+				if (fields.includes(field) && preservado && (!dependePJ || mesmaCondicaoPJ)) continue;
 				ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
 			}
 	});

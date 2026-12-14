@@ -141,7 +141,7 @@ async function setup(page, overrides = {}) {
     else if (path === "/api/user/opcoes") data = { items: [db.user] };
     else if (path === "/api/unidades") data = unidades;
     else if (path === "/api/ambiente") data = { demo: db.demo === true };
-    else if (path.endsWith("/lembretes") || path.endsWith("/arquivos"))
+    else if (path.endsWith("/lembretes") || path.endsWith("/arquivos") || path.endsWith("/nomes"))
       data = [];
     await route.fulfill({ json: { success: true, data } });
   });
@@ -297,10 +297,14 @@ test("parte sem triagem abre sem inventar CPF e exige preenchimento", async ({
   await expect(page.locator("[name=nome]")).toHaveValue("Pessoa Teste");
   await expect(page.locator("[name=cpf]")).toHaveValue("");
   await page.locator("button[type=submit]").first().click();
-  await expect(page.locator("[name=cpf]")).toHaveAttribute(
-    "aria-invalid",
-    "true",
-  );
+  // CPF é opcional (#176, #365); o resto da triagem continua exigido.
+  await expect(page.locator("[name=celular]")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("[name=cpf]")).not.toHaveAttribute("aria-invalid", "true");
+  // Após o erro, o foco fica no calendário da data de nascimento: clicar no campo antes.
+  await page.locator("[name=cpf]").click();
+  await page.locator("[name=cpf]").fill("12345678900");
+  await page.locator("button[type=submit]").first().click();
+  await expect(page.locator("[name=cpf]")).toHaveAttribute("aria-invalid", "true");
   expect(writes).toHaveLength(0);
 });
 async function setupListaUsuarios(page, falhar = false) {
@@ -4039,6 +4043,12 @@ test('etapa 1: CPF duplicado preserva cadastro novo e permite corrigir somente C
   const como = await page.locator('label').filter({ hasText: /Como conheceu/ }).getAttribute('for');
   await page.locator(`[id="${como}"]`).click();
   await page.getByRole('option', { name: 'Assistidos/ex-assistidos', exact: true }).click();
+  // As duas perguntas começam sem resposta (reteste do PR #512).
+  for (const pergunta of ['Procurou outro local?', 'PJ Constituída?']) {
+    await expect(page.getByRole('option')).toHaveCount(0);
+    await page.getByRole('combobox', { name: pergunta, exact: true }).click();
+    await page.getByRole('option', { name: 'Não', exact: true }).click();
+  }
   await expect(page.locator('[name=logradouro]')).toHaveValue(endereco.logradouro);
   const before = await page.locator('form input').evaluateAll(inputs => Object.fromEntries(inputs.map(i => [i.name, i.value])));
   await page.getByRole('button', { name: 'Criar Atendido', exact: true }).click();
@@ -4101,14 +4111,20 @@ test('etapa 1: mensagens repetidas de validação não derrubam o formulário', 
   expect(errors).toEqual([]);
 });
 
-test('etapa 1: mudar para PJ exige corrigir CNPJ mesmo quando o original está vazio', async ({ page }) => {
+test('etapa 1: mudar para PJ aceita CNPJ vazio e confere o CNPJ informado', async ({ page }) => {
+  // CNPJ é opcional mesmo com PJ constituída (#176, #365); o informado é conferido.
   const { writes } = await setup(page, { atendido: { ...atendido, cnpj: '', repres_legal: true } });
   await page.goto('/plantao/atendidos-assistidos/11/editar');
   await page.getByRole('combobox', { name: 'PJ Constituída?', exact: true }).click();
   await page.getByRole('option', { name: 'Sim', exact: true }).click();
+  await page.locator('[name=cnpj]').fill('123');
   await page.getByRole('button', { name: 'Salvar Alterações', exact: true }).click();
   await expect(page.locator('[name=cnpj]')).toHaveAttribute('aria-invalid', 'true');
   expect(writes).toHaveLength(0);
+  await page.locator('[name=cnpj]').fill('');
+  await page.getByRole('button', { name: 'Salvar Alterações', exact: true }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.pj_constituida).toBe('sim');
 });
 
 // Etapa 2: seleção pertence à consulta atual, e calendários participam da validação.
@@ -6662,5 +6678,203 @@ test("sino: marcar todas como lidas no painel e painel em tela cheia no celular"
   await expect(painel.getByRole("button", { name: "Marcar todas como lidas" })).toHaveCount(0);
   await expect(sino).not.toContainText(/\d/);
   expect(patches).toEqual([["lidas", null]]);
+  expect(errors).toEqual([]);
+});
+
+// --- Cadastro de novo atendido (#365) e Relator do Caso (#323) ---------------
+const RASCUNHO_NOVO_ATENDIDO = "gl:rascunho:v1:ENS:1:/plantao/atendidos-assistidos/novo-atendido#atendido:novo";
+async function abrirNovoAtendido(page, dados) {
+  const pedidos = [];
+  await page.route(/\/api\/atendido\/?$/, async (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    pedidos.push(r.request().postDataJSON());
+    await r.fulfill({ status: 201, json: { success: true, data: { ...atendido, id: 11 } } });
+  });
+  await page.addInitScript(([chave, d]) => {
+    if (!sessionStorage.getItem("rascunho-semeado")) {
+      localStorage.setItem(chave, JSON.stringify({ dados: d, salvoEm: Date.now() }));
+      sessionStorage.setItem("rascunho-semeado", "1");
+    }
+  }, [RASCUNHO_NOVO_ATENDIDO, {
+    nome: "Pessoa Nova", data_nascimento: "1990-01-15", cpf: "", cnpj: "", celular: "(31) 99999-1111",
+    email: "", estado_civil: "solteiro", logradouro: "Rua Teste", numero: "", bairro: "",
+    cep: "30130-110", cidade: "Belo Horizonte", estado: "MG", como_conheceu: "orgaos_pub",
+    procurou_outro_local: "nao", pj_constituida: "nao", ...dados }]);
+  await page.goto("/plantao/atendidos-assistidos/novo-atendido");
+  await expect(page.getByTestId("aviso-rascunho")).toBeVisible();
+  return pedidos;
+}
+const criarAtendido = (page) => page.getByRole("button", { name: "Criar Atendido", exact: true }).click();
+
+test("novo atendido (#365): CPF, CNPJ, número, bairro e indicação do órgão são opcionais; CNPJ informado é conferido", async ({ page }) => {
+  const { errors } = await setup(page);
+  // Sem bairro na resposta do CEP, para conferir que o campo vazio passa.
+  await page.route("https://viacep.com.br/**", (r) =>
+    r.fulfill({ json: { ...endereco, bairro: "", localidade: endereco.cidade, uf: "MG" } }));
+  const pedidos = await abrirNovoAtendido(page, {});
+  await expect(page.getByLabel("Indicação do Órgão (opcional)")).toHaveValue("");
+  await page.locator("[name=cnpj]").fill("12.345.678/0001-90");
+  await criarAtendido(page);
+  await expect(page.getByText("CNPJ inválido", { exact: true })).toBeVisible();
+  expect(pedidos).toHaveLength(0);
+  await page.locator("[name=cnpj]").fill("");
+  await criarAtendido(page);
+  await expect.poll(() => pedidos.length).toBe(1);
+  expect(pedidos[0]).toMatchObject({ cpf: "", numero: "", bairro: "", como_conheceu: "orgaos_pub" });
+  expect(pedidos[0].indicacao_orgao ?? "").toBe("");
+  expect(errors).toEqual([]);
+});
+
+test("novo atendido (#365): 'Pretende constituir PJ?' só com PJ = Não, com Sim, Não e Talvez", async ({ page }) => {
+  const { errors } = await setup(page);
+  const pedidos = await abrirNovoAtendido(page, { cpf: "529.982.247-25", numero: "10", bairro: "Centro" });
+  const pretende = page.getByRole("combobox", { name: "Pretende constituir PJ?", exact: true });
+  await pretende.click();
+  await expect(page.getByRole("option")).toHaveText(["Sim", "Não", "Talvez"]);
+  await page.getByRole("option", { name: "Talvez", exact: true }).click();
+  await expect(page.getByRole("option")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "PJ Constituída?", exact: true }).click();
+  await page.getByRole("option", { name: "Sim", exact: true }).click();
+  await expect(pretende).toHaveCount(0);
+  await expect(page.getByRole("option")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "PJ Constituída?", exact: true }).click();
+  await page.getByRole("option", { name: "Não", exact: true }).click();
+  await expect(pretende).toBeVisible();
+  await criarAtendido(page);
+  await expect.poll(() => pedidos.length).toBe(1);
+  expect(pedidos[0].pretende_constituir_pj).toBe("talvez");
+  expect(errors).toEqual([]);
+});
+
+test("novo atendido (#365): PJ constituída pergunta se o atendido é o representante; se não, só o nome é obrigatório", async ({ page }) => {
+  const { errors } = await setup(page);
+  const pedidos = await abrirNovoAtendido(page, { cpf: "529.982.247-25", numero: "10", bairro: "Centro", pj_constituida: "sim" });
+  const pergunta = page.getByRole("combobox", { name: "O atendido é o representante?", exact: true });
+  await expect(pergunta).toBeVisible();
+  await criarAtendido(page);
+  await expect(page.getByText("Informe se o atendido é o representante", { exact: true })).toBeVisible();
+  expect(pedidos).toHaveLength(0);
+
+  await pergunta.click();
+  await page.getByRole("option", { name: "Não", exact: true }).click();
+  await expect(page.getByLabel("CPF do Representante (opcional)")).toBeVisible();
+  await criarAtendido(page);
+  await expect(page.getByText("Nome do representante é obrigatório", { exact: true })).toBeVisible();
+  expect(pedidos).toHaveLength(0);
+
+  await page.locator("[name=nome_repres_legal]").fill("Maria Representante");
+  await criarAtendido(page);
+  await expect.poll(() => pedidos.length).toBe(1);
+  expect(pedidos[0]).toMatchObject({ pj_constituida: "sim", repres_legal: false, nome_repres_legal: "Maria Representante" });
+
+  // Sim esconde os dados do representante.
+  await page.goto("/plantao/atendidos-assistidos/novo-atendido");
+  await page.getByRole("combobox", { name: "PJ Constituída?", exact: true }).click();
+  await page.getByRole("option", { name: "Sim", exact: true }).click();
+  await pergunta.click();
+  await page.getByRole("option", { name: "Sim", exact: true }).click();
+  await expect(page.locator("[name=nome_repres_legal]")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("caso (#323): o papel do usuário responsável aparece como Relator do Caso", async ({ page }) => {
+  const { errors } = await setup(page);
+  await page.goto("/casos/21");
+  await expect(page.getByText("Relator do Caso", { exact: true })).toBeVisible();
+  await expect(page.getByText(/usuário responsável/i)).toHaveCount(0);
+  await page.goto("/casos/21/editar");
+  await expect(page.getByText("Relator do Caso", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/usuário responsável/i)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("Meus Casos (#323): filtra por participante e mantém Cadastrados por mim à parte", async ({ page }) => {
+  const { errors } = await setup(page);
+  const consultas = [];
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.pathname.replace(/\/$/, "") === "/api/caso") consultas.push(u.searchParams);
+  });
+  await page.goto("/casos?participante=me");
+  await expect(page.getByRole("heading", { name: "Meus Casos" })).toBeVisible();
+  await expect.poll(() => consultas.some((q) => q.get("participante") === "me")).toBe(true);
+  expect(consultas.every((q) => !q.get("user") && !q.get("criado_por"))).toBe(true);
+  await page.getByText("Cadastrados por mim", { exact: true }).click();
+  await expect.poll(() => consultas.some((q) => q.get("criado_por") === "me")).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+// --- Auditoria do PR #512 ---------------------------------------------------------
+test("parte sem triagem completa a triagem sem CPF e grava", async ({ page }) => {
+  const { writes, errors } = await setup(page, { atendido: { ...atendido, cpf: null, sem_triagem: true } });
+  await page.goto("/plantao/atendidos-assistidos/11/editar");
+  await expect(page.locator("[name=cpf]")).toHaveValue("");
+  await page.getByRole("button", { name: "Salvar Alterações", exact: true }).first().click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.cpf ?? "").toBe("");
+  expect(errors).toEqual([]);
+});
+
+test("novo atendido: rascunho com CNPJ fora do formato ou 'pretende constituir' antigo aponta o campo", async ({ page }) => {
+  const { errors } = await setup(page);
+  const pedidos = await abrirNovoAtendido(page, {
+    cpf: "529.982.247-25", numero: "10", bairro: "Centro", como_conheceu: "assist",
+    cnpj: "abc12.345.678/0001-95", pretende_constituir_pj: "depois",
+  });
+  await criarAtendido(page);
+  await expect(page.getByText("CNPJ inválido", { exact: true })).toBeVisible();
+  await expect(page.getByText("Escolha Sim, Não ou Talvez", { exact: true })).toBeVisible();
+  expect(pedidos).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
+test("novo atendido: 'Qual local procurou?' só com espaços é recusado como na API", async ({ page }) => {
+  const { errors } = await setup(page);
+  const pedidos = await abrirNovoAtendido(page, {
+    cpf: "529.982.247-25", numero: "10", bairro: "Centro", como_conheceu: "assist",
+    procurou_outro_local: "sim", procurou_qual_local: "   ",
+  });
+  await criarAtendido(page);
+  await expect(page.getByText("Informe qual local procurou", { exact: true })).toBeVisible();
+  expect(pedidos).toHaveLength(0);
+  await page.locator("[name=procurou_qual_local]").fill("  Defensoria  ");
+  await criarAtendido(page);
+  await expect.poll(() => pedidos.length).toBe(1);
+  expect(pedidos[0].procurou_qual_local).toBe("Defensoria");
+  expect(errors).toEqual([]);
+});
+
+test("novo atendido: PJ constituída e Procurou outro local começam sem resposta e são exigidas", async ({ page }) => {
+  const { errors } = await setup(page);
+  await page.goto("/plantao/atendidos-assistidos/novo-atendido");
+  for (const nome of ["PJ Constituída?", "Procurou outro local?"])
+    await expect(page.getByRole("combobox", { name: nome, exact: true })).toHaveText(nome);
+  await expect(page.getByRole("combobox", { name: "Pretende constituir PJ?", exact: true })).toHaveCount(0);
+  await criarAtendido(page);
+  await expect(page.getByText("Selecione se a PJ está constituída", { exact: true })).toBeVisible();
+  await expect(page.getByText("Selecione se procurou outro local", { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("edição: 'Pretende constituir PJ' antigo é apontado junto ao campo e preservado", async ({ page }) => {
+  const { writes, errors } = await setup(page, { atendido: { ...atendido, pretende_constituir_pj: "Aguardando retorno" } });
+  await page.goto("/plantao/atendidos-assistidos/11/editar");
+  await expect(page.getByText("Resposta do cadastro antigo: “Aguardando retorno”. Escolha Sim, Não ou Talvez.")).toBeVisible();
+  await page.locator("[name=nome]").fill("Pessoa revisada");
+  await page.getByRole("button", { name: "Salvar Alterações", exact: true }).first().click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.pretende_constituir_pj).toBe("Aguardando retorno");
+  expect(errors).toEqual([]);
+});
+
+test("edição: CPF já informado pode ser apagado (decisão de 14/12)", async ({ page }) => {
+  const { writes, errors } = await setup(page);
+  await page.goto("/plantao/atendidos-assistidos/11/editar");
+  await expect(page.locator("[name=cpf]")).toHaveValue(atendido.cpf);
+  await page.locator("[name=cpf]").click();
+  await page.locator("[name=cpf]").fill("");
+  await page.getByRole("button", { name: "Salvar Alterações", exact: true }).first().click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.cpf).toBe("");
   expect(errors).toEqual([]);
 });

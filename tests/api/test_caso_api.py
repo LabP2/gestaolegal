@@ -1568,10 +1568,8 @@ def _ids_listados(client: FlaskClient, headers: dict[str, str], query: str) -> l
     return [c["id"] for c in data["items"]]
 
 
-@pytest.mark.parametrize(
-    "papel", ["id_usuario_responsavel", "id_estagiario", "id_orientador", "id_colaborador"]
-)
-def test_filter_casos_by_participante_me_inclui_qualquer_papel(
+@pytest.mark.parametrize("papel", ["id_estagiario", "id_orientador", "id_colaborador"])
+def test_filter_casos_by_participante_me_inclui_papeis_de_responsabilidade(
     client: FlaskClient,
     auth_headers: dict[str, str],
     non_admin_auth_headers: dict[str, str],
@@ -1595,6 +1593,36 @@ def test_filter_casos_by_participante_me_inclui_qualquer_papel(
     ids = _ids_listados(client, non_admin_auth_headers, "participante=me")
     assert com_usuario in ids
     assert sem_usuario not in ids
+
+
+def test_meus_casos_nao_inclui_quem_e_so_relator_nem_quem_so_cadastrou(
+    client: FlaskClient,
+    auth_headers: dict[str, str],
+    non_admin_auth_headers: dict[str, str],
+    non_admin_id: int,
+    sample_caso_data: dict[str, Any],
+) -> None:
+    # Relator do Caso não é papel de responsabilidade (#323); quem só cadastrou
+    # aparece em "Cadastrados por mim", não em "Meus Casos".
+    so_relator = get_success_data(
+        client.post(
+            "/api/caso/",
+            json={**sample_caso_data, "id_usuario_responsavel": non_admin_id},
+            headers=auth_headers,
+        )
+    )["id"]
+    so_cadastrou = get_success_data(
+        client.post(
+            "/api/caso/",
+            json={**sample_caso_data, "id_usuario_responsavel": 1},
+            headers=non_admin_auth_headers,
+        )
+    )["id"]
+
+    meus = _ids_listados(client, non_admin_auth_headers, "participante=me")
+    assert so_relator not in meus and so_cadastrou not in meus
+    cadastrados = _ids_listados(client, non_admin_auth_headers, "criado_por=me")
+    assert so_cadastrou in cadastrados and so_relator not in cadastrados
 
 
 def test_filter_user_continua_so_responsavel_e_lista_traz_estagiario(

@@ -85,6 +85,14 @@ class AtendidoRepository(BaseRepository):
         result = self.session.execute(stmt).one_or_none()
         return from_dict(Atendido, dict(result._mapping)) if result else None
 
+    def travar_endereco_id(self, id: int) -> int | None:
+        """endereco_id relido com FOR UPDATE: a leitura travada vê o último valor
+        confirmado e serializa a criação do primeiro endereço da ficha."""
+        stmt = self.escopo(
+            select(atendidos.c.endereco_id).where(atendidos.c.id == id), atendidos
+        ).with_for_update()
+        return self.session.execute(stmt).scalar_one_or_none()
+
     def id_por_cpf(
         self, digitos: str, unidade_id: int, ignorar_id: int | None = None
     ) -> int | None:

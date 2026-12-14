@@ -319,13 +319,13 @@
 	<FormSection title="Responsáveis" description="Defina os responsáveis pelo caso" columns="2">
 		{#if !isCreateMode}
 			<SimpleCombobox
-				label="Usuário Responsável"
+				label="Relator do Caso"
 				name="id_usuario_responsavel"
 				form={casoForm}
 				bind:value={$usuarioProxy}
 				options={usuariosOptions}
 				selectedLabel={nomeAtual($usuarioProxy)}
-				placeholder="Selecione o responsável"
+				placeholder="Selecione o relator"
 			/>
 		{/if}
 

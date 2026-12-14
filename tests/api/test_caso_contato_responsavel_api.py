@@ -84,7 +84,7 @@ def test_todo_papel_que_ve_o_caso_ve_o_contato_minimo(client, caso_bh, pessoas, 
     assert dados["nome"] == "Orientadora Contato"
     assert dados["urole"] == "orient"
     assert dados["celular"] == "(31) 90000-0000"
-    assert dados["posicoes"] == ["Usuário responsável", "Orientador"]
+    assert dados["posicoes"] == ["Relator do Caso", "Orientador"]
 
 
 @pytest.mark.parametrize("posicao", ["estagiario", "colaborador"])

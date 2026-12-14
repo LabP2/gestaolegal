@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, StrictBool, field_validator, model_validator
 
 from gestaolegal.models.base_model import BaseModel
 from gestaolegal.models.endereco import Endereco
@@ -25,10 +26,19 @@ class ListAtendido:
     unidade_id: int | None = None
 
 
+REPRESENTANTE = (
+    "nome_repres_legal",
+    "cpf_repres_legal",
+    "contato_repres_legal",
+    "rg_repres_legal",
+    "nascimento_repres_legal",
+)
+
+
 class AtendidoCreateInput(BaseModel):
     nome: str
     data_nascimento: date
-    cpf: str
+    cpf: str | None = None
     cnpj: str | None = None
     telefone: str | None = None
     celular: str
@@ -40,7 +50,8 @@ class AtendidoCreateInput(BaseModel):
     procurou_qual_local: str | None = None
     obs: str | None = None
     pj_constituida: str
-    repres_legal: bool | None = None
+    # Estrito: descartar_escondidos decide por `is True` antes da conversão de tipos.
+    repres_legal: StrictBool | None = None
     nome_repres_legal: str | None = None
     cpf_repres_legal: str | None = None
     contato_repres_legal: str | None = None
@@ -49,12 +60,51 @@ class AtendidoCreateInput(BaseModel):
     pretende_constituir_pj: str | None = None
 
     logradouro: str
-    numero: str
+    # Opcionais (#365); a coluna é NOT NULL, então ausente vira "".
+    numero: str = ""
     complemento: str | None = None
-    bairro: str
+    bairro: str = ""
     cep: str
     cidade: str
     estado: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def descartar_escondidos(cls, dados: Any) -> Any:
+        """Cadastro novo (#365): o que a tela esconde para as respostas dadas
+        não é gravado, nem validado (antes da conversão de tipos)."""
+        if not isinstance(dados, dict):
+            return dados
+        dados = dict(dados)
+        pj = dados.get("pj_constituida")
+        escondidos: list[str] = []
+        if dados.get("como_conheceu") != "orgaos_pub":
+            escondidos.append("indicacao_orgao")
+        if dados.get("procurou_outro_local") != "sim":
+            escondidos.append("procurou_qual_local")
+        if pj != "sim":
+            escondidos += ["repres_legal", *REPRESENTANTE]
+        elif dados.get("repres_legal") is True:
+            escondidos += REPRESENTANTE
+        if pj != "nao":
+            escondidos.append("pretende_constituir_pj")
+        for campo in escondidos:
+            dados.pop(campo, None)
+        return dados
+
+    @field_validator(
+        "cnpj", "pretende_constituir_pj", "nascimento_repres_legal", "procurou_qual_local", mode="before"
+    )
+    @classmethod
+    def vazio_e_nulo(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @field_validator("numero", "bairro", mode="before")
+    @classmethod
+    def nulo_e_vazio(cls, value: object) -> object:
+        return "" if value is None else value
 
 
 class AtendidoUpdateInput(BaseModel):

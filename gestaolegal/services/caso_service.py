@@ -44,9 +44,9 @@ PAPEIS_DEFERIMENTO = ("admin", "prof")
 def pode_deferir() -> bool:
     return RequestContext.get_current_user().urole in PAPEIS_DEFERIMENTO
 
-# Colunas em que um usuário participa do caso (filtro "participante").
+# Papéis de responsabilidade no caso (filtro "participante", "Meus Casos", #323).
+# O relator (id_usuario_responsavel) fica de fora; "Cadastrados por mim" é outro filtro.
 PAPEIS_NO_CASO = (
-    "id_usuario_responsavel",
     "id_estagiario",
     "id_orientador",
     "id_colaborador",
@@ -54,7 +54,7 @@ PAPEIS_NO_CASO = (
 
 # Posições do caso cujo contato quem vê o caso pode consultar (#324).
 POSICOES_CONTATO = (
-    ("id_usuario_responsavel", "Usuário responsável"),
+    ("id_usuario_responsavel", "Relator do Caso"),
     ("id_orientador", "Orientador"),
     ("id_estagiario", "Estagiário"),
     ("id_colaborador", "Colaborador"),
@@ -206,8 +206,7 @@ class CasoService:
             )
 
         if participante is not None:
-            # "Meus casos": o usuário em qualquer papel do caso, não só como
-            # responsável (que no cadastro é sempre quem cadastrou).
+            # "Meus casos": orientador, estagiário ou colaborador do caso.
             clauses.append(
                 or_clauses(
                     *(

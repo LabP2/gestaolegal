@@ -23,7 +23,7 @@ from gestaolegal.repositories.repository import (
     WhereClause,
 )
 from gestaolegal.utils.request_context import RequestContext
-from gestaolegal.utils.cpf import cpf_valido, so_digitos
+from gestaolegal.utils.cpf import cnpj_valido, cpf_valido, so_digitos
 
 logger = logging.getLogger(__name__)
 
@@ -144,20 +144,52 @@ class AtendidoService:
                 "CPF do representante legal inválido", field="cpf_repres_legal"
             )
 
+    def _exigir_cnpj(self, cnpj: str | None) -> str | None:
+        """CNPJ informado é conferido e gravado na máscara canônica."""
+        if not cnpj:
+            return cnpj
+        if not cnpj_valido(cnpj):
+            raise ValidationException("CNPJ inválido", field="cnpj")
+        return self._documento(cnpj, 14, "cnpj", "CNPJ")
+
+    @staticmethod
+    def _validar_criacao(dados: dict[str, Any]) -> None:
+        """Cadastro novo (#365): respostas que controlam os campos condicionais.
+        Os escondidos já saíram em AtendidoCreateInput.descartar_escondidos."""
+        for campo in ("pj_constituida", "procurou_outro_local"):
+            if dados[campo] not in ("sim", "nao"):
+                raise ValidationException("Responda Sim ou Não", field=campo)
+        if dados["procurou_outro_local"] == "sim" and not (dados["procurou_qual_local"] or "").strip():
+            raise ValidationException("Informe qual local procurou", field="procurou_qual_local")
+        if dados["pj_constituida"] == "sim":
+            if dados["repres_legal"] is None:
+                raise ValidationException(
+                    "Informe se o atendido é o representante", field="repres_legal")
+            if dados["repres_legal"] is False and not (dados["nome_repres_legal"] or "").strip():
+                raise ValidationException(
+                    "Nome do representante é obrigatório", field="nome_repres_legal")
+        if dados["pretende_constituir_pj"] not in (None, "sim", "nao", "talvez"):
+            raise ValidationException(
+                "Resposta inválida para pretende constituir PJ", field="pretende_constituir_pj")
+
     def _exigir_cpf_alterado(self, existing: Atendido, update_data: dict[str, Any]) -> None:
-        # Só o CPF que muda é conferido: cadastro antigo segue editável.
+        # Só o documento que muda é conferido: cadastro antigo segue editável.
         if update_data.get("cpf") and update_data["cpf"] != existing.cpf:
             self._exigir_cpf(update_data["cpf"], ignorar_id=existing.id)
+        if update_data.get("cnpj") and update_data["cnpj"] != existing.cnpj:
+            update_data["cnpj"] = self._exigir_cnpj(update_data["cnpj"])
         if update_data.get("cpf_repres_legal") != existing.cpf_repres_legal:
             self._exigir_cpf_representante(update_data.get("cpf_repres_legal"))
 
     def create(self, atendido_input: AtendidoCreateInput) -> Atendido:
         logger.info(f"Creating atendido with nome: {atendido_input.nome}")
-        # CPF vazio segue aceito aqui (o front é quem o exige); o que vier é conferido.
+        # CPF e CNPJ são opcionais (#176, #365); o que vier é conferido.
         if atendido_input.cpf:
             self._exigir_cpf(atendido_input.cpf)
-        self._exigir_cpf_representante(atendido_input.cpf_repres_legal)
         atendido_data = atendido_input.model_dump()
+        atendido_data["cnpj"] = self._exigir_cnpj(atendido_input.cnpj)
+        self._validar_criacao(atendido_data)
+        self._exigir_cpf_representante(atendido_data["cpf_repres_legal"])
         atendido_data["status"] = 1
         atendido_data["unidade_id"] = RequestContext.get_unidade_ativa()
 
@@ -185,10 +217,7 @@ class AtendidoService:
         update_data = atendido_input.model_dump(exclude_none=True)
         self._exigir_cpf_alterado(existing, update_data)
 
-        endereco_data = self.__extract_endereco_data_for_update(update_data)
-        if endereco_data and existing.endereco_id:
-            self.endereco_repository.update(existing.endereco_id, endereco_data)
-            logger.info(f"Updated address for atendido id: {atendido_id}")
+        self._gravar_endereco(existing, update_data)
 
         if update_data:
             self.repository.update(atendido_id, update_data)
@@ -203,7 +232,10 @@ class AtendidoService:
             if field not in supplied or supplied[field] == getattr(existing, field):
                 continue
             value = supplied[field]
-            if field == "cpf":
+            if field == "cpf" and value == "":
+                # CPF é opcional (#176, #365): a edição pode apagá-lo (decisão de 14/12).
+                valid = True
+            elif field == "cpf":
                 valid = isinstance(value, str) and cpf_valido(value)
             else:
                 valid = value in ("sim", "nao")
@@ -295,10 +327,7 @@ class AtendidoService:
                 update_data = atendido_input.model_dump(exclude_none=True)
                 self._exigir_cpf_alterado(atendido, update_data)
 
-                endereco_data = self.__extract_endereco_data_for_update(update_data)
-                if endereco_data and atendido.endereco_id:
-                    self.endereco_repository.update(atendido.endereco_id, endereco_data)
-                    logger.info(f"Updated address for atendido id: {id_atendido}")
+                self._gravar_endereco(atendido, update_data)
 
                 if update_data:
                     self.repository.update(id_atendido, update_data)
@@ -434,6 +463,24 @@ class AtendidoService:
             "bairro": atendido_data.pop("bairro"),
             "cep": atendido_data.pop("cep"),
         }
+
+    def _gravar_endereco(self, atendido: Atendido, update_data: dict[str, Any]) -> None:
+        """Tira o endereço de `update_data` e o grava. Ficha sem endereço (parte
+        sem triagem) ganha um novo, ligado por `endereco_id`, em vez de perdê-lo."""
+        endereco_data = self.__extract_endereco_data_for_update(update_data)
+        if not endereco_data:
+            return
+        # Sempre trava a ficha antes do endereço e relê o vínculo: dois salvamentos
+        # simultâneos não criam dois endereços (um ficaria órfão), e a ordem única
+        # ficha → endereço evita deadlock com quem edita endereço e ficha juntos.
+        endereco_id = self.repository.travar_endereco_id(atendido.id)
+        if endereco_id:
+            self.endereco_repository.update(endereco_id, endereco_data)
+        else:
+            # Colunas NOT NULL que a edição não trouxe ficam vazias, como no cadastro.
+            vazio = dict.fromkeys(("logradouro", "numero", "bairro", "cep", "cidade", "estado"), "")
+            update_data["endereco_id"] = self.endereco_repository.create({**vazio, **endereco_data})
+        logger.info(f"Endereço gravado para o atendido {atendido.id}")
 
     def __extract_endereco_data_for_update(self, atendido_data: dict[str, Any]):
         endereco_fields = [
