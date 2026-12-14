@@ -4,9 +4,10 @@ O acervo anterior é preenchido em duas etapas:
 
 1. pelos logs de consulta ainda retidos (`djen_consulta_resultados`), que
    dizem exatamente qual consulta trouxe a publicação (`estimada` falso);
-2. os pares publicação-unidade ainda sem origem, por dedução: destinatários
-   (no tribunal do monitor), advogados/OAB e número do processo comparados
-   aos monitores da unidade (`estimada` verdadeiro).
+2. por dedução, para todo par publicação-unidade: destinatários (no tribunal
+   do monitor), advogados/OAB e número do processo comparados aos monitores
+   da unidade (`estimada` verdadeiro). O que já veio pelo log fica exato; os
+   demais monitores que trariam a publicação entram como estimadas.
 
 A carga anda em lotes, cada um gravado em sua própria transação, e o INSERT
 ignora a chave já existente segundo a collation do banco: no MySQL
@@ -228,21 +229,22 @@ def _por_deducao(bind, monitores, agora):
                     filtro,
                 )
             }
-            gravadas = bind.execute(
-                sa.text(
-                    f"SELECT DISTINCT id_publicacao, unidade_id, estimada FROM {TABELA} "
-                    "WHERE tenant_id = :t AND id_publicacao IN :ids"
-                ).bindparams(sa.bindparam("ids", expanding=True)),
-                filtro,
-            ).all()
-            com_origem = {(pid, u) for pid, u, _ in gravadas}
-            # Só o par com origem exata é pulado. O que tem apenas estimadas é
-            # deduzido de novo: uma falha entre fatias pode tê-lo deixado
-            # incompleto, e o INSERT não duplica o que já foi gravado.
-            faltam = pares - {(pid, u) for pid, u, estimada in gravadas if not estimada}
+            com_origem = {
+                tuple(r)
+                for r in bind.execute(
+                    sa.text(
+                        f"SELECT DISTINCT id_publicacao, unidade_id FROM {TABELA} "
+                        "WHERE tenant_id = :t AND id_publicacao IN :ids"
+                    ).bindparams(sa.bindparam("ids", expanding=True)),
+                    filtro,
+                )
+            }
+            # Todo par é deduzido, mesmo com origem exata: os monitores que
+            # também o trariam entram como estimadas. Assim a retomada completa
+            # um par gravado pela metade antes da falha, ainda que um log tenha
+            # promovido parte dele; o INSERT não duplica nem rebaixa o gravado.
             publicacoes = {}
-            if faltam:
-                # O JSON só é lido para as publicações que precisam de dedução.
+            if pares:
                 publicacoes = {
                     p["id"]: p
                     for p in bind.execute(
@@ -251,11 +253,11 @@ def _por_deducao(bind, monitores, agora):
                             "advogados, capturada_em FROM djen_publicacoes "
                             "WHERE tenant_id = :t AND id IN :ids"
                         ).bindparams(sa.bindparam("ids", expanding=True)),
-                        dict(t=tenant, ids=sorted({pid for pid, _ in faltam})),
+                        dict(t=tenant, ids=sorted({pid for pid, _ in pares})),
                     ).mappings()
                 }
             linhas = []
-            for pid, unidade in sorted(faltam):
+            for pid, unidade in sorted(pares):
                 publicacao = publicacoes[pid]
                 achados = dict.fromkeys(monitores.casados((tenant, unidade), publicacao))
                 if achados:

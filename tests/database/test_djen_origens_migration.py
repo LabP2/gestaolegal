@@ -173,3 +173,30 @@ def test_retomada_completa_par_parcial_e_promove_log_exato(conn):
         (61, "JOSE", 0, 0, "2026-11-05"),
         (61, "JOSE DA SILVA", 1, 1, "2026-11-02"),
     ]
+
+
+def test_retomada_completa_par_parcial_ja_promovido_pelo_log(conn, monkeypatch):
+    m = _migration()
+    monkeypatch.setattr(m, "LOTE", 2)
+    for mid, nome in enumerate(("JOSE", "DA SILVA", "JOSE DA SILVA"), start=1):
+        _monitor(conn, mid, "parte", nome)
+    _publicacao(conn, 70, "9" * 20, destinatarios=[{"nome": "JOSE DA SILVA"}])
+    # Falha entre fatias: só a primeira (JOSE, DA SILVA) foi gravada.
+    gravar = m._gravar
+    monkeypatch.setattr(m, "_gravar", lambda bind, linhas, exatas=False: gravar(bind, linhas[:2], exatas))
+    m.preencher(conn)
+    monkeypatch.setattr(m, "_gravar", gravar)
+    # Antes da retomada, chega o log exato de JOSE para o mesmo par.
+    conn.execute(sa.text(
+        "INSERT INTO djen_consultas (id, tenant_id, unidade_id, origem, parametros, inicio, status, modo, id_executor) "
+        "VALUES (3, 1, 1, 'parte', '{\"nome\": \"Jose\"}', '2026-11-05 10:00:00', 'ok', 'manual', 7)"
+    ))
+    conn.execute(sa.text(
+        "INSERT INTO djen_consulta_resultados (tenant_id, id_consulta, id_publicacao) VALUES (1, 3, 70)"
+    ))
+    for _ in range(2):  # retomada, e outra para conferir que não duplica
+        assert m.preencher(conn) == dict(exatas=1, estimadas=2, pares_sem_origem=0, sem_origem=0)
+    linhas = conn.execute(sa.text(
+        "SELECT valor, estimada FROM djen_publicacao_origens ORDER BY valor"
+    )).all()
+    assert [tuple(r) for r in linhas] == [("DA SILVA", 1), ("JOSE", 0), ("JOSE DA SILVA", 1)]
