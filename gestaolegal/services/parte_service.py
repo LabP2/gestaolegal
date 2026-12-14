@@ -580,8 +580,7 @@ class ParteService:
         de, para = grafia_do_monitor(antigo), grafia_do_monitor(novo)
         if de == para:
             return
-        djen = DjenMonitoramentoRepository()
-        djen.travar_monitores()
+        djen = DjenMonitoramentoRepository()  # `editar_nome` já travou os monitores
         monitores = djen.monitores_do_nome(de)
         if not monitores:
             return
@@ -670,10 +669,17 @@ class ParteService:
     def editar_nome(
         self, id_parte: int, nome_id: int, nome: Any, origem: str, user: UserInfo | None = None
     ) -> list[dict[str, Any]]:
-        # Trava a parte também pela tela do atendido: parte antes das unidades, sempre.
+        from gestaolegal.repositories.djen_monitoramento_repository import (
+            DjenMonitoramentoRepository,
+        )
+
+        # Ordem das travas, sempre: parte, unidades (monitores), variações. A
+        # variação é lida depois delas e com FOR UPDATE: uma leitura simples
+        # devolveria o snapshot e perderia a edição que outra requisição confirmou.
         parte = self._exigir_edicao(id_parte, user) if user else self.repo.por_id(id_parte, bloquear=True)
         assert parte is not None
-        atual = self.repo.nome_por_id(id_parte, nome_id)
+        DjenMonitoramentoRepository().travar_monitores()
+        atual = self.repo.nome_por_id(id_parte, nome_id, bloquear=True)
         if atual is None:
             raise NotFoundException(resource="Nome", resource_id=nome_id)
         nome = self._nome_valido(id_parte, parte["nome"], nome, nome_id)
@@ -687,16 +693,17 @@ class ParteService:
         return self.com_monitor(self.repo.nomes(id_parte))
 
     def remover_nome(self, id_parte: int, nome_id: int, origem: str, user: UserInfo | None = None) -> None:
-        if user:
-            self._exigir_edicao(id_parte, user)
-        atual = self.repo.nome_por_id(id_parte, nome_id)
-        if atual is None:
-            raise NotFoundException(resource="Nome", resource_id=nome_id)
         from gestaolegal.repositories.djen_monitoramento_repository import (
             DjenMonitoramentoRepository,
         )
 
-        DjenMonitoramentoRepository().travar_monitores()  # ninguém liga o monitor no meio
+        if user:
+            self._exigir_edicao(id_parte, user)
+        # Mesma ordem de `editar_nome`; ninguém liga o monitor nem renomeia no meio.
+        DjenMonitoramentoRepository().travar_monitores()
+        atual = self.repo.nome_por_id(id_parte, nome_id, bloquear=True)
+        if atual is None:
+            raise NotFoundException(resource="Nome", resource_id=nome_id)
         self._exigir_sem_monitor(atual["nome"])
         removido = self.repo.remover_nome(id_parte, nome_id)
         assert removido is not None

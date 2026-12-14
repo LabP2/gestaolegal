@@ -530,13 +530,15 @@ class PartesRepository(BaseRepository):
         self.session.flush()
         return result.lastrowid
 
-    def nome_por_id(self, id_parte: int, nome_id: int) -> dict[str, Any] | None:
+    def nome_por_id(self, id_parte: int, nome_id: int, bloquear: bool = False) -> dict[str, Any] | None:
         stmt = self.escopo(
             select(parte_nomes.c.id, parte_nomes.c.nome).where(
                 parte_nomes.c.id == nome_id, parte_nomes.c.id_parte == id_parte
             ),
             parte_nomes,
         )
+        if bloquear:  # leitura atual, não o snapshot do início da transação
+            stmt = stmt.with_for_update()
         row = self.session.execute(stmt).mappings().first()
         return dict(row) if row else None
 
@@ -553,7 +555,11 @@ class PartesRepository(BaseRepository):
 
     def nome_em_outra_variacao(self, nome_id: int, nome: str) -> bool:
         """Outra variação do tenant (de qualquer parte ou atendido) com a mesma
-        chave, sem acento nem caixa, como a collation do MySQL compara."""
+        chave, sem acento nem caixa, como a collation do MySQL compara.
+
+        FOR UPDATE: lê o que já foi confirmado e, pelo índice (tenant_id,
+        nome_normalizado), segura a chave até o fim da transação, de modo que
+        ninguém acrescenta a mesma variação antes de o monitor mudar."""
         stmt = self.escopo(
             select(parte_nomes.c.id).where(
                 parte_nomes.c.nome_normalizado == normalizar_chave(nome),
@@ -561,7 +567,7 @@ class PartesRepository(BaseRepository):
             ),
             parte_nomes,
         )
-        return self.session.execute(stmt.limit(1)).first() is not None
+        return self.session.execute(stmt.with_for_update()).first() is not None
 
     def atualizar_nome(self, nome_id: int, nome: str) -> None:
         self.session.execute(
