@@ -15,6 +15,7 @@ from gestaolegal.database import session as db_session_module
 from gestaolegal.database.tables import (
     atendidos,
     auditoria_cadastro,
+    djen_monitoramentos,
     parte_nomes,
     partes,
     processo_partes,
@@ -704,7 +705,7 @@ def test_variacao_do_atendido_editavel(client, auth_headers):
     assert [n["nome"] for n in get_success_data(r)] == ["Sigla Fictícia - SF"]
 
 
-def test_monitor_por_nome_aparece_na_variacao_e_trava_edicao(client, auth_headers, djen, papeis):
+def test_monitor_por_nome_aparece_na_variacao_e_segue_a_edicao(client, auth_headers, djen, papeis):
     adv = criar_parte(client, auth_headers, nome=_unico("Universidade Fictícia"))["parte"]
     url = f"/api/partes/{adv['id']}/nomes"
     [nome] = get_success_data(client.post(url, json={"nome": "Univ Fictícia - UF"}, headers=auth_headers))
@@ -716,19 +717,33 @@ def test_monitor_por_nome_aparece_na_variacao_e_trava_edicao(client, auth_header
     [nome] = get_success_data(client.get(url, headers=auth_headers))
     assert nome["monitor"]["ativo"] is True and nome["monitor"]["tribunais"] == ["TRF6"]
     assert get_success_data(client.get(url, headers=papeis["orient"]["h"]))[0]["monitor"]["ativo"]
-    # Monitorada: editar ou remover deixaria o monitor solto.
-    assert client.put(f"{url}/{nome['id']}", json={"nome": "UF"}, headers=auth_headers).status_code == 400
-    assert client.delete(f"{url}/{nome['id']}", headers=auth_headers).status_code == 400
-    r = client.patch(f"/api/djen/monitoramentos/{nome['monitor']['id']}", headers=auth_headers,
-                     json={"ativo": False})
+    monitor_id = nome["monitor"]["id"]
+    # Editar leva o monitor junto: mesma linha, mesmos tribunais, mesmo estado.
+    r = client.put(f"{url}/{nome['id']}", json={"nome": " UF   Nova "}, headers=auth_headers)
     assert r.status_code == 200, r.get_json()
-    [nome] = get_success_data(client.get(url, headers=auth_headers))
-    assert nome["monitor"]["ativo"] is False
-    assert client.put(f"{url}/{nome['id']}", json={"nome": "UF"}, headers=auth_headers).status_code == 200
+    [nome] = get_success_data(r)
+    assert nome["nome"] == "UF Nova"
+    assert nome["monitor"] == {"id": monitor_id, "valor": "UF NOVA", "ativo": True, "tribunais": ["TRF6"]}
+    [registro] = _linhas(auditoria_cadastro, entidade="djen_monitoramento", id_entidade=monitor_id,
+                         id_parte=adv["id"])
+    assert registro["acao"] == "renomear" and registro["id_parte"] == adv["id"]
+    assert registro["antes"]["valor"] == "UNIV FICTÍCIA - UF"
+    assert registro["depois"]["valor"] == "UF NOVA"
+    # Remover continua travado enquanto o monitor está ativo.
+    assert client.delete(f"{url}/{nome['id']}", headers=auth_headers).status_code == 400
+    r = client.patch(f"/api/djen/monitoramentos/{monitor_id}", headers=auth_headers, json={"ativo": False})
+    assert r.status_code == 200, r.get_json()
+    # Pausado também segue o nome, e continua pausado.
+    r = client.put(f"{url}/{nome['id']}", json={"nome": "UF"}, headers=auth_headers)
+    assert r.status_code == 200, r.get_json()
+    [nome] = get_success_data(r)
+    assert nome["monitor"]["id"] == monitor_id and nome["monitor"]["ativo"] is False
+    assert client.delete(f"{url}/{nome['id']}", headers=auth_headers).status_code == 200
 
 
-def test_trava_de_variacao_monitorada_vale_para_qualquer_papel(client, auth_headers, djen, app):
-    """Quem não gere o DJEN não vê o monitor, mas também não solta a variação dele."""
+def test_variacao_monitorada_editada_por_qualquer_papel_remocao_travada(client, auth_headers, djen, app):
+    """Quem não gere o DJEN não vê o monitor; edita a variação e o monitor vai junto,
+    mas não solta a variação dele."""
     with app.app_context():
         criar_usuario("colab_proj.partes@gl.com", SENHA, "colab_proj", "Colaborador partes")
     colab = headers_para(client, "colab_proj.partes@gl.com", SENHA)
@@ -740,14 +755,16 @@ def test_trava_de_variacao_monitorada_vale_para_qualquer_papel(client, auth_head
     [visto] = get_success_data(client.get(url, headers=colab))
     assert "monitor" not in visto  # sem PAPEIS_GESTAO, o campo não vem
     for h in (auth_headers, colab):
-        r = client.put(f"{url}/{nome['id']}", json={"nome": "FF Outra"}, headers=h)
+        r = client.delete(f"{url}/{nome['id']}", headers=h)
         assert r.status_code == 400 and "monitorada" in str(r.get_json())
-        assert client.delete(f"{url}/{nome['id']}", headers=h).status_code == 400
+    r = client.put(f"{url}/{nome['id']}", json={"nome": "FF Outra"}, headers=colab)
+    assert r.status_code == 200, r.get_json()
+    assert "monitor" not in get_success_data(r)[0]
+    [nome] = get_success_data(client.get(url, headers=auth_headers))
+    assert nome["monitor"]["valor"] == "FF OUTRA" and nome["monitor"]["ativo"] is True
 
 
-def test_trava_de_variacao_monitorada_confere_todas_as_unidades(
-    client, auth_headers, auth_headers_nl, djen
-):
+def test_variacao_monitorada_editada_em_outra_unidade(client, auth_headers, auth_headers_nl, djen):
     adv = criar_parte(client, auth_headers, nome=_unico("Instituto Fictício"))["parte"]
     url = f"/api/partes/{adv['id']}/nomes"
     [nome] = get_success_data(client.post(url, json={"nome": "IF Sigla"}, headers=auth_headers))
@@ -756,7 +773,54 @@ def test_trava_de_variacao_monitorada_confere_todas_as_unidades(
     # Em Nova Lima não há monitor desta grafia: o campo vem nulo, mas a trava vale.
     [visto] = get_success_data(client.get(url, headers=auth_headers_nl))
     assert visto["monitor"] is None
-    r = client.put(f"{url}/{nome['id']}", json={"nome": "IF Outra"}, headers=auth_headers_nl)
+    r = client.delete(f"{url}/{nome['id']}", headers=auth_headers_nl)
     assert r.status_code == 400
     assert "Belo Horizonte" not in str(r.get_json())  # não expõe a outra unidade
-    assert client.delete(f"{url}/{nome['id']}", headers=auth_headers_nl).status_code == 400
+    # Editar em Nova Lima leva junto o monitor de Belo Horizonte.
+    r = client.put(f"{url}/{nome['id']}", json={"nome": "IF Outra"}, headers=auth_headers_nl)
+    assert r.status_code == 200, r.get_json()
+    [nome] = get_success_data(client.get(url, headers=auth_headers))
+    assert nome["monitor"]["valor"] == "IF OUTRA" and nome["monitor"]["ativo"] is True
+
+
+def test_variacao_monitorada_do_atendido_segue_a_edicao(client, auth_headers, djen):
+    a = atendido(client, auth_headers)
+    url = f"/api/atendido/{a['id']}/nomes"
+    [nome] = get_success_data(client.post(url, json={"nome": "Sigla Monitorada"}, headers=auth_headers))
+    client.post("/api/djen/monitoramentos", headers=auth_headers,
+                json={"tipo": "parte", "valor": "Sigla Monitorada", "tribunais": ["TJMG"]})
+    r = client.put(f"{url}/{nome['id']}", json={"nome": "Sigla Nova"}, headers=auth_headers)
+    assert r.status_code == 200, r.get_json()
+    assert get_success_data(r)[0]["monitor"]["valor"] == "SIGLA NOVA"
+    [registro] = _linhas(auditoria_cadastro, entidade="djen_monitoramento", origem="tela_atendido")
+    assert registro["id_entidade"] == get_success_data(r)[0]["monitor"]["id"]
+    assert client.delete(f"{url}/{nome['id']}", headers=auth_headers).status_code == 400
+
+
+def test_variacao_monitorada_nao_duplica_monitor_da_grafia_nova(client, auth_headers, djen):
+    adv = criar_parte(client, auth_headers, nome=_unico("Companhia Fictícia"))["parte"]
+    url = f"/api/partes/{adv['id']}/nomes"
+    [nome] = get_success_data(client.post(url, json={"nome": "CF Sigla"}, headers=auth_headers))
+    monitorar = lambda valor: client.post(  # noqa: E731
+        "/api/djen/monitoramentos", headers=auth_headers,
+        json={"tipo": "parte", "valor": valor, "tribunais": ["TJMG"]},
+    )
+    monitorar("CF Sigla")
+    monitorar("CF Outra")
+    monitores = {m["valor"]: m for m in _linhas(djen_monitoramentos, tipo="parte") if m["valor"].startswith("CF ")}
+    # A grafia nova já tem monitor próprio na unidade: recusa e não muda nada.
+    r = client.put(f"{url}/{nome['id']}", json={"nome": "cf  outra"}, headers=auth_headers)
+    assert r.status_code == 409 and "monitoramento próprio" in str(r.get_json())
+    [nome] = get_success_data(client.get(url, headers=auth_headers))
+    assert nome["nome"] == "CF Sigla" and nome["monitor"]["id"] == monitores["CF SIGLA"]["id"]
+    depois = {m["valor"]: m for m in _linhas(djen_monitoramentos, tipo="parte") if m["valor"].startswith("CF ")}
+    assert depois == monitores
+    # Monitor removido da grafia nova não conta: dá lugar ao que segue a variação.
+    client.delete(f"/api/djen/monitoramentos/{monitores['CF OUTRA']['id']}", headers=auth_headers)
+    r = client.put(f"{url}/{nome['id']}", json={"nome": "CF Outra"}, headers=auth_headers)
+    assert r.status_code == 200, r.get_json()
+    [nome] = get_success_data(r)
+    assert nome["monitor"]["id"] == monitores["CF SIGLA"]["id"] and nome["monitor"]["ativo"] is True
+    assert [m["id"] for m in _linhas(djen_monitoramentos, tipo="parte", valor="CF OUTRA")] == [
+        monitores["CF SIGLA"]["id"]
+    ]

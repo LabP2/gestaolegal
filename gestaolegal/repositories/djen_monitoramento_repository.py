@@ -280,6 +280,31 @@ class DjenMonitoramentoRepository(BaseRepository):
         )
         return self.session.execute(stmt.limit(1)).first() is not None
 
+    def monitores_do_nome(self, valor):
+        """Monitores por nome não removidos (ativos ou pausados) com esta
+        grafia, em todas as unidades do tenant."""
+        stmt = self.escopo(
+            select(m.c.id, m.c.unidade_id).where(
+                m.c.tipo == "parte", m.c.valor == valor, m.c.removido.is_(False)
+            ),
+            m,
+        )
+        return [dict(r) for r in self.session.execute(stmt).mappings()]
+
+    def grafia_nas_unidades(self, valor, unidades):
+        """Monitores por nome com esta grafia nas unidades, inclusive removidos."""
+        stmt = self.escopo(
+            select(m.c.id, m.c.unidade_id, m.c.removido).where(
+                m.c.tipo == "parte", m.c.valor == valor, m.c.unidade_id.in_(unidades)
+            ),
+            m,
+        )
+        return [dict(r) for r in self.session.execute(stmt).mappings()]
+
+    def apagar_monitores(self, ids):
+        if ids:
+            self.session.execute(self.escopo(delete(m).where(m.c.id.in_(ids)), m))
+
     def monitor_visivel(self, id, user):
         return (
             self.session.execute(

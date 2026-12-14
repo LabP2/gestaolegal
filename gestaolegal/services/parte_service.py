@@ -556,6 +556,41 @@ class ParteService:
                 field="nome",
             )
 
+    def _monitor_segue_o_nome(self, antigo: str, novo: str, id_parte: int, origem: str) -> None:
+        """Editar a variação leva junto os monitores (ativos ou pausados) da grafia
+        antiga, em todas as unidades do tenant, com os mesmos tribunais e estado.
+        Vale para qualquer papel que edite a variação, como a trava da remoção.
+        As publicações já capturadas ficam como estão. Confere tudo antes de
+        gravar: a sessão é confirmada no fim do request mesmo com erro tratado."""
+        from gestaolegal.repositories.djen_monitoramento_repository import (
+            DjenMonitoramentoRepository,
+        )
+
+        de, para = grafia_do_monitor(antigo), grafia_do_monitor(novo)
+        if de == para:
+            return
+        djen = DjenMonitoramentoRepository()
+        monitores = djen.monitores_do_nome(de)
+        if not monitores:
+            return
+        ocupados = djen.grafia_nas_unidades(para, [mon["unidade_id"] for mon in monitores])
+        if any(not o["removido"] for o in ocupados):
+            # Não diz em qual unidade, como a trava da remoção.
+            raise ConflictException(
+                "O nome novo já tem monitoramento próprio no DJEN. Para não duplicar,"
+                " quem gere o DJEN precisa remover um dos dois monitoramentos antes",
+                details={"field": "nome"},
+            )
+        # Removido é só um registro apagado logicamente com a grafia nova: dá lugar ao que muda.
+        djen.apagar_monitores([o["id"] for o in ocupados])
+        for mon in monitores:
+            djen.mudar_monitor(mon["id"], valor=para)
+            self.repo.auditar(
+                "djen_monitoramento", mon["id"], id_parte, origem, "renomear",
+                antes={"valor": de, "unidade_id": mon["unidade_id"]},
+                depois={"valor": para, "unidade_id": mon["unidade_id"]},
+            )
+
     def _nome_valido(self, id_parte: int, nome_parte: str | None, nome: Any, nome_id: int | None = None) -> str:
         if not isinstance(nome, str) or not " ".join(nome.split()):
             raise ValidationException("Informe o nome", field="nome")
@@ -590,7 +625,7 @@ class ParteService:
             raise NotFoundException(resource="Nome", resource_id=nome_id)
         nome = self._nome_valido(id_parte, parte["nome"], nome, nome_id)
         if nome != atual["nome"]:
-            self._exigir_sem_monitor(atual["nome"])
+            self._monitor_segue_o_nome(atual["nome"], nome, id_parte, origem)
             self.repo.atualizar_nome(nome_id, nome)
             self.repo.auditar(
                 "parte_nome", nome_id, id_parte, origem, "editar",
