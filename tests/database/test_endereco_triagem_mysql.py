@@ -179,3 +179,62 @@ def test_salvamentos_simultaneos_esperam_a_trava_e_criam_um_endereco(banco):
     total, endereco = estado(b, aid)
     assert total == antes + 1
     assert (endereco["logradouro"], endereco["bairro"]) == ("Rua B", "Centro")
+
+
+def test_leitura_antiga_e_edicao_de_nome_e_bairro_nao_entram_em_deadlock(banco, monkeypatch):
+    # Conferência final do PR #512 (F2): A leu a ficha sem endereço; outro salvamento
+    # cria o endereço; B, com leitura nova, edita bairro e nome. Com ordens de trava
+    # diferentes (A: ficha → endereço; B: endereço → ficha) o InnoDB abortava A com
+    # erro 1213. Com a ordem única ficha → endereço, A espera B e os dois concluem.
+    import threading
+
+    from gestaolegal.models.atendido_input import AtendidoUpdateInput
+    from gestaolegal.repositories.atendido_repository import AtendidoRepository
+    from gestaolegal.services.atendido_service import AtendidoService
+
+    b = banco
+    aid = parte_sem_endereco(b)
+    salvar(b, aid, logradouro="Rua Inicial")  # já com endereço, como B verá
+    antes, _ = estado(b, aid)
+    b_travou, libera_b = Event(), Event()
+    travar = AtendidoRepository.travar_endereco_id
+
+    def travar_e_pausar(self, id):
+        valor = travar(self, id)
+        if threading.current_thread().name == "B":
+            b_travou.set()
+            assert libera_b.wait(20)
+        return valor
+
+    monkeypatch.setattr(AtendidoRepository, "travar_endereco_id", travar_e_pausar)
+    a_leu, resultados = Event(), {}
+
+    def a():
+        threading.current_thread().name = "A"
+        with req(b) as s:
+            # Snapshot antigo, fixado antes de B gravar.
+            AtendidoService().repository.find_by_id(aid)
+            a_leu.set()
+            assert b_travou.wait(20)
+            AtendidoService().update(aid, AtendidoUpdateInput(cep="30130-110"))
+            s.commit()
+
+    def b_edita():
+        threading.current_thread().name = "B"
+        salvar(b, aid, bairro="Centro", nome="Nome atualizado")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fa = pool.submit(a)
+        assert a_leu.wait(20)
+        fb = pool.submit(b_edita)
+        assert b_travou.wait(20)
+        time.sleep(1)
+        assert not fa.done()  # A espera a trava da ficha, segurada por B
+        libera_b.set()
+        resultados = [f.result(timeout=30) for f in (fa, fb)]
+    assert resultados == [None, None]
+    total, endereco = estado(b, aid)
+    assert total == antes
+    assert (endereco["logradouro"], endereco["bairro"], endereco["cep"]) == ("Rua Inicial", "Centro", "30130-110")
+    with b.engine.connect() as c:
+        assert c.execute(select(b.t.atendidos.c.nome).where(b.t.atendidos.c.id == aid)).scalar() == "Nome atualizado"
