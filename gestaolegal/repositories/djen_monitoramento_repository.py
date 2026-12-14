@@ -278,32 +278,57 @@ class DjenMonitoramentoRepository(BaseRepository):
             ),
             m,
         )
-        return self.session.execute(stmt.limit(1)).first() is not None
+        # FOR UPDATE: lê o estado atual, não o snapshot, depois de `travar_monitores`.
+        return self.session.execute(stmt.limit(1).with_for_update()).first() is not None
+
+    def travar_monitores(self):
+        """Serializa as mudanças de monitor do tenant (criar, reativar, pausar,
+        remover, renomear): trava as linhas das unidades do tenant em ordem de
+        id. Cobre também a grafia que ainda não tem linha, o que um FOR UPDATE
+        só nos monitores não cobriria. Nas leituras seguintes use FOR UPDATE:
+        leitura simples no MySQL vê o snapshot do início da transação."""
+        self.session.execute(
+            self.escopo(select(u.c.id).order_by(u.c.id), u).with_for_update()
+        ).all()
 
     def monitores_do_nome(self, valor):
         """Monitores por nome não removidos (ativos ou pausados) com esta
-        grafia, em todas as unidades do tenant."""
+        grafia, em todas as unidades do tenant. Pede `travar_monitores` antes."""
         stmt = self.escopo(
-            select(m.c.id, m.c.unidade_id).where(
+            select(m.c.id, m.c.unidade_id, m.c.valor).where(
                 m.c.tipo == "parte", m.c.valor == valor, m.c.removido.is_(False)
             ),
             m,
-        )
-        return [dict(r) for r in self.session.execute(stmt).mappings()]
+        ).order_by(m.c.id)
+        return [dict(r) for r in self.session.execute(stmt.with_for_update()).mappings()]
 
     def grafia_nas_unidades(self, valor, unidades):
-        """Monitores por nome com esta grafia nas unidades, inclusive removidos."""
+        """Monitores por nome com esta grafia nas unidades, inclusive removidos.
+        Pede `travar_monitores` antes."""
         stmt = self.escopo(
-            select(m.c.id, m.c.unidade_id, m.c.removido).where(
+            select(m).where(
                 m.c.tipo == "parte", m.c.valor == valor, m.c.unidade_id.in_(unidades)
             ),
             m,
-        )
-        return [dict(r) for r in self.session.execute(stmt).mappings()]
+        ).order_by(m.c.id)
+        return [dict(r) for r in self.session.execute(stmt.with_for_update()).mappings()]
 
-    def apagar_monitores(self, ids):
-        if ids:
-            self.session.execute(self.escopo(delete(m).where(m.c.id.in_(ids)), m))
+    def apagar_removido(self, id):
+        """Só apaga se ainda estiver removido; devolve se apagou."""
+        r = self.session.execute(
+            self.escopo(delete(m).where(m.c.id == id, m.c.removido.is_(True)), m)
+        )
+        return r.rowcount == 1
+
+    def renomear_monitor(self, id, de, para):
+        """Só renomeia se o monitor ainda tem a grafia lida e não foi removido;
+        devolve se renomeou."""
+        r = self.session.execute(
+            self.escopo(
+                update(m).where(m.c.id == id, m.c.valor == de, m.c.removido.is_(False)), m
+            ).values(valor=para)
+        )
+        return r.rowcount == 1
 
     def monitor_visivel(self, id, user):
         return (

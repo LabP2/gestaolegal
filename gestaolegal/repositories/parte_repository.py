@@ -551,6 +551,18 @@ class PartesRepository(BaseRepository):
         )
         return self.session.execute(stmt).first() is not None
 
+    def nome_em_outra_variacao(self, nome_id: int, nome: str) -> bool:
+        """Outra variação do tenant (de qualquer parte ou atendido) com a mesma
+        chave, sem acento nem caixa, como a collation do MySQL compara."""
+        stmt = self.escopo(
+            select(parte_nomes.c.id).where(
+                parte_nomes.c.nome_normalizado == normalizar_chave(nome),
+                parte_nomes.c.id != nome_id,
+            ),
+            parte_nomes,
+        )
+        return self.session.execute(stmt.limit(1)).first() is not None
+
     def atualizar_nome(self, nome_id: int, nome: str) -> None:
         self.session.execute(
             self.escopo(

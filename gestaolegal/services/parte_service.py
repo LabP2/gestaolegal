@@ -13,6 +13,7 @@ parte, inclusive de atendido de outra unidade, e a auditoria que cobre isso.
 """
 
 import logging
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -539,7 +540,10 @@ class ParteService:
         monitores = self._monitores([n["nome"] for n in nomes])
         if monitores is None:
             return nomes
-        return [{**n, "monitor": monitores.get(grafia_do_monitor(n["nome"]))} for n in nomes]
+        # Pela chave sem acento: no MySQL (collation _ai_ci) a busca acha o monitor
+        # "JOSE" para a variação "José", e o `valor` gravado é o do monitor.
+        por_chave = {normalizar_chave(v): mon for v, mon in monitores.items()}
+        return [{**n, "monitor": por_chave.get(normalizar_chave(n["nome"]))} for n in nomes]
 
     @staticmethod
     def _exigir_sem_monitor(nome: str) -> None:
@@ -556,40 +560,88 @@ class ParteService:
                 field="nome",
             )
 
-    def _monitor_segue_o_nome(self, antigo: str, novo: str, id_parte: int, origem: str) -> None:
+    def _monitor_segue_o_nome(
+        self, nome_id: int, antigo: str, novo: str, id_parte: int, origem: str
+    ) -> None:
         """Editar a variação leva junto os monitores (ativos ou pausados) da grafia
         antiga, em todas as unidades do tenant, com os mesmos tribunais e estado.
-        Vale para qualquer papel que edite a variação, como a trava da remoção.
-        As publicações já capturadas ficam como estão. Confere tudo antes de
-        gravar: a sessão é confirmada no fim do request mesmo com erro tratado."""
+        As publicações já capturadas ficam como estão.
+
+        Ordem: trava, lê com FOR UPDATE, confere permissão e conflitos, e só
+        então grava, com cada escrita condicionada ao estado lido. O rollback de
+        resposta de erro é do handler global (handlers.py); conferir antes não
+        substitui a trava contra requisições simultâneas."""
         from gestaolegal.repositories.djen_monitoramento_repository import (
             DjenMonitoramentoRepository,
         )
+        from gestaolegal.services.djen_monitoramento_service import grafia_parte
+        from gestaolegal.services.djen_service import PAPEIS_GESTAO
 
         de, para = grafia_do_monitor(antigo), grafia_do_monitor(novo)
         if de == para:
             return
         djen = DjenMonitoramentoRepository()
+        djen.travar_monitores()
         monitores = djen.monitores_do_nome(de)
         if not monitores:
             return
-        ocupados = djen.grafia_nas_unidades(para, [mon["unidade_id"] for mon in monitores])
-        if any(not o["removido"] for o in ocupados):
-            # Não diz em qual unidade, como a trava da remoção.
+        # Mudar o que outra unidade vigia exige gerir o DJEN em todas as afetadas.
+        user = RequestContext.get_current_user()
+        afetadas = {mon["unidade_id"] for mon in monitores}
+        if user.urole not in PAPEIS_GESTAO or (
+            user.urole != "admin" and not afetadas <= {un.id for un in user.unidades}
+        ):
+            raise ForbiddenException()
+        # O monitor é achado pela grafia: outra variação com o mesmo nome usa o
+        # mesmo monitor, e movê-lo deixaria a outra sem vigilância.
+        if self.repo.nome_em_outra_variacao(nome_id, antigo):
             raise ConflictException(
-                "O nome novo já tem monitoramento próprio no DJEN. Para não duplicar,"
-                " quem gere o DJEN precisa remover um dos dois monitoramentos antes",
+                "Outra variação cadastrada usa este mesmo nome monitorado no DJEN."
+                " Para não deixá-la sem monitoramento, quem gere o DJEN precisa resolver antes",
                 details={"field": "nome"},
             )
-        # Removido é só um registro apagado logicamente com a grafia nova: dá lugar ao que muda.
-        djen.apagar_monitores([o["id"] for o in ocupados])
-        for mon in monitores:
-            djen.mudar_monitor(mon["id"], valor=para)
-            self.repo.auditar(
-                "djen_monitoramento", mon["id"], id_parte, origem, "renomear",
-                antes={"valor": de, "unidade_id": mon["unidade_id"]},
-                depois={"valor": para, "unidade_id": mon["unidade_id"]},
-            )
+        try:
+            para = grafia_parte(novo)
+        except ValidationException as e:
+            raise ValidationException(
+                f"{e.message} para continuar monitorado no DJEN", field="nome"
+            ) from e
+        movidos = {mon["id"] for mon in monitores}
+        ocupados = [o for o in djen.grafia_nas_unidades(para, list(afetadas)) if o["id"] not in movidos]
+        conflito = ConflictException(
+            "O nome novo já tem monitoramento próprio no DJEN. Para não duplicar,"
+            " quem gere o DJEN precisa remover um dos dois monitoramentos antes",
+            details={"field": "nome"},
+        )
+        if any(not o["removido"] for o in ocupados):
+            raise conflito  # não diz em qual unidade, como a trava da remoção
+        try:
+            # Removido com a grafia nova só ocupa a UNIQUE: dá lugar ao que muda.
+            for o in ocupados:
+                if not djen.apagar_removido(o["id"]):
+                    raise conflito
+                sucessor = next(mon["id"] for mon in monitores if mon["unidade_id"] == o["unidade_id"])
+                self.repo.auditar(
+                    "djen_monitoramento", o["id"], id_parte, origem, "apagar_removido",
+                    antes={k: str(v) if isinstance(v, (date, datetime)) else v
+                           for k, v in o.items() if k != "tenant_id"},
+                    depois={"substituido_por": sucessor},
+                )
+            for mon in monitores:
+                if not djen.renomear_monitor(mon["id"], mon["valor"], para):
+                    raise conflito
+                self.repo.auditar(
+                    "djen_monitoramento", mon["id"], id_parte, origem, "renomear",
+                    antes={"valor": mon["valor"], "unidade_id": mon["unidade_id"]},
+                    depois={"valor": para, "unidade_id": mon["unidade_id"]},
+                )
+            djen.session.flush()
+        except IntegrityError as e:
+            djen.session.rollback()
+            raise conflito from e
+        except ConflictException:
+            djen.session.rollback()
+            raise
 
     def _nome_valido(self, id_parte: int, nome_parte: str | None, nome: Any, nome_id: int | None = None) -> str:
         if not isinstance(nome, str) or not " ".join(nome.split()):
@@ -618,14 +670,15 @@ class ParteService:
     def editar_nome(
         self, id_parte: int, nome_id: int, nome: Any, origem: str, user: UserInfo | None = None
     ) -> list[dict[str, Any]]:
-        parte = self._exigir_edicao(id_parte, user) if user else self.repo.por_id(id_parte)
+        # Trava a parte também pela tela do atendido: parte antes das unidades, sempre.
+        parte = self._exigir_edicao(id_parte, user) if user else self.repo.por_id(id_parte, bloquear=True)
         assert parte is not None
         atual = self.repo.nome_por_id(id_parte, nome_id)
         if atual is None:
             raise NotFoundException(resource="Nome", resource_id=nome_id)
         nome = self._nome_valido(id_parte, parte["nome"], nome, nome_id)
         if nome != atual["nome"]:
-            self._monitor_segue_o_nome(atual["nome"], nome, id_parte, origem)
+            self._monitor_segue_o_nome(nome_id, atual["nome"], nome, id_parte, origem)
             self.repo.atualizar_nome(nome_id, nome)
             self.repo.auditar(
                 "parte_nome", nome_id, id_parte, origem, "editar",
@@ -639,6 +692,11 @@ class ParteService:
         atual = self.repo.nome_por_id(id_parte, nome_id)
         if atual is None:
             raise NotFoundException(resource="Nome", resource_id=nome_id)
+        from gestaolegal.repositories.djen_monitoramento_repository import (
+            DjenMonitoramentoRepository,
+        )
+
+        DjenMonitoramentoRepository().travar_monitores()  # ninguém liga o monitor no meio
         self._exigir_sem_monitor(atual["nome"])
         removido = self.repo.remover_nome(id_parte, nome_id)
         assert removido is not None
