@@ -6866,3 +6866,15 @@ test("edição: 'Pretende constituir PJ' antigo é apontado junto ao campo e pre
   expect(writes[0].body.pretende_constituir_pj).toBe("Aguardando retorno");
   expect(errors).toEqual([]);
 });
+
+test("edição: CPF já informado pode ser apagado (decisão de 14/12)", async ({ page }) => {
+  const { writes, errors } = await setup(page);
+  await page.goto("/plantao/atendidos-assistidos/11/editar");
+  await expect(page.locator("[name=cpf]")).toHaveValue(atendido.cpf);
+  await page.locator("[name=cpf]").click();
+  await page.locator("[name=cpf]").fill("");
+  await page.getByRole("button", { name: "Salvar Alterações", exact: true }).first().click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.cpf).toBe("");
+  expect(errors).toEqual([]);
+});

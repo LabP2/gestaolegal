@@ -191,9 +191,5 @@ export function legacyEditSchema(original: Record<string, unknown>) {
 				if (fields.includes(field) && preservado && (!dependePJ || mesmaCondicaoPJ)) continue;
 				ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
 			}
-		// CPF é opcional no cadastro; apagar o já informado segue recusado, como na API
-		// (PERMITE_APAGAR_CPF_NA_EDICAO, decisão pendente do PR #512).
-		if (original.cpf && !value.cpf)
-			ctx.addIssue({ code: 'custom', path: ['cpf'], message: 'CPF é obrigatório' });
 	});
 }

@@ -840,10 +840,14 @@ def test_edicao_legado_preserva_pendencias_e_valida_correcao(client, auth_header
         assert client.put(url, json={field: value}, headers=auth_headers).status_code == 400
     fixed = client.put(url, json={'cpf': '529.982.247-25', 'procurou_outro_local': 'nao', 'pj_constituida': 'nao'}, headers=auth_headers)
     assert fixed.status_code == 200
-    for field in ['cpf', 'procurou_outro_local', 'pj_constituida']:
+    for field in ['procurou_outro_local', 'pj_constituida']:
         for value in ['', None]:
             assert client.put(url, json={field: value}, headers=auth_headers).status_code == 400
+    assert client.put(url, json={'cpf': None}, headers=auth_headers).status_code == 400
     assert get_success_data(client.get(url, headers=auth_headers))['cpf'] == '529.982.247-25'
+    # CPF é opcional: apagar com "" é permitido na edição (decisão de 14/12).
+    assert client.put(url, json={'cpf': ''}, headers=auth_headers).status_code == 200
+    assert get_success_data(client.get(url, headers=auth_headers))['cpf'] == ''
 
 
 def test_reativar_atendido_preserva_dados_e_retorna_a_busca(
@@ -986,9 +990,10 @@ def test_parte_sem_triagem_completa_triagem_sem_cpf(client, auth_headers, sample
     response = client.put(url, json={**triagem, "nome": "Parte Sem Documento", "cpf": ""}, headers=auth_headers)
     assert response.status_code == 200
     assert not get_success_data(response)["cpf"]
-    # Apagar um CPF já informado segue recusado (decisão pendente).
+    # Apagar um CPF já informado é permitido (decisão de 14/12).
     assert client.put(url, json={"cpf": cpf_novo()}, headers=auth_headers).status_code == 200
-    assert client.put(url, json={"cpf": ""}, headers=auth_headers).status_code == 400
+    assert client.put(url, json={"cpf": ""}, headers=auth_headers).status_code == 200
+    assert get_success_data(client.get(url, headers=auth_headers))["cpf"] == ""
 
 
 @pytest.mark.parametrize("pj,repres", [("sim", False), ("nao", None), ("sim", True)])

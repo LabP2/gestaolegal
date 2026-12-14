@@ -27,10 +27,6 @@ from gestaolegal.utils.cpf import cnpj_valido, cpf_valido, so_digitos
 
 logger = logging.getLogger(__name__)
 
-# Decisão pendente (PR #512): apagar na edição um CPF já informado. Enquanto não
-# houver decisão, segue recusado; o front espelha em legacyEditSchema.
-PERMITE_APAGAR_CPF_NA_EDICAO = False
-
 
 class AtendidoService:
     repository: AtendidoRepository
@@ -236,9 +232,9 @@ class AtendidoService:
             if field not in supplied or supplied[field] == getattr(existing, field):
                 continue
             value = supplied[field]
-            if field == "cpf" and not value:
-                # Sem CPF antes e depois (ex.: parte sem triagem): nada mudou.
-                valid = not existing.cpf or PERMITE_APAGAR_CPF_NA_EDICAO
+            if field == "cpf" and value == "":
+                # CPF é opcional (#176, #365): a edição pode apagá-lo (decisão de 14/12).
+                valid = True
             elif field == "cpf":
                 valid = isinstance(value, str) and cpf_valido(value)
             else:
