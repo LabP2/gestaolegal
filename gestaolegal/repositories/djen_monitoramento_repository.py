@@ -191,8 +191,15 @@ class DjenMonitoramentoRepository(BaseRepository):
             )
         ).all()
 
-    def monitores_visiveis(self, user, tipo=None, ativo=None, page=1, per_page=20):
-        """Página de monitores visíveis, total filtrado e contagem por tipo/ativo."""
+    def monitores_visiveis(self, unidades, tipo=None, ativo=None, page=1, per_page=20):
+        """Página de monitores das `unidades`, total filtrado e contagem por tipo/ativo.
+
+        `unidades` vem de `RequestContext.get_unidades_visiveis()`: a ativa, ou
+        todas as do usuário no modo "Todas as unidades".
+        """
+        def visiveis(stmt):
+            return self.escopo(stmt, m).where(m.c.unidade_id.in_(unidades))
+
         # Não escolhe arbitrariamente entre CNJs duplicados com máscaras distintas.
         processo_id = (
             select(func.min(p.c.id))
@@ -206,18 +213,14 @@ class DjenMonitoramentoRepository(BaseRepository):
         )
         # (tipo, ativo) -> quantidade; o service soma em totais e ativos por aba.
         contagem = self.session.execute(
-            self._visibilidade(
+            visiveis(
                 select(m.c.tipo, m.c.ativo, func.count())
                 .where(m.c.removido.is_(False))
-                .group_by(m.c.tipo, m.c.ativo),
-                m,
-                user,
+                .group_by(m.c.tipo, m.c.ativo)
             )
         ).all()
-        stmt = self._visibilidade(
-            select(m, processo_id.label("processo_id")).where(m.c.removido.is_(False)),
-            m,
-            user,
+        stmt = visiveis(
+            select(m, processo_id.label("processo_id")).where(m.c.removido.is_(False))
         )
         if tipo:
             stmt = stmt.where(m.c.tipo == tipo)
