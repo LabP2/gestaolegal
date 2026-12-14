@@ -10,6 +10,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import Checkbox from '#lib/components/ui/checkbox/checkbox.svelte';
 	import ImportarPublicacao from './importar-publicacao.svelte';
+	import OrigensPublicacao from './origens-publicacao.svelte';
 	import type { EscolhaParte } from './seletor-parte.svelte';
 	import { formatDateOnly } from '#lib/utils/date.ts';
 	import type { AcervoItem } from '#lib/types/djen.ts';
@@ -95,6 +96,7 @@
 							>
 								Processo #{item.id_processo}
 							</a>{/if}
+						<div class="mt-1"><OrigensPublicacao origens={item.origens} /></div>
 					</td>
 					<td class="col-span-2 lg:max-w-64 lg:p-3">
 						<span class="font-medium lg:hidden">Partes: </span><span

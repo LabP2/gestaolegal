@@ -4,6 +4,7 @@
 	import ClassificarBotao from './classificar-botao.svelte';
 	import PublicacaoRodape from './publicacao-rodape.svelte';
 	import FiltroTribunais from './filtro-tribunais.svelte';
+	import OrigensPublicacao, { rotuloOrigem } from './origens-publicacao.svelte';
 	import PublicacoesTabela from './publicacoes-tabela.svelte';
 	import Paginacao from '#lib/components/paginacao.svelte';
 	import { onDestroy, tick } from 'svelte';
@@ -78,6 +79,7 @@
 	let filtroPolo = $state('todos');
 	let filtroSituacao = $state('todos');
 	let filtroFonte = $state('todos');
+	let filtroOrigem = $state('todos');
 	let filtroSugestao = $state('todos');
 	let filtroContexto = $state('todos');
 	let filtroRotulo = $state('todos');
@@ -97,6 +99,7 @@
 			page.url.searchParams.get('situacao') ||
 			'todos';
 		filtroFonte = page.url.searchParams.get('fonte') || 'todos';
+		filtroOrigem = page.url.searchParams.get('origem_item') || 'todos';
 		filtroSugestao = page.url.searchParams.get('sugestao') || 'todos';
 		filtroContexto = page.url.searchParams.get('contexto_id') || 'todos';
 		filtroRotulo = page.url.searchParams.get('rotulo') || 'todos';
@@ -657,6 +660,43 @@
 						</Select.Content>
 					</Select.Root>
 				</div>
+				{#if dados.origens?.length}
+					<div class="w-full sm:w-64">
+						<span class="mb-1 block text-sm font-medium">Origem (nome ou OAB)</span>
+						<input
+							type="hidden"
+							name="origem_item"
+							value={filtroOrigem === 'todos' ? '' : filtroOrigem}
+						/>
+						<Select.Root
+							type="single"
+							bind:value={filtroOrigem}
+							onValueChange={() => agendarFiltro(0)}
+						>
+							<Select.Trigger
+								class="w-full data-[placeholder]:text-foreground"
+								aria-label="Filtrar por origem"
+							>
+								<span class="truncate">
+									{filtroOrigem === 'todos'
+										? 'Todas'
+										: rotuloOrigem({
+												tipo: filtroOrigem.split(':')[0] as 'nome' | 'oab',
+												valor: filtroOrigem.slice(filtroOrigem.indexOf(':') + 1)
+											})}
+								</span>
+							</Select.Trigger>
+							<Select.Content>
+								<Select.Item value="todos">Todas</Select.Item>
+								{#each dados.origens as origem}<Select.Item
+										value={`${origem.tipo}:${origem.valor}`}
+									>
+										{rotuloOrigem(origem)}
+									</Select.Item>{/each}
+							</Select.Content>
+						</Select.Root>
+					</div>
+				{/if}
 				<div class="w-full sm:w-56">
 					<input type="hidden" name="tribunal" value={tribunais.join(',')} />
 					<FiltroTribunais
@@ -1072,6 +1112,7 @@
 											· Avaliação registrada: {rotulos[ctx.rotulo]}{/if}
 									</p>{/each}
 							{/if}
+							<OrigensPublicacao origens={item.origens} />
 							<div class="space-y-1 text-sm" aria-label="Partes da publicação">
 								<strong>Partes</strong>
 								{#each Object.entries(partesPorPolo(item)) as [polo, nomes]}

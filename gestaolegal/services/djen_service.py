@@ -294,6 +294,11 @@ class DJENService:
         dados["destinatarios"] = comunicacao.destinatarios or []
         dados["advogados"] = comunicacao.advogados or []
         dados["pode_vincular"] = user.urole in PAPEIS_GESTAO
+        publicacao = self.acervo.por_ids_djen([comunicacao.id_djen]).get(comunicacao.id_djen)
+        dados["origens"] = (
+            self.acervo.origens([publicacao["id"]], comunicacao.unidade_id)[publicacao["id"]]
+            if publicacao else []
+        )
         return dados
 
     def status(self) -> dict[str, Any]:

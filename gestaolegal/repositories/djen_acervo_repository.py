@@ -6,6 +6,8 @@ from sqlalchemy import insert, select, update, func, exists, or_
 from gestaolegal.database.tables import (
     djen_publicacoes as p,
     djen_publicacao_unidades as acesso,
+    djen_publicacao_origens as origem,
+    djen_monitoramentos as monitores,
     djen_classificacoes as c,
     djen_classificacao_historico as h,
     djen_consultas as q,
@@ -15,6 +17,7 @@ from gestaolegal.database.tables import (
 )
 from gestaolegal.repositories.repository import BaseRepository
 from gestaolegal.repositories.djen_filtros import filtrar_identificacao
+from gestaolegal.utils.cnj import normalizar_cnj
 from gestaolegal.utils.tempo import agora_utc
 
 
@@ -267,6 +270,21 @@ class DjenAcervoRepository(BaseRepository):
                 acesso,
             )
             stmt = stmt.where(exists(fonte))
+        if filtros.get("origem_item"):
+            tipo, _, valor = filtros["origem_item"].partition(":")
+            stmt = stmt.where(
+                exists(
+                    self.escopo(
+                        select(origem.c.id).where(
+                            origem.c.id_publicacao == p.c.id,
+                            origem.c.unidade_id == unidade,
+                            origem.c.tipo == tipo,
+                            origem.c.valor == valor,
+                        ),
+                        origem,
+                    )
+                )
+            )
         if filtros.get("sugestao"):
             from gestaolegal.database.tables import djen_contextos as ctx
 
@@ -335,6 +353,7 @@ class DjenAcervoRepository(BaseRepository):
             x["id_publicacao"]: dict(x) for x in self.session.execute(ops).mappings()
         }
         relacoes = contextos.relacoes([x["id"] for x in itens], unidade, contexto)
+        origens = self.origens([x["id"] for x in itens], unidade)
         from gestaolegal.repositories.atendido_repository import AtendidoRepository
 
         nomes = [d.get("nome", "") for item in itens for d in (item["destinatarios"] or [])]
@@ -368,6 +387,7 @@ class DjenAcervoRepository(BaseRepository):
             item["contextos"] = [
                 r for r in relacoes if r["id_publicacao"] == item["id"]
             ]
+            item["origens"] = origens[item["id"]]
             if contexto and item["contextos"]:
                 item["rotulo"] = item["contextos"][0]["rotulo"]
             operacional = operacoes.get(item["id"], {})
@@ -383,6 +403,7 @@ class DjenAcervoRepository(BaseRepository):
             page=page,
             per_page=per_page,
             contextos=contextos.listar(unidade),
+            origens=self.origens_disponiveis(unidade),
         )
 
     def detalhe(self, pid, unidade):
@@ -415,6 +436,7 @@ class DjenAcervoRepository(BaseRepository):
             id_processo=operacao["id_processo"] if operacao else None,
             id_caso=operacao["id_caso"] if operacao else None,
         )
+        dados["origens"] = self.origens([pid], unidade)[pid]
         from gestaolegal.database.tables import (
             djen_contexto_historico as ch,
             djen_publicacao_contextos as pc,
@@ -495,6 +517,7 @@ class DjenAcervoRepository(BaseRepository):
             .one()
         )
         self.dar_acesso(pid, query["unidade_id"], query["origem"])
+        self.registrar_origem(pid, query)
         stmt = self.escopo(
             select(r.c.id).where(r.c.id_consulta == consulta, r.c.id_publicacao == pid),
             r,
@@ -505,6 +528,81 @@ class DjenAcervoRepository(BaseRepository):
                     **self.valores(dict(id_consulta=consulta, id_publicacao=pid))
                 )
             )
+
+    def registrar_origem(self, pid, consulta):
+        """Grava por qual nome, OAB ou processo a consulta trouxe a publicação."""
+        tipo = {"parte": "nome", "oab": "oab", "processo": "processo"}.get(consulta["origem"])
+        parametros = consulta["parametros"] or {}
+        valor = next((parametros[k] for k in ("valor", "nome", "oab", "numero") if parametros.get(k)), None)
+        if not tipo or not valor:
+            return
+        valor = " ".join(valor.split()).upper()
+        if tipo == "processo":
+            valor = normalizar_cnj(valor) or valor
+        monitor = self.session.execute(
+            self.escopo(
+                select(monitores.c.id).where(
+                    monitores.c.unidade_id == consulta["unidade_id"],
+                    monitores.c.tipo == ("parte" if tipo == "nome" else tipo),
+                    monitores.c.valor == valor,
+                ),
+                monitores,
+            )
+        ).scalar()
+        dados = dict(
+            id_monitor=monitor,
+            automatica=consulta["modo"] == "automatico" or consulta["id_executor"] is None,
+            estimada=False,
+            registrada_em=agora_utc(),
+        )
+        from sqlalchemy.dialects.mysql import insert as mi
+        from sqlalchemy.dialects.sqlite import insert as si
+
+        chave = dict(id_publicacao=pid, unidade_id=consulta["unidade_id"], tipo=tipo, valor=valor)
+        valores = self.valores({**chave, **dados})
+        if self.session.get_bind().dialect.name == "mysql":
+            stmt = mi(origem).values(**valores).on_duplicate_key_update(id=origem.c.id)
+        else:
+            stmt = si(origem).values(**valores).on_conflict_do_nothing()
+        self.session.execute(stmt)
+        # A captura real substitui a origem deduzida.
+        self.session.execute(
+            self.escopo(
+                update(origem).where(
+                    origem.c.estimada.is_(True),
+                    *(origem.c[k] == v for k, v in chave.items()),
+                ),
+                origem,
+            ).values(**dados)
+        )
+
+    def origens(self, ids, unidade):
+        """Origens das publicações na unidade, por id da publicação."""
+        resultado = {pid: [] for pid in ids}
+        if not ids:
+            return resultado
+        stmt = self.escopo(
+            select(origem.c.id_publicacao, origem.c.tipo, origem.c.valor, origem.c.automatica, origem.c.estimada)
+            .where(origem.c.id_publicacao.in_(ids), origem.c.unidade_id == unidade)
+            .order_by(origem.c.tipo, origem.c.valor),
+            origem,
+        )
+        for row in self.session.execute(stmt).mappings():
+            dados = dict(row)
+            resultado[dados.pop("id_publicacao")].append(dados)
+        return resultado
+
+    def origens_disponiveis(self, unidade):
+        """Nomes e OABs que já trouxeram publicações, para o filtro."""
+        # Processos ficam de fora: são centenas e já têm o filtro por número.
+        stmt = self.escopo(
+            select(origem.c.tipo, origem.c.valor)
+            .where(origem.c.unidade_id == unidade, origem.c.tipo.in_(["nome", "oab"]))
+            .distinct()
+            .order_by(origem.c.tipo, origem.c.valor),
+            origem,
+        )
+        return [dict(row) for row in self.session.execute(stmt).mappings()]
 
     def atualizar_consulta(self, consulta, **valores):
         self.session.execute(
