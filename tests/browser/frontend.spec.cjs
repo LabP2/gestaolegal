@@ -141,7 +141,7 @@ async function setup(page, overrides = {}) {
     else if (path === "/api/user/opcoes") data = { items: [db.user] };
     else if (path === "/api/unidades") data = unidades;
     else if (path === "/api/ambiente") data = { demo: db.demo === true };
-    else if (path.endsWith("/lembretes") || path.endsWith("/arquivos"))
+    else if (path.endsWith("/lembretes") || path.endsWith("/arquivos") || path.endsWith("/nomes"))
       data = [];
     await route.fulfill({ json: { success: true, data } });
   });
