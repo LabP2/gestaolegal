@@ -157,7 +157,7 @@
 	// #324: cada nome abre o contato da pessoa, autorizado pelo vínculo com este caso.
 	const responsaveis = $derived(
 		[
-			{ rotulo: 'Usuário responsável', pessoa: caso.usuario_responsavel },
+			{ rotulo: 'Relator do Caso', pessoa: caso.usuario_responsavel },
 			{ rotulo: 'Orientador', pessoa: caso.orientador },
 			{ rotulo: 'Estagiário', pessoa: caso.estagiario },
 			{ rotulo: 'Colaborador', pessoa: caso.colaborador }
