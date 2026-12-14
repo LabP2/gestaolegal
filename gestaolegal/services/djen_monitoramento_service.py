@@ -22,6 +22,15 @@ MENSAGEM_TETO = (
 )
 
 
+def grafia_parte(valor: str) -> str:
+    """O `valor` do monitor por nome: espaços colapsados, maiúsculas, de 3 a
+    150 caracteres depois das maiúsculas (que podem expandir: "ß" vira "SS")."""
+    valor = " ".join(valor.split()).upper()
+    if not 3 <= len(valor) <= 150:
+        raise ValidationException("O nome deve ter entre 3 e 150 caracteres")
+    return valor
+
+
 class DjenMonitoramentoService(DjenMonitoramentoRepository):
     def __init__(self, djen=None):
         super().__init__()
@@ -112,10 +121,8 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             valor = normalizar_cnj(valor)
             if not valor:
                 raise ValidationException("Informe um número CNJ com 20 dígitos")
-        elif not 3 <= len(valor) <= 150:
-            raise ValidationException("O nome deve ter entre 3 e 150 caracteres")
         else:
-            valor = valor.upper()
+            valor = grafia_parte(valor)
         return tipo, valor
 
     def criar(self, corpo, user, unidade):
@@ -137,6 +144,7 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             )
         if tipo != "parte":
             tribunais = []
+        self.travar_monitores()
         self._inserir(
             dict(
                 tipo=tipo,
@@ -151,6 +159,7 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
         return self.listar(user, dict(tipo=tipo))
 
     def alterar(self, id, corpo, user, remover=False):
+        self.travar_monitores()
         row = self.monitor_visivel(id, user)
         if not row:
             raise NotFoundException(resource="Monitoramento", resource_id=id)

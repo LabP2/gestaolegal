@@ -1501,6 +1501,46 @@ test("variações: editar sem espaços sobrando, ligar e desligar o monitorament
   expect(errors).toEqual([]);
 });
 
+test("variações: monitorada edita com aviso, recusa conflito e não remove", async ({ page }) => {
+  const { errors } = await variacoesComDjen(page);
+  const monitor = { id: 9, ativo: true, tribunais: ["TRF6"] };
+  let nomes = [{ id: 1, nome: "BF Sigla", monitor }];
+  const puts = [];
+  await page.route(/\/api\/partes\/5\/nomes(\/\d+)?$/, async (route) => {
+    const req = route.request();
+    if (req.method() === "DELETE")
+      return route.fulfill({ status: 400, json: { success: false, error: {
+        message: "Esta variação é monitorada no DJEN: o monitoramento precisa ser desligado antes" } } });
+    if (req.method() === "PUT") {
+      const { nome } = req.postDataJSON();
+      puts.push(nome);
+      if (nome === "BF Outra")
+        return route.fulfill({ status: 409, json: { success: false, error: {
+          message: "O nome novo já tem monitoramento próprio no DJEN" } } });
+      nomes = [{ id: 1, nome, monitor }];
+    }
+    await route.fulfill({ json: { success: true, data: nomes } });
+  });
+  await page.reload();
+
+  await page.getByRole("button", { name: "Editar BF Sigla" }).click();
+  await expect(page.getByText("O monitoramento no DJEN seguirá o nome novo.")).toBeVisible();
+  await page.getByLabel("Novo texto de BF Sigla").fill("BF Outra");
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByText("O nome novo já tem monitoramento próprio no DJEN")).toBeVisible();
+  await expect(page.getByLabel("Novo texto de BF Sigla")).toHaveValue("BF Outra");
+
+  await page.getByLabel("Novo texto de BF Sigla").fill("BF Nova");
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByRole("switch", { name: "Monitorar BF Nova no DJEN" })).toBeChecked();
+  expect(puts).toEqual(["BF Outra", "BF Nova"]);
+
+  await page.getByRole("button", { name: "Remover BF Nova" }).click();
+  await expect(page.getByText("Esta variação é monitorada no DJEN")).toBeVisible();
+  await expect(page.getByText("BF Nova", { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("variações: buscar publicações anteriores fatia o período e não cadastra nada", async ({ page }) => {
   const { djen, errors } = await variacoesComDjen(page);
   await page.getByRole("button", { name: "Buscar publicações anteriores de BF Sigla" }).click();

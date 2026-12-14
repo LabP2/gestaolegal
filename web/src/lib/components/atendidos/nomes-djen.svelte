@@ -243,8 +243,9 @@
 				{#each nomes as nome (nome.id)}
 					<li class="flex flex-wrap items-center gap-3 px-3 py-2">
 						{#if editando === nome.id}
-							<form class="flex flex-1 gap-2" onsubmit={(e) => salvar(e, nome)}>
+							<form class="flex flex-1 flex-wrap gap-2" onsubmit={(e) => salvar(e, nome)}>
 								<Input
+									class="min-w-0 flex-1"
 									bind:value={texto}
 									maxlength={150}
 									aria-label="Novo texto de {nome.nome}"
@@ -254,6 +255,11 @@
 								<Button type="button" size="sm" variant="outline" onclick={() => (editando = null)}>
 									Cancelar
 								</Button>
+								{#if nome.monitor}
+									<p class="w-full text-xs text-muted-foreground">
+										O monitoramento no DJEN seguirá o nome novo.
+									</p>
+								{/if}
 							</form>
 						{:else}
 							<span class="min-w-0 flex-1 break-words">{nome.nome}</span>
