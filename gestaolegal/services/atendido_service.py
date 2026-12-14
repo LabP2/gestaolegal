@@ -221,10 +221,7 @@ class AtendidoService:
         update_data = atendido_input.model_dump(exclude_none=True)
         self._exigir_cpf_alterado(existing, update_data)
 
-        endereco_data = self.__extract_endereco_data_for_update(update_data)
-        if endereco_data and existing.endereco_id:
-            self.endereco_repository.update(existing.endereco_id, endereco_data)
-            logger.info(f"Updated address for atendido id: {atendido_id}")
+        self._gravar_endereco(existing, update_data)
 
         if update_data:
             self.repository.update(atendido_id, update_data)
@@ -334,10 +331,7 @@ class AtendidoService:
                 update_data = atendido_input.model_dump(exclude_none=True)
                 self._exigir_cpf_alterado(atendido, update_data)
 
-                endereco_data = self.__extract_endereco_data_for_update(update_data)
-                if endereco_data and atendido.endereco_id:
-                    self.endereco_repository.update(atendido.endereco_id, endereco_data)
-                    logger.info(f"Updated address for atendido id: {id_atendido}")
+                self._gravar_endereco(atendido, update_data)
 
                 if update_data:
                     self.repository.update(id_atendido, update_data)
@@ -473,6 +467,20 @@ class AtendidoService:
             "bairro": atendido_data.pop("bairro"),
             "cep": atendido_data.pop("cep"),
         }
+
+    def _gravar_endereco(self, atendido: Atendido, update_data: dict[str, Any]) -> None:
+        """Tira o endereço de `update_data` e o grava. Ficha sem endereço (parte
+        sem triagem) ganha um novo, ligado por `endereco_id`, em vez de perdê-lo."""
+        endereco_data = self.__extract_endereco_data_for_update(update_data)
+        if not endereco_data:
+            return
+        if atendido.endereco_id:
+            self.endereco_repository.update(atendido.endereco_id, endereco_data)
+        else:
+            # Colunas NOT NULL que a edição não trouxe ficam vazias, como no cadastro.
+            vazio = dict.fromkeys(("logradouro", "numero", "bairro", "cep", "cidade", "estado"), "")
+            update_data["endereco_id"] = self.endereco_repository.create({**vazio, **endereco_data})
+        logger.info(f"Endereço gravado para o atendido {atendido.id}")
 
     def __extract_endereco_data_for_update(self, atendido_data: dict[str, Any]):
         endereco_fields = [

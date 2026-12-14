@@ -1033,3 +1033,52 @@ def test_cnpj_gravado_na_mascara_canonica(client, auth_headers, sample_atendido_
 def test_cnpj_com_letras_e_recusado(client, auth_headers, sample_atendido_data):
     response = client.post("/api/atendido/", json={**sample_atendido_data, "cnpj": "abc12.345.678/0001-95"}, headers=auth_headers)
     assert response.status_code == 400
+
+
+# --- Reauditoria do PR #512 -----------------------------------------------------
+
+@pytest.mark.parametrize("repres", [1, "true", "sim"])
+def test_repres_legal_so_aceita_booleano(client, auth_headers, sample_atendido_data, repres):
+    dados = {**sample_atendido_data, "pj_constituida": "sim", "repres_legal": repres,
+             "nome_repres_legal": "Escondido", "cpf_repres_legal": "529.982.247-25"}
+    response = client.post("/api/atendido/", json=dados, headers=auth_headers)
+    assert response.status_code == 400
+
+
+def test_repres_legal_true_descarta_dados_do_representante(client, auth_headers, sample_atendido_data):
+    dados = {**sample_atendido_data, "pj_constituida": "sim", "repres_legal": True,
+             "nome_repres_legal": "Escondido", "cpf_repres_legal": "529.982.247-25",
+             "nascimento_repres_legal": "lixo"}
+    salvo = get_success_data(client.post("/api/atendido/", json=dados, headers=auth_headers))
+    assert salvo["repres_legal"] is True
+    assert salvo["nome_repres_legal"] is None and salvo["cpf_repres_legal"] is None
+
+
+def test_qual_local_gravado_sem_espacos(client, auth_headers, sample_atendido_data):
+    dados = {**sample_atendido_data, "procurou_outro_local": "sim", "procurou_qual_local": "  Defensoria  "}
+    salvo = get_success_data(client.post("/api/atendido/", json=dados, headers=auth_headers))
+    assert salvo["procurou_qual_local"] == "Defensoria"
+
+
+def test_triagem_de_parte_sem_endereco_grava_o_endereco(client, auth_headers, sample_atendido_data):
+    # Reteste do PR #512: a parte sem triagem não tem endereco_id e o endereço
+    # digitado na edição se perdia.
+    criada = client.post("/api/atendido/simplificado", json={"nome": "Parte Sem Endereco"}, headers=auth_headers)
+    url = f'/api/atendido/{get_success_data(criada)["id"]}'
+    triagem = {k: v for k, v in sample_atendido_data.items() if k != "status"}
+    assert client.put(url, json={**triagem, "cpf": "", "bairro": ""}, headers=auth_headers).status_code == 200
+    endereco = get_success_data(client.get(url, headers=auth_headers))["endereco"]
+    assert endereco["logradouro"] == "Rua Teste" and endereco["numero"] == "123"
+    assert endereco["cidade"] == "Belo Horizonte" and endereco["bairro"] == ""
+    # Segunda edição altera o mesmo endereço, sem criar outro.
+    assert client.put(url, json={"numero": "45"}, headers=auth_headers).status_code == 200
+    salvo = get_success_data(client.get(url, headers=auth_headers))["endereco"]
+    assert salvo["numero"] == "45" and salvo["id"] == endereco["id"]
+
+
+def test_edicao_parcial_de_parte_sem_endereco_preenche_colunas_obrigatorias(client, auth_headers):
+    criada = client.post("/api/atendido/simplificado", json={"nome": "Parte Parcial"}, headers=auth_headers)
+    url = f'/api/atendido/{get_success_data(criada)["id"]}'
+    assert client.put(url, json={"cep": "30130-110"}, headers=auth_headers).status_code == 200
+    endereco = get_success_data(client.get(url, headers=auth_headers))["endereco"]
+    assert endereco["cep"] == "30130-110" and endereco["logradouro"] == ""

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StrictBool, field_validator, model_validator
 
 from gestaolegal.models.base_model import BaseModel
 from gestaolegal.models.endereco import Endereco
@@ -50,7 +50,8 @@ class AtendidoCreateInput(BaseModel):
     procurou_qual_local: str | None = None
     obs: str | None = None
     pj_constituida: str
-    repres_legal: bool | None = None
+    # Estrito: descartar_escondidos decide por `is True` antes da conversão de tipos.
+    repres_legal: StrictBool | None = None
     nome_repres_legal: str | None = None
     cpf_repres_legal: str | None = None
     contato_repres_legal: str | None = None
@@ -91,7 +92,9 @@ class AtendidoCreateInput(BaseModel):
             dados.pop(campo, None)
         return dados
 
-    @field_validator("cnpj", "pretende_constituir_pj", "nascimento_repres_legal", mode="before")
+    @field_validator(
+        "cnpj", "pretende_constituir_pj", "nascimento_repres_legal", "procurou_qual_local", mode="before"
+    )
     @classmethod
     def vazio_e_nulo(cls, value: object) -> object:
         if isinstance(value, str):

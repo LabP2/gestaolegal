@@ -4043,6 +4043,12 @@ test('etapa 1: CPF duplicado preserva cadastro novo e permite corrigir somente C
   const como = await page.locator('label').filter({ hasText: /Como conheceu/ }).getAttribute('for');
   await page.locator(`[id="${como}"]`).click();
   await page.getByRole('option', { name: 'Assistidos/ex-assistidos', exact: true }).click();
+  // As duas perguntas começam sem resposta (reteste do PR #512).
+  for (const pergunta of ['Procurou outro local?', 'PJ Constituída?']) {
+    await expect(page.getByRole('option')).toHaveCount(0);
+    await page.getByRole('combobox', { name: pergunta, exact: true }).click();
+    await page.getByRole('option', { name: 'Não', exact: true }).click();
+  }
   await expect(page.locator('[name=logradouro]')).toHaveValue(endereco.logradouro);
   const before = await page.locator('form input').evaluateAll(inputs => Object.fromEntries(inputs.map(i => [i.name, i.value])));
   await page.getByRole('button', { name: 'Criar Atendido', exact: true }).click();
@@ -6819,5 +6825,44 @@ test("novo atendido: rascunho com CNPJ fora do formato ou 'pretende constituir' 
   await expect(page.getByText("CNPJ inválido", { exact: true })).toBeVisible();
   await expect(page.getByText("Escolha Sim, Não ou Talvez", { exact: true })).toBeVisible();
   expect(pedidos).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
+test("novo atendido: 'Qual local procurou?' só com espaços é recusado como na API", async ({ page }) => {
+  const { errors } = await setup(page);
+  const pedidos = await abrirNovoAtendido(page, {
+    cpf: "529.982.247-25", numero: "10", bairro: "Centro", como_conheceu: "assist",
+    procurou_outro_local: "sim", procurou_qual_local: "   ",
+  });
+  await criarAtendido(page);
+  await expect(page.getByText("Informe qual local procurou", { exact: true })).toBeVisible();
+  expect(pedidos).toHaveLength(0);
+  await page.locator("[name=procurou_qual_local]").fill("  Defensoria  ");
+  await criarAtendido(page);
+  await expect.poll(() => pedidos.length).toBe(1);
+  expect(pedidos[0].procurou_qual_local).toBe("Defensoria");
+  expect(errors).toEqual([]);
+});
+
+test("novo atendido: PJ constituída e Procurou outro local começam sem resposta e são exigidas", async ({ page }) => {
+  const { errors } = await setup(page);
+  await page.goto("/plantao/atendidos-assistidos/novo-atendido");
+  for (const nome of ["PJ Constituída?", "Procurou outro local?"])
+    await expect(page.getByRole("combobox", { name: nome, exact: true })).toHaveText(nome);
+  await expect(page.getByRole("combobox", { name: "Pretende constituir PJ?", exact: true })).toHaveCount(0);
+  await criarAtendido(page);
+  await expect(page.getByText("Selecione se a PJ está constituída", { exact: true })).toBeVisible();
+  await expect(page.getByText("Selecione se procurou outro local", { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("edição: 'Pretende constituir PJ' antigo é apontado junto ao campo e preservado", async ({ page }) => {
+  const { writes, errors } = await setup(page, { atendido: { ...atendido, pretende_constituir_pj: "Aguardando retorno" } });
+  await page.goto("/plantao/atendidos-assistidos/11/editar");
+  await expect(page.getByText("Resposta do cadastro antigo: “Aguardando retorno”. Escolha Sim, Não ou Talvez.")).toBeVisible();
+  await page.locator("[name=nome]").fill("Pessoa revisada");
+  await page.getByRole("button", { name: "Salvar Alterações", exact: true }).first().click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.pretende_constituir_pj).toBe("Aguardando retorno");
   expect(errors).toEqual([]);
 });

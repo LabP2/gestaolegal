@@ -110,6 +110,14 @@
 		restaurar: (dados) => ($formData = { ...$formData, ...dados })
 	});
 
+	// "Pretende constituir PJ" era texto livre: a resposta antiga fica, mas é apontada.
+	const respostaAntigaPretende = $derived(
+		$formData.pretende_constituir_pj &&
+			!['sim', 'nao', 'talvez'].includes($formData.pretende_constituir_pj)
+			? $formData.pretende_constituir_pj
+			: null
+	);
+
 	let showRepresentanteLegal = $derived(
 		$formData.pj_constituida === 'sim' && $formData.repres_legal === false
 	);
@@ -471,6 +479,11 @@
 					]}
 					placeholder="Selecione"
 				/>
+				{#if respostaAntigaPretende}
+					<p class="text-sm text-amber-700" role="note">
+						Resposta do cadastro antigo: “{respostaAntigaPretende}”. Escolha Sim, Não ou Talvez.
+					</p>
+				{/if}
 			{/if}
 		</Card.Content>
 	</Card.Root>

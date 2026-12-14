@@ -72,21 +72,19 @@ const baseAtendidoFormSchema = z
 
 		indicacao_orgao: z.string().max(80, 'Muito longo').nullish(),
 
-		procurou_outro_local: z
-			.enum(['sim', 'nao'], {
-				error: 'Selecione se procurou outro local'
-			})
-			.default('nao'),
+		// Sem resposta pré-selecionada: a pessoa precisa responder (reteste do PR #512).
+		procurou_outro_local: z.enum(['sim', 'nao'], {
+			error: 'Selecione se procurou outro local'
+		}),
 
-		procurou_qual_local: z.string().max(80, 'Muito longo').nullish(),
+		procurou_qual_local: z.string().trim().max(80, 'Muito longo').nullish(),
 
 		obs: z.string().max(1000, 'Observações muito longas').nullish(),
 
-		pj_constituida: z
-			.enum(['sim', 'nao'], {
-				error: 'Selecione se a PJ está constituída'
-			})
-			.default('nao'),
+		// Sem resposta pré-selecionada: a pessoa precisa responder (reteste do PR #512).
+		pj_constituida: z.enum(['sim', 'nao'], {
+			error: 'Selecione se a PJ está constituída'
+		}),
 
 		repres_legal: z.boolean().nullish(),
 
