@@ -2719,10 +2719,10 @@ test('DJEN: monitorados mostram a parte do nome e associam pela variação', asy
     await route.fulfill({ json: { success: true, data: paginaMonitor(items, url) } });
   });
   await page.route('**/api/partes?q=**', route => route.fulfill({ json: { success: true,
-    data: [{ id_parte: 901, id_atendido: null, nome: 'Município Fictício', tipo: 'orgao_publico', sem_triagem: false }] } }));
+    data: [{ id_parte: 901, id_atendido: null, nome: 'Prefeitura Fictícia', tipo: 'orgao_publico', sem_triagem: false }] } }));
   await page.route('**/api/partes/901/nomes', async route => {
     gravados.push(route.request().postDataJSON());
-    items[1].partes = [{ id_parte: 901, nome: 'Município Fictício' }];
+    items[1].partes = [{ id_parte: 901, nome: 'Prefeitura Fictícia' }];
     await route.fulfill({ status: 201, json: { success: true, data: [] } });
   });
   await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte');
@@ -2732,10 +2732,71 @@ test('DJEN: monitorados mostram a parte do nome e associam pela variação', asy
   await expect(lista.getByRole('button', { name: 'Associar a uma parte' })).toHaveCount(1);
   await lista.getByRole('button', { name: 'Associar a uma parte' }).click();
   await lista.getByLabel('Parte para associar a MUNICIPIO FICTICIO').fill('Munic');
-  await lista.getByRole('button', { name: /Município Fictício/ }).click();
-  await expect(lista.getByRole('link', { name: 'Município Fictício' })).toHaveAttribute('href', '/processos/partes/901');
+  await lista.getByRole('button', { name: /Prefeitura Fictícia/ }).click();
+  await expect(lista.getByRole('link', { name: 'Prefeitura Fictícia' })).toHaveAttribute('href', '/processos/partes/901');
   expect(gravados).toEqual([{ nome: 'MUNICIPIO FICTICIO' }]);
   await expect(lista.getByRole('button', { name: 'Associar a uma parte' })).toHaveCount(0);
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN: parte sem atendido sugerida pela origem pede o lado', async ({ page }) => {
+  const state = await acervoSetup(page);
+  state.items[1].numero_processo = '00000000120268130001';
+  state.items[0].partes_sugeridas = [{id_parte:901,id_atendido:null,nome:'Município Fictício',estimada:false}];
+  await page.goto('/djen');
+  await page.getByRole('button',{name:'Revisar',exact:true}).first().click();
+  await expect(page.getByRole('combobox',{name:'Parte da publicação 98001'})).toContainText('Município Fictício');
+  const lado = page.getByRole('combobox',{name:'Lado na publicação 98001'});
+  await expect(lado).toContainText('Escolha o lado');
+  await expect(page.getByRole('button',{name:'Escolha o lado da parte'})).toBeDisabled();
+  await lado.click();
+  await page.getByRole('option',{name:'Adversário'}).click();
+  await page.getByRole('button',{name:'Confirmar parte e importar'}).click();
+  await expect(page.getByRole('link',{name:'Processo #71'})).toBeVisible();
+  expect(state.actions[0].body).toMatchObject({ids:[98001],id_parte:901,lado:'adversario',sem_parte:false});
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN: associar descarta busca antiga e não oferece o mesmo nome principal', async ({ page }) => {
+  const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const items = [{ tipo: 'parte', tribunais: [], ativo: true, automatico: false, ultimo_sucesso: null, unidade_id: 1,
+    id: 1, valor: 'JOSE FICTICIO', partes: [] }];
+  await page.route('**/api/djen/monitoramentos**', route => route.request().url().includes('/logs')
+    ? route.fulfill({ json: { success: true, data: { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } } })
+    : route.fulfill({ json: { success: true, data: paginaMonitor(items, route.request().url()) } }));
+  const pendentes = {};
+  const candidata = (id, nome) => ({ id_parte: id, id_atendido: null, nome, tipo: 'fisica', sem_triagem: false });
+  await page.route('**/api/partes?q=**', route => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    pendentes[q] = () => route.fulfill({ json: { success: true, data: q === 'Maria'
+      ? [candidata(1, 'Maria Fictícia')] : [candidata(2, 'Joana Fictícia'), candidata(3, 'José Fictício')] } });
+  });
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte');
+  await page.getByRole('button', { name: 'Associar a uma parte' }).click();
+  const campo = page.getByLabel('Parte para associar a JOSE FICTICIO');
+  await campo.fill('Maria');
+  await expect.poll(() => !!pendentes.Maria).toBe(true);
+  await campo.fill('Joana');
+  await expect.poll(() => !!pendentes.Joana).toBe(true);
+  // Joana responde antes; a resposta atrasada de Maria não pode substituí-la.
+  await pendentes.Joana();
+  await expect(page.getByRole('button', { name: /Joana Fictícia/ })).toBeEnabled();
+  await pendentes.Maria();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('button', { name: /Maria Fictícia/ })).toHaveCount(0);
+  // Mesmo nome do cadastro (sem acento e caixa): a API recusaria, então não é oferecido.
+  await expect(page.getByRole('button', { name: /José Fictício/ })).toBeDisabled();
+  await expect(page.getByText('mesmo nome do cadastro; não precisa de variação')).toBeVisible();
+  // Fechar invalida a busca em andamento.
+  delete pendentes.Joana;
+  await campo.fill('Joana ');
+  await campo.fill('Joana');
+  await expect.poll(() => !!pendentes.Joana).toBe(true);
+  await page.getByRole('button', { name: 'Associar a uma parte' }).click();
+  await page.getByRole('button', { name: 'Associar a uma parte' }).click();
+  await pendentes.Joana();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('button', { name: /Joana Fictícia/ })).toHaveCount(0);
   expect(state.errors).toEqual([]);
 });
 

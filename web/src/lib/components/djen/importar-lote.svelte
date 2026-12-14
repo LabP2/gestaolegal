@@ -12,6 +12,7 @@
 	import SeletorParte, {
 		chaveEscolha,
 		corpoParte,
+		faltaLado,
 		sugestoesParte,
 		type EscolhaParte
 	} from './seletor-parte.svelte';
@@ -55,13 +56,18 @@
 	let importando = $state(false);
 	const prontas = $derived(
 		linhas.filter(
-			(l) => !feitas.has(l.item.id_djen) && (existente(l.item) || l.escolha !== undefined)
+			(l) =>
+				!feitas.has(l.item.id_djen) &&
+				(existente(l.item) || (l.escolha !== undefined && !faltaLado(l.escolha)))
 		)
 	);
 	const pendentes = $derived(prontas.length);
 	const aguardando = $derived(
 		linhas.filter(
-			(l) => !feitas.has(l.item.id_djen) && !existente(l.item) && l.escolha === undefined
+			(l) =>
+				!feitas.has(l.item.id_djen) &&
+				!existente(l.item) &&
+				(l.escolha === undefined || faltaLado(l.escolha))
 		).length
 	);
 
@@ -173,7 +179,9 @@
 				{ escolha: EscolhaParte | null; existente: boolean; ids: number[] }
 			>();
 			for (const l of prontas) {
-				const chave = existente(l.item) ? 'existente' : chaveEscolha(l.escolha);
+				const chave = existente(l.item)
+					? 'existente'
+					: `${chaveEscolha(l.escolha)}:${l.escolha?.lado ?? ''}`;
 				const grupo = grupos.get(chave) ?? {
 					escolha: l.escolha ?? null,
 					existente: existente(l.item),

@@ -6,7 +6,12 @@ sugestão na importação e a coluna "Parte" da aba Monitorados."""
 from sqlalchemy import insert, update
 
 from gestaolegal.database import session as db
-from gestaolegal.database.tables import djen_publicacao_origens, parte_nomes, partes
+from gestaolegal.database.tables import (
+    auditoria_cadastro,
+    djen_publicacao_origens,
+    parte_nomes,
+    partes,
+)
 from gestaolegal.utils.request_context import contexto_tenant, sem_tenant
 from gestaolegal.utils.tempo import agora_utc
 from gestaolegal.utils.texto import normalizar_chave
@@ -14,7 +19,14 @@ from gestaolegal.utils.texto import normalizar_chave
 from .conftest import TENANT_OUTRO, get_success_data
 from .djen_fixtures import item_djen
 from .test_djen_api import djen, numero_cnj_novo, transporte  # noqa: F401
-from .test_partes_processo import _unico, criar_parte, papeis  # noqa: F401
+from .test_partes_processo import (  # noqa: F401
+    _linhas,
+    _unico,
+    atendido,
+    criar_parte,
+    papeis,
+    processo_sem_caso,
+)
 
 BASE = "/api/djen/monitoramentos"
 
@@ -93,3 +105,59 @@ def test_monitorados_mostram_a_parte_e_associar_grava_a_variacao(
     assert r.status_code == 201, r.get_json()
     oabs = get_success_data(client.get(BASE, headers=auth_headers, query_string={"tipo": "oab"}))["items"]
     assert all("partes" not in m for m in oabs)
+
+
+def _monitor(client, h, grafia):
+    r = client.post(BASE, headers=h, json={"tipo": "parte", "valor": grafia, "tribunais": ["TJMG"]})
+    assert r.status_code == 201, r.get_json()
+    dados = get_success_data(client.get(BASE, headers=h, query_string={"tipo": "parte", "per_page": 100}))
+    return next(m for m in dados["items"] if m["valor"] == " ".join(grafia.split()).upper())
+
+
+def test_nome_principal_resolve_sem_variacao_com_acento_e_caixa(client, auth_headers, djen, transporte):
+    # Parte avulsa e parte ligada a atendido: o nome principal basta.
+    orgao = criar_parte(client, auth_headers, tipo="orgao_publico", nome=_unico("Município Fictício"))["parte"]
+    pessoa = atendido(client, auth_headers, nome=_unico("José Ação Fictício"))
+    url_atendido = f"/api/atendido/{pessoa['id']}/nomes"
+    # Atendido ainda sem parte: variação igual ao nome dá 400 e não cria a parte.
+    r = client.post(url_atendido, json={"nome": pessoa["nome"].upper()}, headers=auth_headers)
+    assert r.status_code == 400, r.get_json()
+    assert _linhas(partes, id_atendido=pessoa["id"]) == []
+    r = client.post(f"/api/partes/{orgao['id']}/nomes", json={"nome": "  " + orgao["nome"].upper()}, headers=auth_headers)
+    assert r.status_code == 400 and _linhas(parte_nomes, id_parte=orgao["id"]) == []
+    # O atendido vira parte (por um processo); o monitor sem acento já mostra os dois.
+    processo_sem_caso(client, auth_headers, [{"id_atendido": pessoa["id"], "lado": "representado"}])
+    [parte_pessoa] = _linhas(partes, id_atendido=pessoa["id"])
+    grafia_orgao = "municipio  ficticio " + orgao["nome"].split()[-1]
+    assert _monitor(client, auth_headers, grafia_orgao)["partes"] == [{"id_parte": orgao["id"], "nome": orgao["nome"]}]
+    assert _monitor(client, auth_headers, normalizar_chave(pessoa["nome"]))["partes"] == [
+        {"id_parte": parte_pessoa["id"], "nome": pessoa["nome"]}
+    ]
+    # E a sugestão da importação pela origem também.
+    _capturar(client, auth_headers, transporte, " ".join(grafia_orgao.split()).upper(), 991003)
+    assert [p["id_parte"] for p in _item(client, auth_headers, 991003)["partes_sugeridas"]] == [orgao["id"]]
+
+
+def test_associar_pelos_dois_caminhos_respeita_papel_e_todas(client, auth_headers, djen, papeis):
+    adv = criar_parte(client, auth_headers, nome=_unico("Firma Fictícia Associada"))["parte"]
+    pessoa = atendido(client, auth_headers)
+    caminhos = {
+        "parte": f"/api/partes/{adv['id']}/nomes",
+        "atendido": f"/api/atendido/{pessoa['id']}/nomes",
+    }
+    todas = {**auth_headers, "X-Unidade-Id": "todas"}
+    for nome, url in caminhos.items():
+        grafia = _unico(f"GRAFIA {nome.upper()}")
+        antes = (len(_linhas(parte_nomes)), len(_linhas(partes)), len(_linhas(auditoria_cadastro)))
+        # Estagiário fora do caso e "Todas as unidades": recusados, nada gravado.
+        assert client.post(url, json={"nome": grafia}, headers=papeis["estag_direito"]["h"]).status_code == 403
+        r = client.post(url, json={"nome": grafia}, headers=todas)
+        assert r.status_code in (400, 403), r.get_json()
+        assert (len(_linhas(parte_nomes)), len(_linhas(partes)), len(_linhas(auditoria_cadastro))) == antes
+        # Orientador associa, com auditoria.
+        r = client.post(url, json={"nome": grafia}, headers=papeis["orient"]["h"])
+        assert r.status_code == 201, r.get_json()
+        [variacao] = [n for n in _linhas(parte_nomes) if n["nome"] == grafia]
+        [registro] = _linhas(auditoria_cadastro, entidade="parte_nome", id_entidade=variacao["id"])
+        assert registro["acao"] == "criar" and registro["origem"] == f"tela_{'partes' if nome == 'parte' else 'atendido'}"
+        assert registro["id_usuario"] == papeis["orient"]["id"]

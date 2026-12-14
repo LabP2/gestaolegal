@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import type { ParteNovaInput } from '#lib/types/index.ts';
+	import type { LadoParte, ParteNovaInput } from '#lib/types/index.ts';
 	import type { AcervoItem } from '#lib/types/djen.ts';
 
 	/** Parte para importar uma publicação; `null` é "importar sem parte". */
@@ -15,7 +15,13 @@
 		variacoes?: string[];
 		/** Sugerida por uma origem deduzida, não registrada na captura. */
 		estimada?: boolean;
+		/** Parte sem atendido sugerida pela origem: o usuário escolhe o lado. */
+		escolherLado?: boolean;
+		lado?: LadoParte;
 	};
+
+	/** Parte escolhida, mas ainda sem o lado que precisa ser escolhido. */
+	export const faltaLado = (e: EscolhaParte | null | undefined) => !!e?.escolherLado && !e.lado;
 
 	/**
 	 * Sugestões para as publicações de um mesmo processo. Primeiro as partes cuja
@@ -28,7 +34,15 @@
 		const atendidosDasPartes = new Set<number>();
 		for (const p of itens.flatMap((i) => i.partes_sugeridas ?? [])) {
 			const estimada = (origem.get(p.id_parte)?.estimada ?? true) && p.estimada;
-			origem.set(p.id_parte, { id_parte: p.id_parte, id_atendido: null, nome: p.nome, estimada });
+			// Adversária ou órgão público também chegam por aqui: o lado não é presumido.
+			const escolherLado = p.id_atendido === null;
+			origem.set(p.id_parte, {
+				id_parte: p.id_parte,
+				id_atendido: null,
+				nome: p.nome,
+				estimada,
+				escolherLado
+			});
 			if (p.id_atendido !== null) atendidosDasPartes.add(p.id_atendido);
 		}
 		const atendidos = new Map<number, EscolhaParte>();
@@ -63,8 +77,8 @@
 			: e.id_parte !== null
 				? { id_parte: e.id_parte }
 				: { id_atendido: e.id_atendido };
-		// shortcut: lado fixo até decidirem se a importação deixa escolher.
-		return { ...parte, lado: 'representado', sem_parte: false };
+		// shortcut: lado fixo, salvo na parte sem atendido sugerida pela origem.
+		return { ...parte, lado: e.lado ?? 'representado', sem_parte: false };
 	}
 </script>
 
@@ -74,7 +88,12 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
-	import { TIPO_PARTE_LABEL, type ParteCandidata, type TipoParte } from '#lib/types/index.ts';
+	import {
+		LADO_PARTE_LABEL,
+		TIPO_PARTE_LABEL,
+		type ParteCandidata,
+		type TipoParte
+	} from '#lib/types/index.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 
 	let {
@@ -325,6 +344,26 @@
 				</Button>
 			</div>
 		</form>
+	{/if}
+	{#if valor?.escolherLado}
+		<Select.Root
+			type="single"
+			value={valor.lado ?? ''}
+			onValueChange={(v) => escolher({ ...valor, lado: v as LadoParte })}
+			{disabled}
+		>
+			<Select.Trigger
+				class="w-full sm:w-72 {valor.lado ? '' : 'border-destructive'}"
+				aria-label={rotulo.replace(/^Parte da/, 'Lado na')}
+			>
+				{valor.lado ? LADO_PARTE_LABEL[valor.lado] : 'Escolha o lado'}
+			</Select.Trigger>
+			<Select.Content>
+				{#each Object.entries(LADO_PARTE_LABEL) as [v, r] (v)}
+					<Select.Item value={v}>{r}</Select.Item>
+				{/each}
+			</Select.Content>
+		</Select.Root>
 	{/if}
 	{#if erro}<p role="alert" class="text-sm text-destructive">{erro}</p>{/if}
 </div>

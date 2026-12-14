@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import type { AcervoItem } from '#lib/types/djen.ts';
-	import SeletorParte, { sugestoesParte, type EscolhaParte } from './seletor-parte.svelte';
+	import SeletorParte, {
+		faltaLado,
+		sugestoesParte,
+		type EscolhaParte
+	} from './seletor-parte.svelte';
 	let {
 		item,
 		ocupado,
@@ -49,15 +53,17 @@
 		/>
 	{/if}
 	<Button
-		disabled={ocupado || (!existente && escolha === undefined)}
+		disabled={ocupado || (!existente && (escolha === undefined || faltaLado(escolha)))}
 		onclick={() => importar(existente ? null : (escolha ?? null))}
 	>
 		{existente
 			? 'Importar publicação'
 			: escolha === undefined
 				? 'Escolha a parte'
-				: escolha
-					? 'Confirmar parte e importar'
-					: 'Importar sem parte'}
+				: faltaLado(escolha)
+					? 'Escolha o lado da parte'
+					: escolha
+						? 'Confirmar parte e importar'
+						: 'Importar sem parte'}
 	</Button>
 </div>

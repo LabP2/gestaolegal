@@ -5,6 +5,7 @@ atendido pela FK. É o único lugar que monta essa leitura; lista e filtro de
 processos usam `nome_projetado` daqui.
 """
 
+import re
 from typing import Any
 
 from sqlalchemy import case, exists, func, insert, null, or_, select, union_all
@@ -501,19 +502,16 @@ class PartesRepository(BaseRepository):
     # --- variações do nome ---------------------------------------------------
 
     def por_variacao(self, grafias: list[str]) -> dict[str, list[dict[str, Any]]]:
-        """Partes ativas do tenant com variação igual a cada grafia, pela chave sem
-        acento nem caixa (`normalizar_chave`). Homônimos ficam todos."""
+        """Partes ativas do tenant cuja variação ou nome principal é igual a cada
+        grafia, pela chave sem acento nem caixa (`normalizar_chave`). Homônimos
+        ficam todos."""
         chaves = {normalizar_chave(g) for g in grafias} - {""}
-        resultado: dict[str, list[dict[str, Any]]] = {c: [] for c in chaves}
+        resultado: dict[str, dict[int, dict[str, Any]]] = {c: {} for c in chaves}
         if not chaves:
-            return resultado
-        stmt = self.escopo(
-            select(
-                parte_nomes.c.nome_normalizado,
-                partes.c.id.label("id_parte"),
-                partes.c.id_atendido,
-                nome_projetado.label("nome"),
-            )
+            return {}
+        colunas = (partes.c.id.label("id_parte"), partes.c.id_atendido, nome_projetado.label("nome"))
+        pelas_variacoes = self.escopo(
+            select(parte_nomes.c.nome_normalizado.label("chave"), *colunas)
             .select_from(
                 self._junta_atendido(
                     parte_nomes.join(
@@ -522,16 +520,30 @@ class PartesRepository(BaseRepository):
                     )
                 )
             )
-            .where(parte_nomes.c.nome_normalizado.in_(chaves), partes.c.ativo.is_(True))
-            .order_by(nome_projetado, partes.c.id),
+            .where(parte_nomes.c.nome_normalizado.in_(chaves), partes.c.ativo.is_(True)),
             parte_nomes,
         )
-        for row in self.session.execute(stmt).mappings():
-            dados = dict(row)
-            lista = resultado.setdefault(dados.pop("nome_normalizado"), [])
-            if all(p["id_parte"] != dados["id_parte"] for p in lista):
-                lista.append(dados)
-        return resultado
+        # O nome principal não tem coluna normalizada: o LIKE troca por "_" as
+        # letras que podem ter acento (e os curingas) e o Python confere a chave.
+        # shortcut: nome cuja chave muda de tamanho (ß → ss) não casa; basta para nomes em português.
+        padroes = {re.sub(r"[aeioucny%_\\]", "_", c) for c in chaves}
+        pelo_nome = self.escopo(
+            select(*colunas)
+            .select_from(self._junta_atendido())
+            .where(partes.c.ativo.is_(True), or_(*(nome_projetado.like(x) for x in padroes))),
+            partes,
+        )
+        linhas = [dict(r) for r in self.session.execute(pelas_variacoes).mappings()]
+        for r in self.session.execute(pelo_nome).mappings():
+            linhas.append({**r, "chave": normalizar_chave(r["nome"])})
+        for dados in linhas:
+            chave = dados.pop("chave")
+            if chave in resultado:
+                resultado[chave].setdefault(dados["id_parte"], dados)
+        return {
+            c: sorted(v.values(), key=lambda p: (p["nome"] or "", p["id_parte"]))
+            for c, v in resultado.items()
+        }
 
     def nomes(self, id_parte: int) -> list[dict[str, Any]]:
         stmt = self.escopo(
