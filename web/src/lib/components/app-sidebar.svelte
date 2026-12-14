@@ -150,7 +150,7 @@
 					url: '/djen'
 				},
 				{
-					title: 'Monitoramento',
+					title: 'Busca e monitoramento',
 					url: '/djen/monitoramento',
 					roles: ['admin', 'prof', 'orient']
 				},

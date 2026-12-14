@@ -123,7 +123,7 @@
 <div class="space-y-6">
 	<div class="space-y-2">
 		<Button variant="ghost" size="sm" href="/djen/monitoramento" class="-ml-2">
-			<ArrowLeft /> Monitoramento do DJEN
+			<ArrowLeft /> Busca e monitoramento
 		</Button>
 		<h1 class="text-2xl font-semibold">Execuções do monitoramento</h1>
 		<p class="text-muted-foreground">

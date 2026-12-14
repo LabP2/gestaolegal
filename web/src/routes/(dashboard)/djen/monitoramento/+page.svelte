@@ -2,207 +2,267 @@
 	import { formatDateOnly, formatInstanteBrasilia } from '#lib/utils/date.ts';
 	import { formatarCnj, mascararCnjParcial } from '#lib/utils/cnj.ts';
 	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
+	import Abas from '#lib/components/abas.svelte';
 	import { api } from '#lib/api-client.ts';
 	import { definirUnidadeAtiva } from '#lib/stores/unidade.ts';
-	import { goto, refreshAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import FiltrosBusca from '#lib/components/djen/filtros-busca.svelte';
+	import DateRangePicker from '#lib/components/date-range-picker.svelte';
 	import Search from '@lucide/svelte/icons/search';
 	import CircleHelp from '@lucide/svelte/icons/circle-help';
 	import History from '@lucide/svelte/icons/history';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { BUSCA_PARTE_MAX_DIAS } from '#lib/types/index.ts';
-	import BuscaParte from '#lib/components/djen/busca-parte.svelte';
 	import AjudaBotao from '#lib/components/djen/ajuda-botao.svelte';
 	import { MAX_TRIBUNAIS } from '#lib/utils/tribunais-djen.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
+	import {
+		buscarPorJanelas,
+		erroPeriodoBusca,
+		janelasBusca,
+		periodoPadraoBusca,
+		proximaVarredura,
+		resumoBuscaDjen,
+		somar,
+		type ResultadoBusca,
+		type ResumoBusca
+	} from '#lib/utils/djen-busca.ts';
 	import { toast } from 'svelte-sonner';
 	import Paginacao from '#lib/components/paginacao.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import type { Monitoramento, LogsMonitoramento, PaginaMonitoramentos } from '#lib/types/djen.ts';
 	import type { PageProps } from './$types';
 	let { data }: PageProps = $props();
-	const abas = [
-		{ id: 'oab', nome: 'OAB' },
-		{ id: 'parte', nome: 'Nome da Parte' },
-		{ id: 'processo', nome: 'Número do Processo' },
+
+	const ABAS = [
+		{ id: 'buscar', nome: 'Buscar agora' },
+		{ id: 'monitorados', nome: 'Monitorados' },
 		{ id: 'logs', nome: 'Logs de varredura' }
 	];
-	const aba = $derived(page.url.searchParams.get('aba') || 'oab');
+	const TIPOS = [
+		{ id: 'parte', nome: 'Nome da parte' },
+		{ id: 'oab', nome: 'OAB' },
+		{ id: 'processo', nome: 'Número do processo' }
+	];
+	type Tipo = Monitoramento['tipo'];
+	const aba = $derived(data.aba);
+	const tipo = $derived(data.tipo);
+	// Trocar de aba ou de tipo volta à primeira página e limpa o que foi preenchido.
+	function urlCom(valores: Record<string, string>) {
+		const url = new URL(page.url.href);
+		for (const chave of ['page', 'valor', 'tribunal']) url.searchParams.delete(chave);
+		for (const [chave, v] of Object.entries(valores)) url.searchParams.set(chave, v);
+		if (url.searchParams.get('aba') === 'buscar') url.searchParams.delete('aba');
+		return url.pathname + url.search;
+	}
+	function urlBusca(item: Monitoramento) {
+		const p = new URLSearchParams({ tipo: item.tipo, valor: item.valor });
+		item.tribunais.forEach((t) => p.append('tribunal', t));
+		return `/djen/monitoramento?${p}`;
+	}
+	const unidadeNome = (id: number) =>
+		data.me.unidades?.find((u) => u.id === id)?.nome || `Unidade ${id}`;
+	const agendamentoLigado = $derived(data.logs.agendamento?.habilitado !== false);
+	const MENSAGEM_TETO =
+		'O DJEN devolve no máximo 10 mil resultados por consulta e esse teto foi atingido: parte das publicações pode ter ficado de fora. Reduza o período.';
+	let ajudaAberta = $state(false);
+	let ocupado = $state(false);
+	let buscaEmAndamento = $state<string | null>(null);
+
+	// --- Buscar agora --------------------------------------------------------
 	type ModoProcesso = 'historico' | 'periodo';
 	const MODOS: Record<ModoProcesso, string> = {
 		historico: 'Histórico disponível',
 		periodo: 'Só um período'
 	};
 	let modoProcesso = $state<ModoProcesso>('historico');
-	const historicoProcesso = $derived(aba === 'processo' && modoProcesso === 'historico');
-	// Aviso persistente: o toast some, e o teto quer dizer cobertura não confirmada.
-	let tetoAtingido = $state(false);
-	type ResultadoBusca = {
-		status: string;
-		encontradas: number;
-		vinculadas: number;
-		teto_atingido?: boolean;
-	};
 	let valor = $state('');
 	let tribunais = $state<string[]>([]);
-	let ocupado = $state(false);
-	let ajudaAberta = $state(false);
-	let parteOcupada = $state(false);
-	const bloqueado = $derived(ocupado || parteOcupada);
-	let buscaEmAndamento = $state<string | null>(null);
-	let de = $state(new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA'));
-	let ate = $state(new Date().toLocaleDateString('en-CA'));
-	let logs = $state<LogsMonitoramento>({
-		items: [],
-		total: 0,
-		page: 1,
-		per_page: 30,
-		retencao_dias: 90
-	});
-	let status = $state('todos');
-	let origem = $state('todos');
-	let modo = $state('todos');
-	let logDe = $state('');
-	let logAte = $state('');
-	let logUnidade = $state<number | undefined>(undefined);
+	const padrao = periodoPadraoBusca();
+	let de = $state(padrao.de);
+	let ate = $state(padrao.ate);
+	type Resumo = ResumoBusca & {
+		tipo: Tipo;
+		valor: string;
+		tribunais: string[];
+		historico: boolean;
+	};
+	let resumo = $state<Resumo | null>(null);
+	// "Buscar agora" de um item monitorado chega pela URL, já preenchido.
 	$effect(() => {
-		logs = data.logs;
+		const p = page.url.searchParams;
+		const v = p.get('valor') ?? '';
+		valor = data.tipo === 'processo' ? mascararCnjParcial(v) : v;
+		tribunais = p.getAll('tribunal');
+		resumo = null;
 	});
-	const itens = $derived(data.monitoramentos.items);
-	const tipoAba = $derived(aba as Monitoramento['tipo']);
-	const totalAtivos = $derived(data.monitoramentos.ativos[tipoAba] ?? 0);
-	const totalGeral = $derived(
-		Object.values(data.monitoramentos.totais).reduce((soma, n) => soma + n, 0)
-	);
-	// "Buscar todos" cobre todos os itens ativos da aba, não só a página exibida.
-	async function ativosDaAba() {
-		const lista: Monitoramento[] = [];
-		for (let pagina = 1; ; pagina++) {
-			const r = await api.get<PaginaMonitoramentos>(
-				`djen/monitoramentos?tipo=${aba}&ativo=true&per_page=100&page=${pagina}`
-			);
-			lista.push(...r.items);
-			if (!r.items.length || pagina * r.per_page >= r.total) return lista;
-		}
+	const historico = $derived(tipo === 'processo' && modoProcesso === 'historico');
+	const erroPeriodo = $derived(historico ? '' : erroPeriodoBusca(de, ate));
+	const ROTULO_ITEM: Record<Tipo, string> = {
+		parte: 'este nome',
+		oab: 'esta OAB',
+		processo: 'este processo'
+	};
+
+	function linkAcervo(r: Resumo) {
+		const filtro =
+			r.tipo === 'parte'
+				? ['nome_parte', r.valor]
+				: r.tipo === 'oab'
+					? ['oab', r.valor]
+					: ['numero_processo', r.valor.replace(/\D/g, '')];
+		return `/djen?${new URLSearchParams([filtro])}`;
 	}
-	type Filtros = { tribunais: string[]; de: string; ate: string; modo: ModoProcesso };
-	function corpo(
-		item?: Monitoramento,
-		f: Filtros = { tribunais: [...tribunais], de, ate, modo: modoProcesso }
-	) {
-		const tipo = item?.tipo || aba;
-		const base = {
-			tipo,
-			valor: item?.valor || valor,
-			...(item ? { unidade_id: item.unidade_id } : {})
-		};
-		if (tipo === 'processo' && f.modo === 'historico') return { ...base, historico_completo: true };
-		// Processo não leva tribunal: o CNJ não limita quais tribunais publicam sobre ele.
-		return { ...base, tribunais: tipo === 'processo' ? [] : f.tribunais, de: f.de, ate: f.ate };
-	}
-	const resumoLote = $derived(
-		[
-			`${totalAtivos} ${totalAtivos === 1 ? 'item ativo' : 'itens ativos'}`,
-			historicoProcesso
-				? 'histórico disponível no DJEN'
-				: `período de ${formatDateOnly(de)} a ${formatDateOnly(ate)}`,
-			aba !== 'processo' && tribunais.length ? tribunais.join(', ') : 'todos os tribunais'
-		].join(' · ')
-	);
-	const MENSAGEM_TETO =
-		'O DJEN devolve no máximo 10 mil resultados por consulta e esse teto foi atingido: parte das publicações pode ter ficado de fora. Reduza o período.';
-	async function cadastrar() {
+
+	// `repetir`: só as janelas que falharam na busca anterior.
+	async function buscar(event?: SubmitEvent, repetir?: [string, string][]) {
+		event?.preventDefault();
+		const alvo = repetir && resumo ? resumo.valor : valor.trim();
+		if (ocupado || !alvo || erroPeriodo) return;
+		const tribunaisBusca = tipo === 'processo' ? [] : [...tribunais];
 		ocupado = true;
+		resumo = null;
+		let total: ResumoBusca;
 		try {
-			await api.post('djen/monitoramentos', corpo());
-			toast.success('Item adicionado ao monitoramento');
-			valor = '';
-			await refreshAll();
-		} catch (e) {
-			toast.error(mensagemDeErro(e, 'Não foi possível cadastrar'));
-		} finally {
-			ocupado = false;
-		}
-	}
-	async function buscar(item?: Monitoramento) {
-		if (bloqueado) return;
-		const pedido = corpo(item);
-		const numeroConsultado = pedido.valor.replace(/\D/g, '');
-		ocupado = true;
-		buscaEmAndamento =
-			('historico_completo' in pedido ? 'todo o histórico de ' : '') + formatarCnj(pedido.valor);
-		try {
-			const resultado = await api.post<ResultadoBusca[]>('djen/monitoramentos/buscar', pedido);
-			tetoAtingido = resultado.some((r) => r.teto_atingido);
-			const n = resultado.reduce((total, r) => total + r.encontradas, 0);
-			const vinculadas = resultado.reduce((total, r) => total + (r.vinculadas ?? 0), 0);
-			if (n === 0 && resultado.some((r) => r.status === 'erro'))
+			if (historico) {
+				buscaEmAndamento = `todo o histórico de ${formatarCnj(alvo)}`;
+				total = { encontradas: 0, novas: 0, vinculadas: 0, falhas: [], teto: false, erro: false };
+				try {
+					const r = await api.post<ResultadoBusca[]>('djen/monitoramentos/buscar', {
+						tipo,
+						valor: alvo,
+						historico_completo: true
+					});
+					somar(total, r);
+					total.erro ||= r.some((x) => x.status !== 'ok') && total.encontradas === 0;
+					if (r.some((x) => x.status !== 'ok')) total.falhas.push(['', '']);
+				} catch (e) {
+					total.erro = true;
+					toast.error(mensagemDeErro(e, 'Não foi possível consultar'));
+				}
+			} else {
+				const fila = repetir ?? janelasBusca(de, ate);
+				total = await buscarPorJanelas(
+					{ tipo, valor: alvo, tribunais: tribunaisBusca },
+					fila,
+					(indice, [inicio, fim]) =>
+						(buscaEmAndamento = `${formatarCnj(alvo)}, período ${indice + 1} de ${fila.length}: ${formatDateOnly(inicio)} a ${formatDateOnly(fim)}`),
+					([inicio], e) =>
+						toast.error(mensagemDeErro(e, `Falha no período de ${formatDateOnly(inicio)}.`))
+				);
+			}
+			resumo = { ...total, tipo, valor: alvo, tribunais: tribunaisBusca, historico };
+			if (total.erro && total.encontradas === 0)
 				toast.error(
 					'Não foi possível consultar o DJEN. Tente novamente; o motivo está em Logs de varredura.'
 				);
-			else if (tetoAtingido) toast.warning(MENSAGEM_TETO);
-			else if (resultado.some((r) => r.status !== 'ok'))
-				toast.warning(`Busca incompleta. ${n} resultados recebidos. Consulte os logs.`);
-			else
-				toast.success(
-					`Busca concluída: ${n} resultados salvos; ${vinculadas} publicação(ões) vinculada(s) automaticamente.`
+			else if (total.falhas.length)
+				toast.warning(
+					`Busca incompleta. ${total.encontradas} resultados recebidos. Consulte os logs.`
 				);
-			if (pedido.tipo === 'processo' && resultado.every((r) => r.status === 'ok')) {
-				if (item) definirUnidadeAtiva(item.unidade_id);
-				await goto(`/djen?numero_processo=${encodeURIComponent(numeroConsultado)}`, {
-					refreshAll: true
-				});
-			} else {
-				await refreshAll();
-			}
-		} catch (e) {
-			toast.error(mensagemDeErro(e, 'Não foi possível consultar'));
 		} finally {
 			ocupado = false;
 			buscaEmAndamento = null;
 		}
 	}
-	async function buscarTodos() {
-		if (bloqueado || !totalAtivos) return;
+
+	// Monitorar nome pede tribunal; OAB e processo são monitorados em todos.
+	let monitorando = $state(false);
+	let tribunaisMonitor = $state<string[]>([]);
+	let tentouMonitorar = $state(false);
+	function pedirMonitoramento(r: Resumo) {
+		if (r.tipo !== 'parte') return monitorar(r, []);
+		tribunaisMonitor = [...r.tribunais];
+		tentouMonitorar = false;
+		monitorando = true;
+	}
+	async function monitorar(r: Resumo, lista: string[]) {
+		if (r.tipo === 'parte' && !lista.length) {
+			tentouMonitorar = true;
+			return;
+		}
 		ocupado = true;
-		// Congela a lista e os filtros: mudanças na tela não alteram o lote em curso.
-		const filtros: Filtros = { tribunais: [...tribunais], de, ate, modo: modoProcesso };
-		let fila: ReturnType<typeof corpo>[];
 		try {
-			fila = (await ativosDaAba()).map((item) => corpo(item, filtros));
+			await api.post('djen/monitoramentos', { tipo: r.tipo, valor: r.valor, tribunais: lista });
+			toast.success(`${formatarCnj(r.valor)} passa a ser monitorado no DJEN`);
+			monitorando = false;
+			await refreshAll();
+		} catch (e) {
+			toast.error(mensagemDeErro(e, 'Não foi possível monitorar'));
+		} finally {
+			ocupado = false;
+		}
+	}
+
+	// --- Monitorados ---------------------------------------------------------
+	const itens = $derived(data.monitoramentos.items);
+	const totalAtivos = $derived(data.monitoramentos.ativos[tipo] ?? 0);
+	let loteDe = $state(new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA'));
+	let loteAte = $state(new Date().toLocaleDateString('en-CA'));
+	// Cobre todos os itens ativos do tipo, não só a página exibida.
+	async function ativosDoTipo() {
+		const lista: Monitoramento[] = [];
+		for (let pagina = 1; ; pagina++) {
+			const r = await api.get<PaginaMonitoramentos>(
+				`djen/monitoramentos?tipo=${tipo}&ativo=true&per_page=100&page=${pagina}`
+			);
+			lista.push(...r.items);
+			if (!r.items.length || pagina * r.per_page >= r.total) return lista;
+		}
+	}
+	// Cada item usa a própria unidade; nomes, os tribunais cadastrados neles.
+	function pedidoLote(item: Monitoramento, de: string, ate: string) {
+		const base = { tipo: item.tipo, valor: item.valor, unidade_id: item.unidade_id };
+		if (item.tipo === 'processo') return { ...base, historico_completo: true };
+		return { ...base, tribunais: item.tipo === 'parte' ? item.tribunais : [], de, ate };
+	}
+	let tetoLote = $state(false);
+	async function buscarTodos() {
+		if (ocupado || !totalAtivos) return;
+		ocupado = true;
+		const [de, ate] = [loteDe, loteAte];
+		let fila: Monitoramento[];
+		try {
+			fila = await ativosDoTipo();
 		} catch (e) {
 			toast.error(mensagemDeErro(e, 'Não foi possível carregar os itens ativos'));
 			ocupado = false;
 			return;
 		}
-		let encontradas = 0;
-		let vinculadas = 0;
+		const total: ResumoBusca = {
+			encontradas: 0,
+			novas: 0,
+			vinculadas: 0,
+			falhas: [],
+			teto: false,
+			erro: false
+		};
 		let falhas = 0;
-		tetoAtingido = false;
 		try {
-			for (const [indice, pedido] of fila.entries()) {
-				buscaEmAndamento = `item ${indice + 1} de ${fila.length}: ${formatarCnj(pedido.valor)}`;
+			for (const [indice, item] of fila.entries()) {
+				buscaEmAndamento = `item ${indice + 1} de ${fila.length}: ${formatarCnj(item.valor)}`;
 				try {
-					const resultados = await api.post<ResultadoBusca[]>('djen/monitoramentos/buscar', pedido);
-					if (resultados.some((r) => r.teto_atingido)) tetoAtingido = true;
-					encontradas += resultados.reduce((n, r) => n + r.encontradas, 0);
-					vinculadas += resultados.reduce((n, r) => n + (r.vinculadas ?? 0), 0);
-					if (resultados.some((r) => r.status !== 'ok')) falhas++;
+					const r = await api.post<ResultadoBusca[]>(
+						'djen/monitoramentos/buscar',
+						pedidoLote(item, de, ate)
+					);
+					somar(total, r);
+					if (r.some((x) => x.status !== 'ok')) falhas++;
 				} catch {
 					falhas++;
 				}
 			}
-			const resumo = `${fila.length} itens consultados: ${encontradas} resultados recebidos; ${vinculadas} publicações vinculadas automaticamente.`;
-			if (tetoAtingido) toast.warning(`${resumo} ${MENSAGEM_TETO}`);
+			tetoLote = total.teto;
+			const texto = `${fila.length} itens consultados. ${resumoBuscaDjen(total, [])}`;
+			if (total.teto) toast.warning(`${texto} ${MENSAGEM_TETO}`);
 			else if (falhas)
 				toast.warning(
-					`${resumo} ${falhas} item(ns) com falha ou consulta incompleta. Consulte os logs e tente novamente.`
+					`${texto} ${falhas} item(ns) com falha ou consulta incompleta. Consulte os logs e tente novamente.`
 				);
-			else toast.success(resumo);
+			else toast.success(texto);
 			await refreshAll();
 		} catch (e) {
 			toast.error(mensagemDeErro(e, 'Não foi possível atualizar a lista após a busca'));
@@ -211,7 +271,6 @@
 			buscaEmAndamento = null;
 		}
 	}
-
 	async function alterar(item: Monitoramento, remover = false) {
 		ocupado = true;
 		try {
@@ -227,6 +286,34 @@
 			ocupado = false;
 		}
 	}
+	// A busca manual não conta como varredura: o texto diz o que a rotina já fez e quando volta.
+	function situacaoVarredura(item: Monitoramento) {
+		if (!item.ativo) return 'Pausado: fica fora da varredura automática';
+		const ultima = item.ultimo_sucesso
+			? `Última varredura automática: ${formatDateOnly(item.ultimo_sucesso)}`
+			: 'Ainda sem varredura automática';
+		return agendamentoLigado
+			? `${ultima} · Próxima: ${proximaVarredura()}`
+			: `${ultima} · Varredura automática desligada neste ambiente`;
+	}
+
+	// --- Logs ----------------------------------------------------------------
+	let logs = $state<LogsMonitoramento>({
+		items: [],
+		total: 0,
+		page: 1,
+		per_page: 30,
+		retencao_dias: 90
+	});
+	$effect(() => {
+		logs = data.logs;
+	});
+	let status = $state('todos');
+	let origem = $state('todos');
+	let modo = $state('todos');
+	let logDe = $state('');
+	let logAte = $state('');
+	let logUnidade = $state<number | undefined>(undefined);
 	async function filtrarLogs(pagina = 1) {
 		ocupado = true;
 		try {
@@ -247,10 +334,11 @@
 			ocupado = false;
 		}
 	}
-	function unidadeNome(id: number) {
-		return data.me.unidades?.find((u) => u.id === id)?.nome || `Unidade ${id}`;
-	}
 </script>
+
+<svelte:head>
+	<title>Busca e monitoramento do DJEN - Gestão Legal</title>
+</svelte:head>
 
 {#if buscaEmAndamento !== null}
 	<ProgressoBusca detalhe={`Consultando ${buscaEmAndamento} e salvando as publicações.`} />
@@ -259,11 +347,11 @@
 <div class="space-y-6">
 	<div>
 		<div class="flex flex-wrap items-center gap-2">
-			<h1 class="text-2xl font-semibold">Monitoramento do DJEN</h1>
+			<h1 class="text-2xl font-semibold">Busca e monitoramento</h1>
 			<Button
 				variant="ghost"
 				size="icon"
-				aria-label="Ajuda sobre o monitoramento"
+				aria-label="Ajuda sobre busca e monitoramento"
 				title="Ajuda"
 				onclick={() => (ajudaAberta = true)}
 			>
@@ -274,150 +362,198 @@
 			</Button>
 		</div>
 		<p class="text-muted-foreground">
-			Rotina diária: 04h ({data.logs.agendamento?.janela_dias ?? 7} dias), 10h e 16h ({data.logs
-				.agendamento?.janela_diurna_dias ?? 3} dias), horário de Brasília. As buscas preservam as decisões
-			anteriores.
+			Varredura automática diária: 04h ({data.logs.agendamento?.janela_dias ?? 7} dias), 10h e 16h ({data
+				.logs.agendamento?.janela_diurna_dias ?? 3} dias), horário de Brasília. As buscas preservam as
+			decisões anteriores.
 		</p>
 	</div>
-	{#if data.logs.agendamento?.habilitado === false}
+	{#if !agendamentoLigado}
 		<p class="rounded-lg border bg-muted p-3 text-sm">
 			O monitoramento automático está desligado neste ambiente. As buscas manuais continuam
 			disponíveis.
 		</p>
 	{/if}
 
-	<nav aria-label="Tipos de monitoramento" class="flex flex-wrap gap-2 border-b pb-3">
-		{#each abas as item}<Button
-				variant={aba === item.id ? 'default' : 'outline'}
-				href={`/djen/monitoramento?aba=${item.id}`}
-			>
-				{item.nome}
-			</Button>{/each}
-	</nav>
-	{#if aba !== 'logs'}
-		{#if aba === 'parte'}<BuscaParte
-				data={{ me: data.me }}
-				monitoramento
-				ocupadoExterno={ocupado}
-				onOcupado={(valor) => (parteOcupada = valor)}
-				onFiltros={(f) => {
-					de = f.de;
-					ate = f.ate;
-					tribunais = f.tribunais;
-				}}
-			/>{:else}
-			<div class="space-y-6">
-				<div>
-					<p class="text-muted-foreground">
-						Todas as publicações recebidas são salvas no acervo, mesmo sem importação ou
-						classificação.
-					</p>
+	<Abas
+		itens={ABAS}
+		atual={aba}
+		rotulo="Seções do DJEN"
+		testid="abas-monitoramento"
+		href={(id) => urlCom({ aba: id })}
+	/>
+
+	{#if aba === 'buscar'}
+		<Abas
+			itens={TIPOS}
+			atual={tipo}
+			rotulo="Buscar por"
+			href={(id) => urlCom({ aba: 'buscar', tipo: id })}
+		/>
+		<form class="space-y-4 rounded-lg border bg-card p-6" onsubmit={buscar}>
+			<p class="text-sm text-muted-foreground">
+				Consulta o DJEN uma vez, sem cadastrar nada. O que vier vai para o acervo da unidade ativa.
+			</p>
+			<div class="flex flex-wrap items-end gap-3">
+				<div class="w-full min-w-0 flex-1 sm:min-w-72">
+					<label for="busca-valor" class="mb-1 block text-sm font-medium">
+						{tipo === 'parte' ? 'Nome da parte' : tipo === 'oab' ? 'OAB (número/UF)' : 'Número CNJ'}
+					</label>
+					<Input
+						id="busca-valor"
+						maxlength={tipo === 'parte' ? 150 : undefined}
+						bind:value={
+							() => valor, (v: string) => (valor = tipo === 'processo' ? mascararCnjParcial(v) : v)
+						}
+						placeholder={tipo === 'oab'
+							? '123456/MG'
+							: tipo === 'processo'
+								? '0000000-00.0000.0.00.0000'
+								: 'Como aparece nas publicações'}
+					/>
 				</div>
-				<form
-					class="space-y-4 rounded-lg border bg-card p-6"
-					onsubmit={(event) => {
-						event.preventDefault();
-						if (valor.trim()) void buscar();
-					}}
-				>
-					<div class="flex flex-wrap items-end gap-3">
-						<div class="w-full min-w-0 flex-1 sm:min-w-72">
-							<label for="monitoramento-item" class="mb-1 block text-sm font-medium">
-								{aba === 'oab' ? 'OAB (número/UF)' : 'Número CNJ'}
-							</label>
-							<Input
-								id="monitoramento-item"
-								bind:value={
-									() => valor, (v: string) => (valor = aba === 'oab' ? v : mascararCnjParcial(v))
-								}
-								placeholder={aba === 'oab' ? '123456/MG' : '0000000-00.0000.0.00.0000'}
-							/>
-						</div>
-						{#if aba === 'processo'}<div>
-								<span class="mb-1 block text-sm font-medium">Modo da busca</span>
-								<Select.Root type="single" bind:value={modoProcesso}>
-									<Select.Trigger class="w-52" aria-label="Modo da busca">
-										{MODOS[modoProcesso]}
-									</Select.Trigger>
-									<Select.Content>
-										{#each Object.entries(MODOS) as [id, nome] (id)}<Select.Item value={id}>
-												{nome}
-											</Select.Item>{/each}
-									</Select.Content>
-								</Select.Root>
-							</div>{/if}
-						<div class="flex items-center gap-1">
-							<Button type="submit" disabled={bloqueado || !valor.trim()}>
-								<Search class="mr-2 h-4 w-4" />{buscaEmAndamento ? 'Consultando…' : 'Buscar agora'}
-							</Button>
-							<AjudaBotao
-								acao="Buscar agora"
-								texto={aba === 'oab'
-									? `Consulta só a OAB digitada, no período (máximo de ${BUSCA_PARTE_MAX_DIAS} dias) e nos tribunais escolhidos.`
-									: `Consulta só o processo digitado, em todos os tribunais. “Histórico disponível” traz todo o histórico dele no DJEN, sem filtro de data; “Só um período” traz apenas o período escolhido (máximo de ${BUSCA_PARTE_MAX_DIAS} dias).`}
-							/>
-						</div>
-					</div>
-					<div class="flex flex-wrap items-end gap-3">
-						<FiltrosBusca
-							bind:de
-							bind:ate
-							bind:tribunais
-							unidades={data.me.unidades}
-							comTribunais={aba !== 'processo'}
-							comPeriodo={!historicoProcesso}
-						/>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={bloqueado || !valor.trim()}
-							onclick={cadastrar}
-						>
-							Adicionar ao monitoramento
-						</Button>
-					</div>
-					<p class="text-xs text-muted-foreground">
-						{#if aba === 'oab'}Período de até {BUSCA_PARTE_MAX_DIAS} dias, contando início e fim, e até
-							{MAX_TRIBUNAIS} tribunais por busca. Sem tribunal marcado, busca em todos. Na rotina automática,
-							OABs consultam todos os tribunais.{:else}O processo é consultado em todos os
-							tribunais: o CNJ não limita quais tribunais publicam sobre ele. O CNJ da lista abre os
-							detalhes quando há um processo cadastrado na mesma unidade.{/if}
-					</p>
-				</form>
-			</div>
-		{/if}
-		<section class="space-y-3 rounded-lg border bg-card p-6">
-			<div class="flex flex-wrap items-center gap-2">
-				<h2 class="text-lg font-semibold">Itens monitorados</h2>
-				<Badge variant="secondary" title="Itens monitorados nesta aba">
-					{data.monitoramentos.total}
-				</Badge>
-				<span class="text-sm text-muted-foreground">
-					{totalAtivos} ativos · {totalGeral} em todas as abas
-				</span>
-				<div class="flex items-center gap-1 sm:ml-auto">
-					<Button variant="outline" disabled={bloqueado || !totalAtivos} onclick={buscarTodos}>
-						Buscar itens ativos desta aba
+				{#if tipo === 'processo'}<div>
+						<span class="mb-1 block text-sm font-medium">Modo da busca</span>
+						<Select.Root type="single" bind:value={modoProcesso}>
+							<Select.Trigger class="w-52" aria-label="Modo da busca">
+								{MODOS[modoProcesso]}
+							</Select.Trigger>
+							<Select.Content>
+								{#each Object.entries(MODOS) as [id, nome] (id)}<Select.Item value={id}>
+										{nome}
+									</Select.Item>{/each}
+							</Select.Content>
+						</Select.Root>
+					</div>{/if}
+				<div class="flex items-center gap-1">
+					<Button type="submit" disabled={ocupado || !valor.trim() || !!erroPeriodo}>
+						<Search class="mr-2 h-4 w-4" />{buscaEmAndamento ? 'Consultando…' : 'Buscar agora'}
 					</Button>
 					<AjudaBotao
-						acao="Buscar itens ativos desta aba"
-						texto={aba === 'processo'
-							? 'Consulta, um por um, todos os processos ativos desta aba, em todos os tribunais, no modo de busca escolhido no formulário.'
-							: `Consulta, um por um, todos os itens ativos desta aba, usando o mesmo período (máximo de ${BUSCA_PARTE_MAX_DIAS} dias) e os tribunais do formulário.`}
+						acao="Buscar agora"
+						texto={tipo === 'processo'
+							? '“Histórico disponível” traz todo o histórico do processo no DJEN, sem filtro de data; “Só um período” traz apenas o período escolhido. O processo é consultado em todos os tribunais.'
+							: `Consulta ${tipo === 'oab' ? 'a OAB digitada' : 'o nome digitado'} no período e nos tribunais escolhidos. Períodos longos são consultados de ${BUSCA_PARTE_MAX_DIAS} em ${BUSCA_PARTE_MAX_DIAS} dias.`}
+					/>
+				</div>
+			</div>
+			<div class="flex flex-wrap items-end gap-3">
+				{#if !historico}
+					<div>
+						<label for="busca-de" class="mb-1 block text-sm font-medium">De</label>
+						<Input id="busca-de" type="date" bind:value={de} disabled={ocupado} />
+					</div>
+					<div>
+						<label for="busca-ate" class="mb-1 block text-sm font-medium">Até</label>
+						<Input id="busca-ate" type="date" bind:value={ate} disabled={ocupado} />
+					</div>
+				{/if}
+				<FiltrosBusca
+					id="busca"
+					bind:de
+					bind:ate
+					bind:tribunais
+					unidades={data.me.unidades}
+					comPeriodo={false}
+					comTribunais={tipo !== 'processo'}
+				/>
+			</div>
+			{#if erroPeriodo}<p class="text-sm text-destructive" role="alert">{erroPeriodo}</p>{/if}
+			<p class="text-xs text-muted-foreground">
+				{#if tipo === 'processo'}O processo é consultado em todos os tribunais: o CNJ não limita
+					quais tribunais publicam sobre ele.{:else}Período de até dois anos e até {MAX_TRIBUNAIS} tribunais
+					por busca. Sem tribunal marcado, busca em todos.{/if}
+				{#if tipo === 'parte'}Para ver cada publicação e importar para processos, use a
+					<a class="underline" href="/djen/busca-parte">busca com importação</a>.{/if}
+			</p>
+			{#if resumo}
+				{@const r = resumo}
+				<div class="space-y-2 rounded-md border p-3 text-sm" role="status">
+					<p>{resumoBuscaDjen(r, r.tribunais)}</p>
+					{#if r.teto}<p
+							role="alert"
+							class="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+						>
+							{MENSAGEM_TETO}
+						</p>{/if}
+					{#if r.falhas.length && !r.historico}
+						<p class="text-destructive">
+							{r.falhas.length === 1 ? 'Este período falhou' : 'Estes períodos falharam'} ou vieram incompletos:
+						</p>
+						<ul class="list-disc pl-5 text-destructive" aria-label="Períodos com falha">
+							{#each r.falhas as [inicio, fim] (inicio)}
+								<li>{formatDateOnly(inicio)} a {formatDateOnly(fim)}</li>
+							{/each}
+						</ul>
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							disabled={ocupado}
+							onclick={() => buscar(undefined, r.falhas)}
+						>
+							Repetir só {r.falhas.length === 1 ? 'este período' : 'estes períodos'}
+						</Button>
+					{/if}
+					<div class="flex flex-wrap items-center gap-3">
+						{#if r.encontradas}<a class="underline" href={linkAcervo(r)}>Ver no acervo</a>{/if}
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							disabled={ocupado}
+							onclick={() => pedirMonitoramento(r)}
+						>
+							Monitorar {ROTULO_ITEM[r.tipo]}
+						</Button>
+					</div>
+				</div>
+			{/if}
+		</form>
+	{:else if aba === 'monitorados'}
+		<Abas
+			itens={TIPOS}
+			atual={tipo}
+			contadores={data.monitoramentos.totais}
+			rotulo="Tipos monitorados"
+			href={(id) => urlCom({ aba: 'monitorados', tipo: id })}
+		/>
+		<section class="space-y-3 rounded-lg border bg-card p-6">
+			<div class="flex flex-wrap items-end gap-3">
+				<span class="text-sm text-muted-foreground">
+					{data.monitoramentos.total}
+					{data.monitoramentos.total === 1 ? 'item' : 'itens'} · {totalAtivos} ativos
+				</span>
+				<div class="flex flex-wrap items-end gap-2 sm:ml-auto">
+					{#if tipo !== 'processo'}<div>
+							<label for="lote-periodo" class="mb-1 block text-sm font-medium">Período</label>
+							<DateRangePicker
+								id="lote-periodo"
+								bind:de={loteDe}
+								bind:ate={loteAte}
+								maxDias={BUSCA_PARTE_MAX_DIAS}
+							/>
+						</div>{/if}
+					<Button variant="outline" disabled={ocupado || !totalAtivos} onclick={buscarTodos}>
+						Buscar itens ativos
+					</Button>
+					<AjudaBotao
+						acao="Buscar itens ativos"
+						texto={tipo === 'processo'
+							? 'Consulta, um por um, todo o histórico disponível dos processos ativos, em todos os tribunais.'
+							: `Consulta, um por um, os itens ativos no período escolhido (máximo de ${BUSCA_PARTE_MAX_DIAS} dias). ${tipo === 'parte' ? 'Cada nome usa os tribunais cadastrados nele.' : 'OABs são consultadas em todos os tribunais.'}`}
 					/>
 				</div>
 			</div>
 			<p class="text-sm text-muted-foreground">
-				Escopo do lote: {resumoLote}. Cada item usa a própria unidade. Pausar ou remover mantém as
-				publicações.
+				Cada item usa a própria unidade. Pausar ou remover mantém as publicações.
 			</p>
-			{#if tetoAtingido}<p
+			{#if tetoLote}<p
 					role="alert"
 					class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
 				>
 					{MENSAGEM_TETO}
 				</p>{/if}
-			{#each itens as item}<div
+			{#each itens as item (item.id)}<div
 					class="flex flex-wrap items-center justify-between gap-3 border-b py-3"
 				>
 					<div>
@@ -433,38 +569,43 @@
 						<p class="text-sm text-muted-foreground">
 							{unidadeNome(item.unidade_id)} · {item.ativo ? 'Ativo' : 'Pausado'}{item.automatico
 								? ' · Cadastro automático'
-								: ''}
+								: ''} · {item.tribunais.join(', ') || 'Todos os tribunais'}
 						</p>
-						<p class="text-sm">
-							{item.tribunais.join(', ') || 'Todos os tribunais'} · Último sucesso: {item.ultimo_sucesso ||
-								'Ainda não consultado'}
-						</p>
+						<p class="text-sm">{situacaoVarredura(item)}</p>
 					</div>
 					<div class="flex flex-wrap gap-2">
-						<Button size="sm" variant="outline" disabled={bloqueado} onclick={() => buscar(item)}>
+						<!-- Edição da grafia do nome monitorado: entra aqui (tratada à parte). -->
+						<Button
+							size="sm"
+							variant="outline"
+							href={urlBusca(item)}
+							onclick={() => definirUnidadeAtiva(item.unidade_id)}
+						>
 							Buscar agora
 						</Button><Button
 							size="sm"
 							variant="outline"
-							disabled={bloqueado}
+							disabled={ocupado}
 							onclick={() => alterar(item)}
 						>
 							{item.ativo ? 'Pausar' : 'Retomar'}
 						</Button><Button
 							size="sm"
 							variant="ghost"
-							disabled={bloqueado}
+							disabled={ocupado}
 							onclick={() => alterar(item, true)}
 						>
 							Remover
 						</Button>
 					</div>
-				</div>{:else}<p class="text-muted-foreground">Nenhum item monitorado nesta aba.</p>{/each}
+				</div>{:else}<p class="text-muted-foreground">
+					Nada monitorado deste tipo. Use “Buscar agora” e, no resultado, “Monitorar”.
+				</p>{/each}
 			{#if data.monitoramentos.total > data.monitoramentos.per_page}<Paginacao
 					total={data.monitoramentos.total}
 					page={data.monitoramentos.page}
 					per_page={data.monitoramentos.per_page}
-					disabled={bloqueado}
+					disabled={ocupado}
 				/>{/if}
 		</section>
 	{:else}
@@ -513,7 +654,7 @@
 					bind:value={logUnidade}
 					class="w-40"
 				/>
-				<Button disabled={bloqueado} onclick={() => filtrarLogs()}>Filtrar / atualizar</Button>
+				<Button disabled={ocupado} onclick={() => filtrarLogs()}>Filtrar / atualizar</Button>
 			</div>
 			{#each logs.items as log}<details class="rounded border p-3">
 					<summary class="cursor-pointer">
@@ -535,13 +676,13 @@
 			<div class="flex items-center gap-3">
 				<Button
 					variant="outline"
-					disabled={bloqueado || logs.page <= 1}
+					disabled={ocupado || logs.page <= 1}
 					onclick={() => filtrarLogs(logs.page - 1)}
 				>
 					Anterior
 				</Button><span>{logs.total} consultas · Página {logs.page}</span><Button
 					variant="outline"
-					disabled={bloqueado || logs.page * logs.per_page >= logs.total}
+					disabled={ocupado || logs.page * logs.per_page >= logs.total}
 					onclick={() => filtrarLogs(logs.page + 1)}
 				>
 					Próxima
@@ -554,23 +695,24 @@
 <Dialog.Root bind:open={ajudaAberta}>
 	<Dialog.Content class="sm:max-w-lg">
 		<Dialog.Header>
-			<Dialog.Title>Como funciona o monitoramento</Dialog.Title>
+			<Dialog.Title>Como funcionam a busca e o monitoramento</Dialog.Title>
 			<Dialog.Description>
-				O que vale na busca manual e o que vale no cadastro e na rotina automática.
+				O que vale na busca manual e o que vale para os itens monitorados.
 			</Dialog.Description>
 		</Dialog.Header>
 		<div class="space-y-3 text-sm">
-			<p class="font-semibold">Busca manual (“Buscar agora” e “Buscar itens ativos desta aba”)</p>
+			<p class="font-semibold">Busca manual (aba “Buscar agora”)</p>
 			<p>
-				<strong>OAB e nome da parte:</strong> usam o período (até {BUSCA_PARTE_MAX_DIAS} dias) e os tribunais
-				do formulário. Sem tribunal marcado, a busca abrange todos. Cada tribunal marcado gera uma consulta
-				separada: marcar TJMG e TRT3 faz duas consultas.
+				<strong>OAB e nome da parte:</strong> usam o período (até dois anos, consultados de {BUSCA_PARTE_MAX_DIAS}
+				em {BUSCA_PARTE_MAX_DIAS} dias) e os tribunais do formulário. Sem tribunal marcado, a busca abrange
+				todos. Cada tribunal marcado gera uma consulta separada: marcar TJMG e TRT3 faz duas consultas.
+				A busca não cadastra nada; o resultado vai para o acervo e não conta como varredura automática.
 			</p>
 			<p>
 				<strong>Número do processo:</strong> sempre em todos os tribunais. “Histórico disponível” traz
 				todo o histórico do processo no DJEN; “Só um período” traz apenas o período escolhido.
 			</p>
-			<p class="font-semibold">Cadastro e rotina automática</p>
+			<p class="font-semibold">Monitorados e varredura automática</p>
 			<p>
 				<strong>Nome da parte:</strong> para monitorar, selecionar ao menos um tribunal é obrigatório,
 				e a rotina consulta só os tribunais cadastrados. Isso evita trazer publicações de homônimos do
@@ -590,6 +732,34 @@
 		</div>
 		<Dialog.Footer>
 			<Button onclick={() => (ajudaAberta = false)}>Entendi</Button>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={monitorando}>
+	<Dialog.Content class="sm:max-w-lg">
+		<Dialog.Header>
+			<Dialog.Title>Monitorar no DJEN</Dialog.Title>
+			<Dialog.Description>
+				A varredura automática passa a consultar “{resumo?.valor}” nos tribunais escolhidos.
+			</Dialog.Description>
+		</Dialog.Header>
+		<FiltrosBusca
+			id="monitorar"
+			bind:de
+			bind:ate
+			bind:tribunais={tribunaisMonitor}
+			comPeriodo={false}
+			exigirTribunalMonitoramento
+			erroTribunais={tentouMonitorar && !tribunaisMonitor.length}
+		/>
+		<Dialog.Footer>
+			<Button variant="outline" onclick={() => (monitorando = false)} disabled={ocupado}>
+				Cancelar
+			</Button>
+			<Button disabled={ocupado} onclick={() => resumo && monitorar(resumo, tribunaisMonitor)}>
+				Monitorar
+			</Button>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

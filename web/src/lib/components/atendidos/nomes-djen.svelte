@@ -16,6 +16,14 @@
 	import X from '@lucide/svelte/icons/x';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import History from '@lucide/svelte/icons/history';
+	import {
+		buscarPorJanelas,
+		erroPeriodoBusca,
+		janelasBusca,
+		periodoPadraoBusca,
+		resumoBuscaDjen,
+		type ResumoBusca
+	} from '#lib/utils/djen-busca.ts';
 
 	/**
 	 * Variações do nome da parte (siglas, grafias antigas). Três coisas
@@ -143,27 +151,7 @@
 
 	// --- buscar publicações anteriores ----------------------------------------
 
-	// O DJEN aceita até 30 dias por consulta: o período é fatiado em janelas.
-	const MAX_DIAS_BUSCA = 731;
-	const DIA = 86_400_000;
-	const iso = (d: Date) => d.toISOString().slice(0, 10);
-
-	function janelas(de: string, ate: string): [string, string][] {
-		const fim = new Date(`${ate}T00:00:00Z`).getTime();
-		const lista: [string, string][] = [];
-		for (let c = new Date(`${de}T00:00:00Z`).getTime(); c <= fim; c += 30 * DIA)
-			lista.push([iso(new Date(c)), iso(new Date(Math.min(fim, c + 29 * DIA)))]);
-		return lista;
-	}
-
-	type ResultadoBusca = {
-		status: string;
-		encontradas: number;
-		novas: number;
-		vinculadas?: number;
-		teto_atingido?: boolean;
-	};
-	type Resumo = { encontradas: number; novas: number; falhas: [string, string][]; teto: boolean };
+	type Resumo = ResumoBusca & { tribunais: string[] };
 
 	let buscando = $state<AtendidoNome | null>(null);
 	let de = $state('');
@@ -172,20 +160,10 @@
 	let progresso = $state('');
 	let resumo = $state<Resumo | null>(null);
 
-	const erroPeriodo = $derived(
-		!de || !ate
-			? 'Informe o início e o fim do período.'
-			: de > ate
-				? 'O fim do período vem antes do início.'
-				: (new Date(ate).getTime() - new Date(de).getTime()) / DIA >= MAX_DIAS_BUSCA
-					? 'Período de até dois anos por busca.'
-					: ''
-	);
+	const erroPeriodo = $derived(erroPeriodoBusca(de, ate));
 
 	function abrirBusca(nome: AtendidoNome) {
-		const hoje = new Date();
-		de = `${hoje.getFullYear()}-01-01`;
-		ate = hoje.toLocaleDateString('en-CA');
+		({ de, ate } = periodoPadraoBusca());
 		tribunaisBusca = [...(nome.monitor?.tribunais ?? [])];
 		resumo = null;
 		progresso = '';
@@ -196,32 +174,20 @@
 	async function buscarAnteriores(event?: SubmitEvent, repetir?: [string, string][]) {
 		event?.preventDefault();
 		if (!buscando || erroPeriodo) return;
-		const nome = buscando.nome;
-		const fila = repetir ?? janelas(de, ate);
-		const total: Resumo = { encontradas: 0, novas: 0, falhas: [], teto: false };
+		const fila = repetir ?? janelasBusca(de, ate);
+		const tribunais = [...tribunaisBusca];
 		ocupado = true;
 		resumo = null;
 		try {
-			for (const [indice, [inicio, fim]] of fila.entries()) {
-				progresso = `Período ${indice + 1} de ${fila.length}: ${formatDateOnly(inicio)} a ${formatDateOnly(fim)}`;
-				try {
-					const resultados = await api.post<ResultadoBusca[]>('djen/monitoramentos/buscar', {
-						tipo: 'parte',
-						valor: nome,
-						de: inicio,
-						ate: fim,
-						tribunais: tribunaisBusca
-					});
-					total.encontradas += resultados.reduce((n, r) => n + r.encontradas, 0);
-					total.novas += resultados.reduce((n, r) => n + r.novas, 0);
-					total.teto ||= resultados.some((r) => r.teto_atingido);
-					if (resultados.some((r) => r.status !== 'ok')) total.falhas.push([inicio, fim]);
-				} catch (err) {
-					total.falhas.push([inicio, fim]);
-					toast.error(mensagemDeErro(err, `Falha no período de ${formatDateOnly(inicio)}.`));
-				}
-			}
-			resumo = total;
+			const total = await buscarPorJanelas(
+				{ tipo: 'parte', valor: buscando.nome, tribunais },
+				fila,
+				(indice, [inicio, fim]) =>
+					(progresso = `Período ${indice + 1} de ${fila.length}: ${formatDateOnly(inicio)} a ${formatDateOnly(fim)}`),
+				([inicio], err) =>
+					toast.error(mensagemDeErro(err, `Falha no período de ${formatDateOnly(inicio)}.`))
+			);
+			resumo = { ...total, tribunais };
 		} finally {
 			ocupado = false;
 			progresso = '';
@@ -416,11 +382,7 @@
 			{#if progresso}<p class="text-sm text-muted-foreground" role="status">{progresso}</p>{/if}
 			{#if resumo}
 				<div class="rounded-md border p-3 text-sm" role="status">
-					<p>
-						{resumo.encontradas}
-						{resumo.encontradas === 1 ? 'publicação encontrada' : 'publicações encontradas'}, {resumo.novas}
-						{resumo.novas === 1 ? 'nova' : 'novas'} no acervo.
-					</p>
+					<p>{resumoBuscaDjen(resumo, resumo.tribunais)}</p>
 					{#if resumo.teto}
 						<p class="text-destructive">
 							O DJEN devolveu o máximo de resultados num dos períodos: parte das publicações pode
