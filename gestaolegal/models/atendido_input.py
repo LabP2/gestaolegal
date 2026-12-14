@@ -28,7 +28,7 @@ class ListAtendido:
 class AtendidoCreateInput(BaseModel):
     nome: str
     data_nascimento: date
-    cpf: str
+    cpf: str | None = None
     cnpj: str | None = None
     telefone: str | None = None
     celular: str
@@ -49,12 +49,25 @@ class AtendidoCreateInput(BaseModel):
     pretende_constituir_pj: str | None = None
 
     logradouro: str
-    numero: str
+    # Opcionais (#365); a coluna é NOT NULL, então ausente vira "".
+    numero: str = ""
     complemento: str | None = None
-    bairro: str
+    bairro: str = ""
     cep: str
     cidade: str
     estado: str
+
+    @field_validator("cnpj", "pretende_constituir_pj", mode="before")
+    @classmethod
+    def vazio_e_nulo(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @field_validator("numero", "bairro", mode="before")
+    @classmethod
+    def nulo_e_vazio(cls, value: object) -> object:
+        return "" if value is None else value
 
 
 class AtendidoUpdateInput(BaseModel):

@@ -23,7 +23,7 @@ from gestaolegal.repositories.repository import (
     WhereClause,
 )
 from gestaolegal.utils.request_context import RequestContext
-from gestaolegal.utils.cpf import cpf_valido, so_digitos
+from gestaolegal.utils.cpf import cnpj_valido, cpf_valido, so_digitos
 
 logger = logging.getLogger(__name__)
 
@@ -144,20 +144,60 @@ class AtendidoService:
                 "CPF do representante legal inválido", field="cpf_repres_legal"
             )
 
+    @staticmethod
+    def _exigir_cnpj(cnpj: str | None) -> None:
+        if cnpj and not cnpj_valido(cnpj):
+            raise ValidationException("CNPJ inválido", field="cnpj")
+
+    @staticmethod
+    def _descartar_escondidos(dados: dict[str, Any]) -> dict[str, Any]:
+        """Cadastro novo (#365): grava só o que a tela mostra para as respostas
+        dadas e exige o representante quando a PJ está constituída."""
+        def limpar(*campos: str) -> None:
+            for campo in campos:
+                dados[campo] = None
+
+        if dados["como_conheceu"] != "orgaos_pub":
+            limpar("indicacao_orgao")
+        if dados["procurou_outro_local"] != "sim":
+            limpar("procurou_qual_local")
+        representante = ("nome_repres_legal", "cpf_repres_legal", "contato_repres_legal",
+                         "rg_repres_legal", "nascimento_repres_legal")
+        if dados["pj_constituida"] == "sim":
+            if dados["repres_legal"] is None:
+                raise ValidationException(
+                    "Informe se o atendido é o representante", field="repres_legal")
+            if dados["repres_legal"]:
+                limpar(*representante)
+            elif not (dados["nome_repres_legal"] or "").strip():
+                raise ValidationException(
+                    "Nome do representante é obrigatório", field="nome_repres_legal")
+        else:
+            limpar("repres_legal", *representante)
+        if dados["pj_constituida"] != "nao":
+            limpar("pretende_constituir_pj")
+        elif dados["pretende_constituir_pj"] not in (None, "sim", "nao", "talvez"):
+            raise ValidationException(
+                "Resposta inválida para pretende constituir PJ", field="pretende_constituir_pj")
+        return dados
+
     def _exigir_cpf_alterado(self, existing: Atendido, update_data: dict[str, Any]) -> None:
-        # Só o CPF que muda é conferido: cadastro antigo segue editável.
+        # Só o documento que muda é conferido: cadastro antigo segue editável.
         if update_data.get("cpf") and update_data["cpf"] != existing.cpf:
             self._exigir_cpf(update_data["cpf"], ignorar_id=existing.id)
+        if update_data.get("cnpj") != existing.cnpj:
+            self._exigir_cnpj(update_data.get("cnpj"))
         if update_data.get("cpf_repres_legal") != existing.cpf_repres_legal:
             self._exigir_cpf_representante(update_data.get("cpf_repres_legal"))
 
     def create(self, atendido_input: AtendidoCreateInput) -> Atendido:
         logger.info(f"Creating atendido with nome: {atendido_input.nome}")
-        # CPF vazio segue aceito aqui (o front é quem o exige); o que vier é conferido.
+        # CPF e CNPJ são opcionais (#176, #365); o que vier é conferido.
         if atendido_input.cpf:
             self._exigir_cpf(atendido_input.cpf)
-        self._exigir_cpf_representante(atendido_input.cpf_repres_legal)
-        atendido_data = atendido_input.model_dump()
+        self._exigir_cnpj(atendido_input.cnpj)
+        atendido_data = self._descartar_escondidos(atendido_input.model_dump())
+        self._exigir_cpf_representante(atendido_data["cpf_repres_legal"])
         atendido_data["status"] = 1
         atendido_data["unidade_id"] = RequestContext.get_unidade_ativa()
 

@@ -48,7 +48,7 @@ def criar_assistido(client, headers, atendido_data, assistido_data, pj):
     atendido = get_success_data(
         client.post(
             "/api/atendido/",
-            json={**atendido_data, "pj_constituida": "sim"},
+            json={**atendido_data, "pj_constituida": "sim", "repres_legal": True},
             headers=headers,
         )
     )

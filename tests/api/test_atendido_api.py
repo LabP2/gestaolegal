@@ -519,7 +519,8 @@ def test_atendido_conditional_pj_constituida_requires_cnpj(
 ) -> None:
     """Test that when pj_constituida is 'sim', CNPJ is stored"""
     sample_atendido_data["pj_constituida"] = "sim"
-    sample_atendido_data["cnpj"] = "12.345.678/0001-90"
+    sample_atendido_data["repres_legal"] = True
+    sample_atendido_data["cnpj"] = "12.345.678/0001-95"
 
     response = client.post(
         "/api/atendido/", json=sample_atendido_data, headers=auth_headers
@@ -529,7 +530,7 @@ def test_atendido_conditional_pj_constituida_requires_cnpj(
     data = get_success_data(response)
     assert data is not None
     assert data["pj_constituida"] == "sim"
-    assert data["cnpj"] == "12.345.678/0001-90"
+    assert data["cnpj"] == "12.345.678/0001-95"
 
 
 def test_atendido_pj_with_representante_legal(
@@ -539,7 +540,7 @@ def test_atendido_pj_with_representante_legal(
 ) -> None:
     """Test atendido with PJ and representante legal data"""
     sample_atendido_data["pj_constituida"] = "sim"
-    sample_atendido_data["cnpj"] = "12.345.678/0001-90"
+    sample_atendido_data["cnpj"] = "12.345.678/0001-95"
     sample_atendido_data["repres_legal"] = False
     sample_atendido_data["nome_repres_legal"] = "Maria Silva"
     sample_atendido_data["cpf_repres_legal"] = "529.982.247-25"
@@ -877,3 +878,88 @@ def test_tornar_assistido_duas_vezes_da_400(
     assert client.post(url, json=sample_assistido_data, headers=auth_headers).status_code == 200
     assert client.post(url, json=sample_assistido_data, headers=auth_headers).status_code == 400
     assert client.get(f"/api/atendido/{atendido_id}", headers=auth_headers).status_code == 200
+
+
+# --- Cadastro de novo atendido (#365) -----------------------------------------
+
+def _criar(client, headers, dados):
+    return client.post("/api/atendido/", json=dados, headers=headers)
+
+
+@pytest.mark.parametrize("ausente", [None, ""])
+def test_cadastro_novo_sem_cpf_cnpj_numero_bairro(client, auth_headers, sample_atendido_data, ausente):
+    dados = {**sample_atendido_data, "cpf": ausente, "cnpj": ausente, "numero": ausente, "bairro": ausente}
+    response = _criar(client, auth_headers, dados)
+    assert response.status_code == 201
+    salvo = get_success_data(response)
+    assert not salvo["cpf"] and salvo["cnpj"] is None
+    assert salvo["endereco"]["numero"] == "" and salvo["endereco"]["bairro"] == ""
+
+
+@pytest.mark.parametrize("cnpj", ["12.345.678/0001-90", "123", "11111111111111"])
+def test_cadastro_novo_recusa_cnpj_invalido(client, auth_headers, sample_atendido_data, cnpj):
+    response = _criar(client, auth_headers, {**sample_atendido_data, "cnpj": cnpj})
+    assert response.status_code == 400
+    assert response.get_json()["error"]["details"]["field"] == "cnpj"
+
+
+def test_edicao_recusa_cnpj_invalido_alterado(client, auth_headers, sample_atendido_data):
+    url = f'/api/atendido/{get_success_data(_criar(client, auth_headers, sample_atendido_data))["id"]}'
+    assert client.put(url, json={"cnpj": "12.345.678/0001-90"}, headers=auth_headers).status_code == 400
+    assert client.put(url, json={"cnpj": "12.345.678/0001-95"}, headers=auth_headers).status_code == 200
+
+
+def test_pj_constituida_exige_resposta_sobre_representante(client, auth_headers, sample_atendido_data):
+    dados = {**sample_atendido_data, "pj_constituida": "sim"}
+    response = _criar(client, auth_headers, dados)
+    assert response.status_code == 400
+    assert response.get_json()["error"]["details"]["field"] == "repres_legal"
+
+
+def test_representante_outro_exige_so_o_nome(client, auth_headers, sample_atendido_data):
+    dados = {**sample_atendido_data, "pj_constituida": "sim", "repres_legal": False}
+    assert _criar(client, auth_headers, {**dados, "nome_repres_legal": "  "}).status_code == 400
+    response = _criar(client, auth_headers, {**dados, "nome_repres_legal": "Maria Representante"})
+    assert response.status_code == 201
+    salvo = get_success_data(response)
+    assert salvo["repres_legal"] is False and salvo["nome_repres_legal"] == "Maria Representante"
+    assert salvo["cpf_repres_legal"] is None and salvo["nascimento_repres_legal"] is None
+
+
+def test_cadastro_novo_nao_grava_campos_escondidos(client, auth_headers, sample_atendido_data):
+    representante = {
+        "nome_repres_legal": "Escondido", "cpf_repres_legal": "529.982.247-25",
+        "contato_repres_legal": "(31) 99999-0000", "rg_repres_legal": "MG-1",
+        "nascimento_repres_legal": "1980-01-01",
+    }
+    base = {**sample_atendido_data, **representante, "indicacao_orgao": "Escondido",
+            "procurou_qual_local": "Escondido", "pretende_constituir_pj": "sim"}
+
+    # PJ constituída e o atendido é o representante: dados do representante e
+    # "pretende constituir" ficam de fora.
+    salvo = get_success_data(_criar(client, auth_headers, {
+        **base, "cpf": cpf_novo(), "pj_constituida": "sim", "repres_legal": True}))
+    assert salvo["repres_legal"] is True and salvo["pretende_constituir_pj"] is None
+    assert all(salvo[campo] is None for campo in representante)
+    assert salvo["indicacao_orgao"] is None and salvo["procurou_qual_local"] is None
+
+    # Sem PJ: nada do representante; "pretende constituir" fica.
+    salvo = get_success_data(_criar(client, auth_headers, {
+        **base, "cpf": cpf_novo(), "repres_legal": False}))
+    assert salvo["repres_legal"] is None and salvo["pretende_constituir_pj"] == "sim"
+    assert all(salvo[campo] is None for campo in representante)
+
+
+@pytest.mark.parametrize("resposta,status", [("sim", 201), ("nao", 201), ("talvez", 201), ("", 201), ("depois", 400)])
+def test_pretende_constituir_pj_aceita_sim_nao_talvez(client, auth_headers, sample_atendido_data, resposta, status):
+    response = _criar(client, auth_headers, {**sample_atendido_data, "pretende_constituir_pj": resposta})
+    assert response.status_code == status
+    if status == 201:
+        assert get_success_data(response)["pretende_constituir_pj"] == (resposta or None)
+
+
+def test_indicacao_do_orgao_opcional_e_gravada_quando_informada(client, auth_headers, sample_atendido_data):
+    dados = {**sample_atendido_data, "como_conheceu": "orgaos_pub"}
+    assert _criar(client, auth_headers, dados).status_code == 201
+    salvo = get_success_data(_criar(client, auth_headers, {**dados, "cpf": cpf_novo(), "indicacao_orgao": "Defensoria"}))
+    assert salvo["indicacao_orgao"] == "Defensoria"

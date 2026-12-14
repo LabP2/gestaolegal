@@ -44,3 +44,15 @@ function calculateVerificationDigit(digits: number[], startMultiplier: number = 
 
 	return remainder === 10 ? 0 : remainder;
 }
+
+export function validateCNPJ(cnpj: string): boolean {
+	const d = cnpj.replace(/\D/g, '');
+	if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
+	for (const size of [12, 13]) {
+		let soma = 0;
+		for (let i = 0; i < size; i++) soma += Number(d[i]) * (((size - 1 - i) % 8) + 2);
+		const resto = soma % 11;
+		if ((resto < 2 ? 0 : 11 - resto) !== Number(d[size])) return false;
+	}
+	return true;
+}
