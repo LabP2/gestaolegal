@@ -699,7 +699,8 @@ def _indices(engine):
 
 def test_origens_djen_grafias_equivalentes_e_retomada(mysql_descartavel):
     """Duas buscas por grafias iguais na collation (JOSE/JOSÉ) não derrubam a
-    carga, e uma carga interrompida é retomada repetindo o upgrade."""
+    carga, uma carga interrompida é retomada repetindo o upgrade e, na
+    retomada, o log exato promove a origem estimada já gravada."""
     from scripts.seed_database import seed_database
     engine, cfg = mysql_descartavel
     command.upgrade(cfg, "a7b8c9d0e1f2")
@@ -720,3 +721,12 @@ def test_origens_djen_grafias_equivalentes_e_retomada(mysql_descartavel):
     command.upgrade(cfg, "head")
     with engine.connect() as conn:
         assert conn.execute(consulta, {"p": pid}).all() == [("JOSE DA SILVA", 0)]
+    # Retomada com estimativa persistida antes: o log exato a promove.
+    command.stamp(cfg, "a7b8c9d0e1f2")
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE djen_publicacao_origens SET estimada=1, automatica=1, registrada_em='2020-01-01'"))
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert conn.execute(text(
+            "SELECT valor, estimada, automatica, registrada_em > '2020-01-01' FROM djen_publicacao_origens"
+        )).all() == [("JOSE DA SILVA", 0, 1, 1)]  # consulta sem executor: automática

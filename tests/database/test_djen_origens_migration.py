@@ -122,3 +122,54 @@ def test_lotes_pequenos_cobrem_todo_o_acervo(conn, monkeypatch):
     for pid in range(40, 47):
         _publicacao(conn, pid, "1" * 20)
     assert m.preencher(conn)["estimadas"] == 7
+
+
+def test_insert_nunca_passa_de_lote_linhas(conn, monkeypatch):
+    m = _migration()
+    monkeypatch.setattr(m, "LOTE", 2)
+    for mid, nome in enumerate(("JOSE", "DA SILVA", "JOSE DA SILVA"), start=1):
+        _monitor(conn, mid, "parte", nome)
+    for pid in (50, 51, 52):
+        _publicacao(conn, pid, "7" * 20, destinatarios=[{"nome": "JOSE DA SILVA"}])
+    tamanhos = []
+
+    def contar(_conn, _cursor, sql, parametros, *_):
+        if sql.startswith("INSERT INTO djen_publicacao_origens"):
+            tamanhos.append(len(parametros) // 9)  # 9 colunas por linha
+
+    sa.event.listen(conn, "before_cursor_execute", contar)
+    assert m.preencher(conn)["estimadas"] == 9
+    assert tamanhos and max(tamanhos) <= 2
+
+
+def test_retomada_completa_par_parcial_e_promove_log_exato(conn):
+    m = _migration()
+    _monitor(conn, 1, "parte", "JOSE")
+    _monitor(conn, 2, "parte", "JOSE DA SILVA")
+    for pid in (60, 61):
+        _publicacao(conn, pid, "8" * 20, destinatarios=[{"nome": "JOSE DA SILVA"}])
+    assert m.preencher(conn)["estimadas"] == 4
+    # Falha entre fatias: uma das origens estimadas da 60 não foi gravada.
+    conn.execute(sa.text(
+        "DELETE FROM djen_publicacao_origens WHERE id_publicacao = 60 AND valor = 'JOSE DA SILVA'"
+    ))
+    # Antes da retomada, a captura gravou o log exato de uma origem da 61.
+    conn.execute(sa.text(
+        "INSERT INTO djen_consultas (id, tenant_id, unidade_id, origem, parametros, inicio, status, modo, id_executor) "
+        "VALUES (2, 1, 1, 'parte', '{\"nome\": \"Jose\"}', '2026-11-05 10:00:00', 'ok', 'manual', 7)"
+    ))
+    conn.execute(sa.text(
+        "INSERT INTO djen_consulta_resultados (tenant_id, id_consulta, id_publicacao) VALUES (1, 2, 61)"
+    ))
+    assert m.preencher(conn) == dict(exatas=1, estimadas=3, pares_sem_origem=0, sem_origem=0)
+    linhas = conn.execute(sa.text(
+        "SELECT id_publicacao, valor, estimada, automatica, substr(registrada_em, 1, 10) "
+        "FROM djen_publicacao_origens ORDER BY id_publicacao, valor"
+    )).all()
+    assert [tuple(r) for r in linhas] == [
+        (60, "JOSE", 1, 1, "2026-11-02"),
+        (60, "JOSE DA SILVA", 1, 1, "2026-11-02"),
+        # Promovida pelo log: manual, com a data da consulta.
+        (61, "JOSE", 0, 0, "2026-11-05"),
+        (61, "JOSE DA SILVA", 1, 1, "2026-11-02"),
+    ]

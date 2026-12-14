@@ -83,17 +83,41 @@ def tipo_valor(origem, parametros):
     return tipo, valor
 
 
-def _gravar(bind, linhas):
-    """INSERT que ignora a chave única já ocupada, comparada pelo banco."""
-    if not linhas:
-        return
-    # Um só INSERT por lote: em autocommit, um commit (e um fsync) por lote.
-    if bind.dialect.name == "mysql":
-        stmt = mysql_insert(origens).values(linhas)
-        stmt = stmt.on_duplicate_key_update(tipo=origens.c.tipo)  # no-op
-    else:
-        stmt = sqlite_insert(origens).values(linhas).on_conflict_do_nothing()
-    bind.execute(stmt)
+PROMOVIDAS = ("id_monitor", "automatica", "registrada_em")
+
+
+def _gravar(bind, linhas, exatas=False):
+    """INSERT por chave única, comparada pelo banco, em fatias de até LOTE.
+
+    Na chave já ocupada nada muda, salvo quando `exatas` chegam sobre uma
+    origem estimada: ela é promovida a exata com os dados do log. Uma
+    estimativa nunca sobrescreve uma origem gravada.
+    """
+    for inicio in range(0, len(linhas), LOTE):
+        # Um INSERT por fatia: em autocommit, um commit (e um fsync) por fatia.
+        fatia = linhas[inicio : inicio + LOTE]
+        if bind.dialect.name == "mysql":
+            stmt = mysql_insert(origens).values(fatia)
+            if exatas:
+                estimada = origens.c.estimada
+                # O MySQL aplica as atribuições em ordem: `estimada` por último.
+                stmt = stmt.on_duplicate_key_update([
+                    *((c, sa.func.if_(estimada, stmt.inserted[c], origens.c[c])) for c in PROMOVIDAS),
+                    ("estimada", sa.func.if_(estimada, stmt.inserted.estimada, estimada)),
+                ])
+            else:
+                stmt = stmt.on_duplicate_key_update(tipo=origens.c.tipo)  # no-op
+        else:
+            stmt = sqlite_insert(origens).values(fatia)
+            if exatas:
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=["tenant_id", "id_publicacao", "unidade_id", "tipo", "valor"],
+                    set_={c: stmt.excluded[c] for c in (*PROMOVIDAS, "estimada")},
+                    where=origens.c.estimada.is_(True),
+                )
+            else:
+                stmt = stmt.on_conflict_do_nothing()
+        bind.execute(stmt)
 
 
 class Monitores:
@@ -169,7 +193,7 @@ def _pelos_logs(bind, monitores, agora):
                     automatica=r["modo"] == "automatico" or r["id_executor"] is None,
                     estimada=False, registrada_em=r["inicio"] or agora,
                 ))
-        _gravar(bind, linhas)
+        _gravar(bind, linhas, exatas=True)
         ultimo = rows[-1]["id"]
 
 
@@ -204,17 +228,18 @@ def _por_deducao(bind, monitores, agora):
                     filtro,
                 )
             }
-            com_origem = {
-                tuple(r)
-                for r in bind.execute(
-                    sa.text(
-                        f"SELECT DISTINCT id_publicacao, unidade_id FROM {TABELA} "
-                        "WHERE tenant_id = :t AND id_publicacao IN :ids"
-                    ).bindparams(sa.bindparam("ids", expanding=True)),
-                    filtro,
-                )
-            }
-            faltam = pares - com_origem
+            gravadas = bind.execute(
+                sa.text(
+                    f"SELECT DISTINCT id_publicacao, unidade_id, estimada FROM {TABELA} "
+                    "WHERE tenant_id = :t AND id_publicacao IN :ids"
+                ).bindparams(sa.bindparam("ids", expanding=True)),
+                filtro,
+            ).all()
+            com_origem = {(pid, u) for pid, u, _ in gravadas}
+            # Só o par com origem exata é pulado. O que tem apenas estimadas é
+            # deduzido de novo: uma falha entre fatias pode tê-lo deixado
+            # incompleto, e o INSERT não duplica o que já foi gravado.
+            faltam = pares - {(pid, u) for pid, u, estimada in gravadas if not estimada}
             publicacoes = {}
             if faltam:
                 # O JSON só é lido para as publicações que precisam de dedução.
@@ -235,7 +260,7 @@ def _por_deducao(bind, monitores, agora):
                 achados = dict.fromkeys(monitores.casados((tenant, unidade), publicacao))
                 if achados:
                     com_origem.add((pid, unidade))
-                else:
+                elif (pid, unidade) not in com_origem:
                     contagem["pares_sem_origem"] += 1
                 for tipo, valor in achados:
                     linhas.append(dict(
