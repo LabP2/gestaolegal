@@ -817,10 +817,21 @@ def test_seletor_nao_duplica_pessoa_com_fichas_legadas_repetidas(
     clean_tables('assistidos', 'atendidos')
 
 
+def _gravar_direto(atendido_id, **valores):
+    from gestaolegal.database import get_session
+    from gestaolegal.database.tables import atendidos
+    session = get_session()
+    with sem_tenant("teste: acesso direto ao banco"):
+        session.execute(atendidos.update().where(atendidos.c.id == atendido_id).values(**valores))
+        session.commit()
+
+
 def test_edicao_legado_preserva_pendencias_e_valida_correcao(client, auth_headers, sample_atendido_data):
-    payload = {**sample_atendido_data, "cpf": "", "procurou_outro_local": "", "pj_constituida": ""}
-    created = client.post('/api/atendido/', json=payload, headers=auth_headers)
-    url = f'/api/atendido/{get_success_data(created)["id"]}'
+    # O cadastro novo já não aceita essas respostas vazias (#365): o legado vem do banco.
+    created = client.post('/api/atendido/', json=sample_atendido_data, headers=auth_headers)
+    aid = get_success_data(created)["id"]
+    _gravar_direto(aid, cpf="", procurou_outro_local="", pj_constituida="")
+    url = f'/api/atendido/{aid}'
     changed = client.put(url, json={"celular": "(31) 98888-1234"}, headers=auth_headers)
     assert changed.status_code == 200
     assert get_success_data(changed)['cpf'] == ''
@@ -963,3 +974,62 @@ def test_indicacao_do_orgao_opcional_e_gravada_quando_informada(client, auth_hea
     assert _criar(client, auth_headers, dados).status_code == 201
     salvo = get_success_data(_criar(client, auth_headers, {**dados, "cpf": cpf_novo(), "indicacao_orgao": "Defensoria"}))
     assert salvo["indicacao_orgao"] == "Defensoria"
+
+
+# --- Auditoria do PR #512 -------------------------------------------------------
+
+def test_parte_sem_triagem_completa_triagem_sem_cpf(client, auth_headers, sample_atendido_data):
+    criada = client.post("/api/atendido/simplificado", json={"nome": "Parte Sem Documento"}, headers=auth_headers)
+    assert criada.status_code == 201
+    url = f'/api/atendido/{get_success_data(criada)["id"]}'
+    triagem = {k: v for k, v in sample_atendido_data.items() if k not in ("status",)}
+    response = client.put(url, json={**triagem, "nome": "Parte Sem Documento", "cpf": ""}, headers=auth_headers)
+    assert response.status_code == 200
+    assert not get_success_data(response)["cpf"]
+    # Apagar um CPF já informado segue recusado (decisão pendente).
+    assert client.put(url, json={"cpf": cpf_novo()}, headers=auth_headers).status_code == 200
+    assert client.put(url, json={"cpf": ""}, headers=auth_headers).status_code == 400
+
+
+@pytest.mark.parametrize("pj,repres", [("sim", False), ("nao", None), ("sim", True)])
+def test_data_do_representante_vazia_ou_escondida_nao_bloqueia(client, auth_headers, sample_atendido_data, pj, repres):
+    dados = {**sample_atendido_data, "pj_constituida": pj, "repres_legal": repres,
+             "nome_repres_legal": "Maria", "nascimento_repres_legal": "" if repres is False else "lixo"}
+    response = client.post("/api/atendido/", json=dados, headers=auth_headers)
+    assert response.status_code == 201
+    assert get_success_data(response)["nascimento_repres_legal"] is None
+
+
+def test_data_do_representante_visivel_invalida_e_recusada(client, auth_headers, sample_atendido_data):
+    dados = {**sample_atendido_data, "pj_constituida": "sim", "repres_legal": False,
+             "nome_repres_legal": "Maria", "nascimento_repres_legal": "lixo"}
+    assert client.post("/api/atendido/", json=dados, headers=auth_headers).status_code == 400
+
+
+@pytest.mark.parametrize("extra,campo", [
+    ({"procurou_outro_local": "sim"}, "procurou_qual_local"),
+    ({"procurou_outro_local": "sim", "procurou_qual_local": "  "}, "procurou_qual_local"),
+    ({"procurou_outro_local": "talvez"}, "procurou_outro_local"),
+    ({"pj_constituida": "talvez"}, "pj_constituida"),
+    ({"pj_constituida": ""}, "pj_constituida"),
+])
+def test_cadastro_novo_confere_respostas_condicionais(client, auth_headers, sample_atendido_data, extra, campo):
+    response = client.post("/api/atendido/", json={**sample_atendido_data, **extra}, headers=auth_headers)
+    assert response.status_code == 400
+    assert response.get_json()["error"]["details"]["field"] == campo
+
+
+@pytest.mark.parametrize("cnpj", ["12345678000195", " 12.345.678/0001-95 ", "12.345.678/0001-95......"])
+def test_cnpj_gravado_na_mascara_canonica(client, auth_headers, sample_atendido_data, cnpj):
+    response = client.post("/api/atendido/", json={**sample_atendido_data, "cnpj": cnpj}, headers=auth_headers)
+    assert response.status_code == 201
+    salvo = get_success_data(response)
+    assert salvo["cnpj"] == "12.345.678/0001-95"
+    url = f'/api/atendido/{salvo["id"]}'
+    editado = client.put(url, json={"cnpj": "11222333000181"}, headers=auth_headers)
+    assert get_success_data(editado)["cnpj"] == "11.222.333/0001-81"
+
+
+def test_cnpj_com_letras_e_recusado(client, auth_headers, sample_atendido_data):
+    response = client.post("/api/atendido/", json={**sample_atendido_data, "cnpj": "abc12.345.678/0001-95"}, headers=auth_headers)
+    assert response.status_code == 400

@@ -17,6 +17,7 @@ const baseAtendidoFormSchema = z
 
 		cnpj: z
 			.string()
+			.max(18, 'CNPJ deve ter no máximo 18 caracteres')
 			.refine((cnpj) => !cnpj || validateCNPJ(cnpj), { message: 'CNPJ inválido' })
 			.nullish(),
 
@@ -114,6 +115,14 @@ const baseAtendidoFormSchema = z
 		}
 	)
 	.superRefine((data, ctx) => {
+		// Rascunhos antigos guardavam texto livre aqui; a API aceita só estas respostas.
+		const pretende = data.pretende_constituir_pj;
+		if (data.pj_constituida === 'nao' && pretende && !['sim', 'nao', 'talvez'].includes(pretende))
+			ctx.addIssue({
+				code: 'custom',
+				path: ['pretende_constituir_pj'],
+				message: 'Escolha Sim, Não ou Talvez'
+			});
 		// Os campos do representante só valem quando a tela os mostra (#365).
 		if (data.pj_constituida !== 'sim') return;
 		if (data.repres_legal == null)
@@ -157,7 +166,14 @@ export type AtendidoSearchFormSchema = typeof atendidoSearchSchema;
 // Exceção restrita aos documentos e respostas legadas encontrados no ensaio. O estado
 // original vem do GET; campos preservados são omitidos do payload de edição.
 export function legacyEditSchema(original: Record<string, unknown>) {
-	const fields = ['cpf', 'cnpj', 'procurou_outro_local', 'pj_constituida', 'repres_legal'] as const;
+	const fields = [
+		'cpf',
+		'cnpj',
+		'procurou_outro_local',
+		'pj_constituida',
+		'repres_legal',
+		'pretende_constituir_pj'
+	] as const;
 	const relaxed = z.object({
 		...baseAtendidoFormSchema.shape,
 		cpf: z.string(),
@@ -177,7 +193,8 @@ export function legacyEditSchema(original: Record<string, unknown>) {
 				if (fields.includes(field) && preservado && (!dependePJ || mesmaCondicaoPJ)) continue;
 				ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
 			}
-		// CPF é opcional no cadastro, mas o já informado não pode ser apagado na edição.
+		// CPF é opcional no cadastro; apagar o já informado segue recusado, como na API
+		// (PERMITE_APAGAR_CPF_NA_EDICAO, decisão pendente do PR #512).
 		if (original.cpf && !value.cpf)
 			ctx.addIssue({ code: 'custom', path: ['cpf'], message: 'CPF é obrigatório' });
 	});

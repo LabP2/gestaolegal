@@ -46,6 +46,8 @@ function calculateVerificationDigit(digits: number[], startMultiplier: number = 
 }
 
 export function validateCNPJ(cnpj: string): boolean {
+	// Mesmos caracteres que a API aceita (gestaolegal/utils/cpf.py).
+	if (!/^[\d./\- ]+$/.test(cnpj)) return false;
 	const d = cnpj.replace(/\D/g, '');
 	if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
 	for (const size of [12, 13]) {

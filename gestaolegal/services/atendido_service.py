@@ -27,6 +27,10 @@ from gestaolegal.utils.cpf import cnpj_valido, cpf_valido, so_digitos
 
 logger = logging.getLogger(__name__)
 
+# Decisão pendente (PR #512): apagar na edição um CPF já informado. Enquanto não
+# houver decisão, segue recusado; o front espelha em legacyEditSchema.
+PERMITE_APAGAR_CPF_NA_EDICAO = False
+
 
 class AtendidoService:
     repository: AtendidoRepository
@@ -144,49 +148,40 @@ class AtendidoService:
                 "CPF do representante legal inválido", field="cpf_repres_legal"
             )
 
-    @staticmethod
-    def _exigir_cnpj(cnpj: str | None) -> None:
-        if cnpj and not cnpj_valido(cnpj):
+    def _exigir_cnpj(self, cnpj: str | None) -> str | None:
+        """CNPJ informado é conferido e gravado na máscara canônica."""
+        if not cnpj:
+            return cnpj
+        if not cnpj_valido(cnpj):
             raise ValidationException("CNPJ inválido", field="cnpj")
+        return self._documento(cnpj, 14, "cnpj", "CNPJ")
 
     @staticmethod
-    def _descartar_escondidos(dados: dict[str, Any]) -> dict[str, Any]:
-        """Cadastro novo (#365): grava só o que a tela mostra para as respostas
-        dadas e exige o representante quando a PJ está constituída."""
-        def limpar(*campos: str) -> None:
-            for campo in campos:
-                dados[campo] = None
-
-        if dados["como_conheceu"] != "orgaos_pub":
-            limpar("indicacao_orgao")
-        if dados["procurou_outro_local"] != "sim":
-            limpar("procurou_qual_local")
-        representante = ("nome_repres_legal", "cpf_repres_legal", "contato_repres_legal",
-                         "rg_repres_legal", "nascimento_repres_legal")
+    def _validar_criacao(dados: dict[str, Any]) -> None:
+        """Cadastro novo (#365): respostas que controlam os campos condicionais.
+        Os escondidos já saíram em AtendidoCreateInput.descartar_escondidos."""
+        for campo in ("pj_constituida", "procurou_outro_local"):
+            if dados[campo] not in ("sim", "nao"):
+                raise ValidationException("Responda Sim ou Não", field=campo)
+        if dados["procurou_outro_local"] == "sim" and not (dados["procurou_qual_local"] or "").strip():
+            raise ValidationException("Informe qual local procurou", field="procurou_qual_local")
         if dados["pj_constituida"] == "sim":
             if dados["repres_legal"] is None:
                 raise ValidationException(
                     "Informe se o atendido é o representante", field="repres_legal")
-            if dados["repres_legal"]:
-                limpar(*representante)
-            elif not (dados["nome_repres_legal"] or "").strip():
+            if dados["repres_legal"] is False and not (dados["nome_repres_legal"] or "").strip():
                 raise ValidationException(
                     "Nome do representante é obrigatório", field="nome_repres_legal")
-        else:
-            limpar("repres_legal", *representante)
-        if dados["pj_constituida"] != "nao":
-            limpar("pretende_constituir_pj")
-        elif dados["pretende_constituir_pj"] not in (None, "sim", "nao", "talvez"):
+        if dados["pretende_constituir_pj"] not in (None, "sim", "nao", "talvez"):
             raise ValidationException(
                 "Resposta inválida para pretende constituir PJ", field="pretende_constituir_pj")
-        return dados
 
     def _exigir_cpf_alterado(self, existing: Atendido, update_data: dict[str, Any]) -> None:
         # Só o documento que muda é conferido: cadastro antigo segue editável.
         if update_data.get("cpf") and update_data["cpf"] != existing.cpf:
             self._exigir_cpf(update_data["cpf"], ignorar_id=existing.id)
-        if update_data.get("cnpj") != existing.cnpj:
-            self._exigir_cnpj(update_data.get("cnpj"))
+        if update_data.get("cnpj") and update_data["cnpj"] != existing.cnpj:
+            update_data["cnpj"] = self._exigir_cnpj(update_data["cnpj"])
         if update_data.get("cpf_repres_legal") != existing.cpf_repres_legal:
             self._exigir_cpf_representante(update_data.get("cpf_repres_legal"))
 
@@ -195,8 +190,9 @@ class AtendidoService:
         # CPF e CNPJ são opcionais (#176, #365); o que vier é conferido.
         if atendido_input.cpf:
             self._exigir_cpf(atendido_input.cpf)
-        self._exigir_cnpj(atendido_input.cnpj)
-        atendido_data = self._descartar_escondidos(atendido_input.model_dump())
+        atendido_data = atendido_input.model_dump()
+        atendido_data["cnpj"] = self._exigir_cnpj(atendido_input.cnpj)
+        self._validar_criacao(atendido_data)
         self._exigir_cpf_representante(atendido_data["cpf_repres_legal"])
         atendido_data["status"] = 1
         atendido_data["unidade_id"] = RequestContext.get_unidade_ativa()
@@ -243,7 +239,10 @@ class AtendidoService:
             if field not in supplied or supplied[field] == getattr(existing, field):
                 continue
             value = supplied[field]
-            if field == "cpf":
+            if field == "cpf" and not value:
+                # Sem CPF antes e depois (ex.: parte sem triagem): nada mudou.
+                valid = not existing.cpf or PERMITE_APAGAR_CPF_NA_EDICAO
+            elif field == "cpf":
                 valid = isinstance(value, str) and cpf_valido(value)
             else:
                 valid = value in ("sim", "nao")

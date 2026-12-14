@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from gestaolegal.models.base_model import BaseModel
 from gestaolegal.models.endereco import Endereco
@@ -23,6 +24,15 @@ class ListAtendido:
     endereco: Endereco | None
     # Mostrado na lista quando o usuário vê "Todas as unidades".
     unidade_id: int | None = None
+
+
+REPRESENTANTE = (
+    "nome_repres_legal",
+    "cpf_repres_legal",
+    "contato_repres_legal",
+    "rg_repres_legal",
+    "nascimento_repres_legal",
+)
 
 
 class AtendidoCreateInput(BaseModel):
@@ -57,7 +67,31 @@ class AtendidoCreateInput(BaseModel):
     cidade: str
     estado: str
 
-    @field_validator("cnpj", "pretende_constituir_pj", mode="before")
+    @model_validator(mode="before")
+    @classmethod
+    def descartar_escondidos(cls, dados: Any) -> Any:
+        """Cadastro novo (#365): o que a tela esconde para as respostas dadas
+        não é gravado, nem validado (antes da conversão de tipos)."""
+        if not isinstance(dados, dict):
+            return dados
+        dados = dict(dados)
+        pj = dados.get("pj_constituida")
+        escondidos: list[str] = []
+        if dados.get("como_conheceu") != "orgaos_pub":
+            escondidos.append("indicacao_orgao")
+        if dados.get("procurou_outro_local") != "sim":
+            escondidos.append("procurou_qual_local")
+        if pj != "sim":
+            escondidos += ["repres_legal", *REPRESENTANTE]
+        elif dados.get("repres_legal") is True:
+            escondidos += REPRESENTANTE
+        if pj != "nao":
+            escondidos.append("pretende_constituir_pj")
+        for campo in escondidos:
+            dados.pop(campo, None)
+        return dados
+
+    @field_validator("cnpj", "pretende_constituir_pj", "nascimento_repres_legal", mode="before")
     @classmethod
     def vazio_e_nulo(cls, value: object) -> object:
         if isinstance(value, str):

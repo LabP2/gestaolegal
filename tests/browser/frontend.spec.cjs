@@ -6797,3 +6797,27 @@ test("Meus Casos (#323): filtra por participante e mantém Cadastrados por mim �
   await expect.poll(() => consultas.some((q) => q.get("criado_por") === "me")).toBe(true);
   expect(errors).toEqual([]);
 });
+
+// --- Auditoria do PR #512 ---------------------------------------------------------
+test("parte sem triagem completa a triagem sem CPF e grava", async ({ page }) => {
+  const { writes, errors } = await setup(page, { atendido: { ...atendido, cpf: null, sem_triagem: true } });
+  await page.goto("/plantao/atendidos-assistidos/11/editar");
+  await expect(page.locator("[name=cpf]")).toHaveValue("");
+  await page.getByRole("button", { name: "Salvar Alterações", exact: true }).first().click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.cpf ?? "").toBe("");
+  expect(errors).toEqual([]);
+});
+
+test("novo atendido: rascunho com CNPJ fora do formato ou 'pretende constituir' antigo aponta o campo", async ({ page }) => {
+  const { errors } = await setup(page);
+  const pedidos = await abrirNovoAtendido(page, {
+    cpf: "529.982.247-25", numero: "10", bairro: "Centro", como_conheceu: "assist",
+    cnpj: "abc12.345.678/0001-95", pretende_constituir_pj: "depois",
+  });
+  await criarAtendido(page);
+  await expect(page.getByText("CNPJ inválido", { exact: true })).toBeVisible();
+  await expect(page.getByText("Escolha Sim, Não ou Talvez", { exact: true })).toBeVisible();
+  expect(pedidos).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
