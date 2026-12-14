@@ -234,11 +234,20 @@ export interface OrigemPublicacao {
 	/** Deduzida para o acervo anterior ao registro da origem. */
 	estimada: boolean;
 }
+export interface ParteSugerida {
+	id_parte: number;
+	id_atendido: number | null;
+	nome: string;
+	/** A origem da publicação foi deduzida (acervo anterior ao registro da origem). */
+	estimada: boolean;
+}
 export interface AcervoItem {
 	origens?: OrigemPublicacao[];
 	partes_com_polo?: DestinatarioPublicacao[];
 	partes?: string[];
 	atendidos_sugeridos?: { id: number; nome: string }[];
+	/** Partes com variação igual ao nome monitorado que trouxe a publicação. */
+	partes_sugeridas?: ParteSugerida[];
 	contextos?: ClassificacaoContexto[];
 	id: number;
 	id_djen: number;
@@ -331,6 +340,8 @@ export type Monitoramento = {
 	automatico: boolean;
 	unidade_id: number;
 	ultimo_sucesso: string | null;
+	/** Só no monitor por nome: partes que têm a grafia como variação. */
+	partes?: { id_parte: number; nome: string }[];
 };
 type ContagemPorTipo = Record<Monitoramento['tipo'], number>;
 export type PaginaMonitoramentos = {

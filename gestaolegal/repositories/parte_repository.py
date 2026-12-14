@@ -500,6 +500,39 @@ class PartesRepository(BaseRepository):
 
     # --- variações do nome ---------------------------------------------------
 
+    def por_variacao(self, grafias: list[str]) -> dict[str, list[dict[str, Any]]]:
+        """Partes ativas do tenant com variação igual a cada grafia, pela chave sem
+        acento nem caixa (`normalizar_chave`). Homônimos ficam todos."""
+        chaves = {normalizar_chave(g) for g in grafias} - {""}
+        resultado: dict[str, list[dict[str, Any]]] = {c: [] for c in chaves}
+        if not chaves:
+            return resultado
+        stmt = self.escopo(
+            select(
+                parte_nomes.c.nome_normalizado,
+                partes.c.id.label("id_parte"),
+                partes.c.id_atendido,
+                nome_projetado.label("nome"),
+            )
+            .select_from(
+                self._junta_atendido(
+                    parte_nomes.join(
+                        partes,
+                        (partes.c.id == parte_nomes.c.id_parte) & self.no_tenant(partes),
+                    )
+                )
+            )
+            .where(parte_nomes.c.nome_normalizado.in_(chaves), partes.c.ativo.is_(True))
+            .order_by(nome_projetado, partes.c.id),
+            parte_nomes,
+        )
+        for row in self.session.execute(stmt).mappings():
+            dados = dict(row)
+            lista = resultado.setdefault(dados.pop("nome_normalizado"), [])
+            if all(p["id_parte"] != dados["id_parte"] for p in lista):
+                lista.append(dados)
+        return resultado
+
     def nomes(self, id_parte: int) -> list[dict[str, Any]]:
         stmt = self.escopo(
             select(parte_nomes.c.id, parte_nomes.c.nome)

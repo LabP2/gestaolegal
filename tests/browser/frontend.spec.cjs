@@ -2677,6 +2677,68 @@ test('DJEN: card mostra partes, confirma sugestão e lote permite sem parte', as
   expect(state.errors).toEqual([]);
 });
 
+test('DJEN: parte sugerida pelo nome monitorado, estimada e com homônimos', async ({ page }) => {
+  const state = await acervoSetup(page);
+  state.items[1].numero_processo = '00000000120268130001';
+  // A mesma pessoa pela origem e pelos destinatários: uma opção só, a da parte.
+  state.items[0].atendidos_sugeridos = [{id:42,nome:'Fulana Fictícia'}];
+  state.items[0].partes_sugeridas = [{id_parte:900,id_atendido:42,nome:'Fulana Fictícia',estimada:true}];
+  state.items[1].partes_sugeridas = [{id_parte:901,id_atendido:null,nome:'Município Fictício',estimada:false},
+    {id_parte:902,id_atendido:null,nome:'Município Fictício',estimada:false}];
+  await page.goto('/djen');
+  await expect(page.getByRole('columnheader',{name:'Parte sugerida'})).toBeVisible();
+  await page.getByRole('button',{name:'Revisar',exact:true}).first().click();
+  await page.getByRole('button',{name:'Revisar',exact:true}).first().click();
+  await expect(page.getByText('Parte sugerida pelo nome monitorado que trouxe a publicação (origem estimada). Confirme antes de importar.')).toBeVisible();
+  await expect(page.getByText('Mais de uma parte tem o nome monitorado como variação. Escolha quem associar.')).toBeVisible();
+  await expect(page.getByRole('combobox',{name:'Parte da publicação 98001'})).toContainText('Fulana Fictícia');
+  await expect(page.getByRole('combobox',{name:'Parte da publicação 98002'})).toContainText('Escolha a parte');
+  await page.getByRole('combobox',{name:'Parte da publicação 98001'}).click();
+  await expect(page.getByRole('option',{name:'Fulana Fictícia (origem estimada)'})).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.getByRole('combobox',{name:'Parte da publicação 98002'}).click();
+  await expect(page.getByRole('option',{name:'Município Fictício'})).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Confirmar parte e importar'}).click();
+  await expect(page.getByRole('link',{name:'Processo #71'})).toBeVisible();
+  expect(state.actions[0].body).toMatchObject({ids:[98001],id_parte:900,lado:'representado',sem_parte:false});
+  expect(state.actions[0].body).not.toHaveProperty('id_atendido');
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN: monitorados mostram a parte do nome e associam pela variação', async ({ page }) => {
+  const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const base = { tipo: 'parte', tribunais: ['TJMG'], ativo: true, automatico: false, ultimo_sucesso: null, unidade_id: 1 };
+  const items = [{ ...base, id: 1, valor: 'BANCO FICTICIO SA', partes: [{ id_parte: 7, nome: 'Banco Fictício S.A.' }] },
+    { ...base, id: 2, valor: 'MUNICIPIO FICTICIO', partes: [] }];
+  const gravados = [];
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const url = route.request().url();
+    if (url.includes('/logs'))
+      return route.fulfill({ json: { success: true, data: { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } } });
+    await route.fulfill({ json: { success: true, data: paginaMonitor(items, url) } });
+  });
+  await page.route('**/api/partes?q=**', route => route.fulfill({ json: { success: true,
+    data: [{ id_parte: 901, id_atendido: null, nome: 'Município Fictício', tipo: 'orgao_publico', sem_triagem: false }] } }));
+  await page.route('**/api/partes/901/nomes', async route => {
+    gravados.push(route.request().postDataJSON());
+    items[1].partes = [{ id_parte: 901, nome: 'Município Fictício' }];
+    await route.fulfill({ status: 201, json: { success: true, data: [] } });
+  });
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte');
+  const lista = page.locator('section').filter({ hasText: 'Cada item usa a própria unidade' });
+  await expect(lista.getByRole('link', { name: 'Banco Fictício S.A.' })).toHaveAttribute('href', '/processos/partes/7');
+  await expect(lista.getByText('sem parte', { exact: true })).toBeVisible();
+  await expect(lista.getByRole('button', { name: 'Associar a uma parte' })).toHaveCount(1);
+  await lista.getByRole('button', { name: 'Associar a uma parte' }).click();
+  await lista.getByLabel('Parte para associar a MUNICIPIO FICTICIO').fill('Munic');
+  await lista.getByRole('button', { name: /Município Fictício/ }).click();
+  await expect(lista.getByRole('link', { name: 'Município Fictício' })).toHaveAttribute('href', '/processos/partes/901');
+  expect(gravados).toEqual([{ nome: 'MUNICIPIO FICTICIO' }]);
+  await expect(lista.getByRole('button', { name: 'Associar a uma parte' })).toHaveCount(0);
+  expect(state.errors).toEqual([]);
+});
+
 test('DJEN: treino entra na fila, atualiza status e mostra erro recuperável', async ({page}) => {
   await acervoSetup(page);
   const ctx={id:1,nome:'Contexto assíncrono',nomes:['Parte Teste'],tribunais:[],contagens:{relevante:120,irrelevante:120},pode_treinar:true,modelo:null,treino_status:'ocioso',treino_erro:null};
@@ -2978,12 +3040,12 @@ for(const tela of ['casos','djen']) test(`Paginação simétrica: ${tela}, filtr
  await expect(paginacao).toContainText('Página 1 de 5');
  expect(new URL(page.url()).searchParams.get(chave)||'').toBe('');
  if(tela==='djen'){
-  await expect(page.getByRole('columnheader',{name:'Atendido sugerido'})).toBeVisible();
+  await expect(page.getByRole('columnheader',{name:'Parte sugerida'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Confirmar parte e importar'})).toHaveCount(0);
   await page.screenshot({path:'/tmp/djen-simetria-desktop.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await expect(page.getByRole('columnheader',{name:'Atendido sugerido'})).toBeHidden();
+  await expect(page.getByRole('columnheader',{name:'Parte sugerida'})).toBeHidden();
   await page.getByRole('button',{name:'Revisar',exact:true}).click();
   await expect(page.getByRole('button',{name:'Confirmar parte e importar'})).toBeVisible();
   await page.screenshot({path:'/tmp/djen-simetria-mobile.png',fullPage:true});

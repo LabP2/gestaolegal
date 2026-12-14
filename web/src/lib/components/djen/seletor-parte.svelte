@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import type { ParteNovaInput } from '#lib/types/index.ts';
+	import type { AcervoItem } from '#lib/types/djen.ts';
 
 	/** Parte para importar uma publicação; `null` é "importar sem parte". */
 	export type EscolhaParte = {
@@ -12,7 +13,38 @@
 		temp?: number;
 		/** Nomes do destinatário no DJEN, gravados como variações da parte nova. */
 		variacoes?: string[];
+		/** Sugerida por uma origem deduzida, não registrada na captura. */
+		estimada?: boolean;
 	};
+
+	/**
+	 * Sugestões para as publicações de um mesmo processo. Primeiro as partes cuja
+	 * variação é o nome monitorado que trouxe a publicação (inclusive sem atendido);
+	 * os atendidos pelos destinatários completam. Escolhe sozinho só com uma parte
+	 * pela origem ou, sem nenhuma, com um único atendido: homônimos ficam para o usuário.
+	 */
+	export function sugestoesParte(itens: AcervoItem[]) {
+		const origem = new Map<number, EscolhaParte>();
+		const atendidosDasPartes = new Set<number>();
+		for (const p of itens.flatMap((i) => i.partes_sugeridas ?? [])) {
+			const estimada = (origem.get(p.id_parte)?.estimada ?? true) && p.estimada;
+			origem.set(p.id_parte, { id_parte: p.id_parte, id_atendido: null, nome: p.nome, estimada });
+			if (p.id_atendido !== null) atendidosDasPartes.add(p.id_atendido);
+		}
+		const atendidos = new Map<number, EscolhaParte>();
+		for (const a of itens.flatMap((i) => i.atendidos_sugeridos ?? []))
+			if (!atendidosDasPartes.has(a.id))
+				atendidos.set(a.id, { id_parte: null, id_atendido: a.id, nome: a.nome });
+		const pelaOrigem = [...origem.values()];
+		const opcoes = [...pelaOrigem, ...atendidos.values()];
+		const escolha =
+			pelaOrigem.length === 1
+				? pelaOrigem[0]
+				: !pelaOrigem.length && opcoes.length === 1
+					? opcoes[0]
+					: undefined;
+		return { opcoes, escolha, pelaOrigem };
+	}
 
 	let ultimaTemp = 0;
 
@@ -58,7 +90,7 @@
 		valor: EscolhaParte | null | undefined;
 		escolher: (e: EscolhaParte | null) => void;
 		rotulo: string;
-		sugeridos?: { id: number; nome: string }[];
+		sugeridos?: EscolhaParte[];
 		destinatarios?: string[];
 		/** Partes escolhidas em outras publicações do mesmo lote. */
 		outras?: EscolhaParte[];
@@ -67,11 +99,7 @@
 
 	const TIPOS = Object.entries(TIPO_PARTE_LABEL) as [TipoParte, string][];
 	const opcoes = $derived.by(() => {
-		const todas: EscolhaParte[] = [
-			...sugeridos.map((a) => ({ id_parte: null, id_atendido: a.id, nome: a.nome })),
-			...outras,
-			...(valor ? [valor] : [])
-		];
+		const todas: EscolhaParte[] = [...sugeridos, ...outras, ...(valor ? [valor] : [])];
 		return [...new Map(todas.map((o) => [chaveEscolha(o), o])).values()];
 	});
 
@@ -165,7 +193,9 @@
 			<Select.Content>
 				<Select.Item value="sem_parte">Sem parte</Select.Item>
 				{#each opcoes as o (chaveEscolha(o))}
-					<Select.Item value={chaveEscolha(o)}>{o.nome}{o.nova ? ' (nova)' : ''}</Select.Item>
+					<Select.Item value={chaveEscolha(o)}>
+						{o.nome}{o.nova ? ' (nova)' : ''}{o.estimada ? ' (origem estimada)' : ''}
+					</Select.Item>
 				{/each}
 			</Select.Content>
 		</Select.Root>

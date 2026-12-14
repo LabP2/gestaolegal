@@ -12,6 +12,7 @@
 	import SeletorParte, {
 		chaveEscolha,
 		corpoParte,
+		sugestoesParte,
 		type EscolhaParte
 	} from './seletor-parte.svelte';
 
@@ -135,24 +136,18 @@
 			}
 			lista = [...new Map(lista.map((item) => [item.id_djen, item])).values()];
 			// Sugestão só quando todas as publicações do processo apontam a mesma parte.
-			const porProcesso = new Map<string, Map<number, string>>();
-			for (const item of lista) {
-				const sugestoes = porProcesso.get(item.numero_processo) ?? new Map<number, string>();
-				for (const a of item.atendidos_sugeridos ?? []) sugestoes.set(a.id, a.nome);
-				porProcesso.set(item.numero_processo, sugestoes);
-			}
+			const porProcesso = new Map<string, AcervoItem[]>();
+			for (const item of lista)
+				porProcesso.set(item.numero_processo, [
+					...(porProcesso.get(item.numero_processo) ?? []),
+					item
+				]);
 			const abertas = lista.filter((item) => item.situacao !== 'vinculada');
 			ignoradas = lista.length - abertas.length;
-			linhas = abertas.map((item) => {
-				const sugestoes = [...(porProcesso.get(item.numero_processo) ?? [])];
-				return {
-					item,
-					escolha:
-						sugestoes.length === 1
-							? { id_parte: null, id_atendido: sugestoes[0][0], nome: sugestoes[0][1] }
-							: undefined
-				};
-			});
+			linhas = abertas.map((item) => ({
+				item,
+				escolha: sugestoesParte(porProcesso.get(item.numero_processo) ?? [item]).escolha
+			}));
 			quantidade = linhas.length;
 		} catch (e) {
 			erro = mensagemDeErro(
@@ -327,7 +322,7 @@
 								valor={linha.escolha}
 								escolher={(e) => escolher(linha.item.numero_processo, e)}
 								rotulo={`Parte da publicação ${linha.item.id_djen}`}
-								sugeridos={linha.item.atendidos_sugeridos}
+								sugeridos={sugestoesParte([linha.item]).opcoes}
 								destinatarios={destinatarios(linha.item)}
 								{outras}
 								disabled={importando}

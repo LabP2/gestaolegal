@@ -11,7 +11,7 @@
 	import Checkbox from '#lib/components/ui/checkbox/checkbox.svelte';
 	import ImportarPublicacao from './importar-publicacao.svelte';
 	import OrigensPublicacao from './origens-publicacao.svelte';
-	import type { EscolhaParte } from './seletor-parte.svelte';
+	import { sugestoesParte, type EscolhaParte } from './seletor-parte.svelte';
 	import { formatDateOnly } from '#lib/utils/date.ts';
 	import type { AcervoItem } from '#lib/types/djen.ts';
 	let {
@@ -52,13 +52,13 @@
 				<th class="p-3"><span class="sr-only">Seleção</span></th><th class="p-3">
 					Data / Tribunal
 				</th><th class="p-3">Processo</th><th class="p-3">Partes</th><th class="p-3">
-					Atendido sugerido
+					Parte sugerida
 				</th><th class="p-3">Situação</th><th class="p-3">Ações</th>
 			</tr>
 		</thead>
 		<tbody class="block space-y-3 lg:table-row-group lg:space-y-0">
 			{#each itens as item (item.id)}
-				{@const sugestoes = item.atendidos_sugeridos ?? []}
+				{@const sugestoes = sugestoesParte([item]).opcoes}
 				{@const tituloParte =
 					sugestoes.length === 1
 						? `Parte sugerida: ${sugestoes[0].nome}`

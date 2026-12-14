@@ -19,6 +19,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { BUSCA_PARTE_MAX_DIAS } from '#lib/types/index.ts';
 	import AjudaBotao from '#lib/components/djen/ajuda-botao.svelte';
+	import AssociarParte from '#lib/components/djen/associar-parte.svelte';
 	import { MAX_TRIBUNAIS } from '#lib/utils/tribunais-djen.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { ApiException } from '#lib/types/api-response.ts';
@@ -755,9 +756,23 @@
 								: ''} · {item.tribunais.join(', ') || 'Todos os tribunais'}
 						</p>
 						<p class="text-sm">{situacaoVarredura(item)}</p>
+						{#if item.tipo === 'parte'}<p class="text-sm">
+								Parte:
+								{#each item.partes ?? [] as p, i (p.id_parte)}{i ? ' · ' : ''}<a
+										class="text-primary underline-offset-4 hover:underline"
+										href={`/processos/partes/${p.id_parte}`}
+									>
+										{p.nome}
+									</a>{:else}<span class="text-muted-foreground">sem parte</span>{/each}
+							</p>{/if}
 					</div>
 					<div class="flex flex-wrap gap-2">
 						<!-- Edição da grafia do nome monitorado: entra aqui (tratada à parte). -->
+						{#if item.tipo === 'parte' && !item.partes?.length}<AssociarParte
+								grafia={item.valor}
+								disabled={ocupado}
+								associada={refreshAll}
+							/>{/if}
 						<Button
 							size="sm"
 							variant="outline"
