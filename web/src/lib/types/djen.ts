@@ -45,6 +45,7 @@ export interface AdvogadoPublicacao {
 
 /** `GET /api/djen/publicacoes/<id>`. O HTML original nunca vem: só o filtrado. */
 export interface Publicacao extends Omit<PublicacaoListItem, 'resumo'> {
+	origens?: OrigemPublicacao[];
 	id_djen: number;
 	hash: string | null;
 	link: string | null;
@@ -226,7 +227,15 @@ export interface ResumoExemplos {
 /** Período máximo da busca por parte, em dias. */
 export const BUSCA_PARTE_MAX_DIAS = 30;
 
+export interface OrigemPublicacao {
+	tipo: 'nome' | 'oab' | 'processo';
+	valor: string;
+	automatica: boolean;
+	/** Deduzida para o acervo anterior ao registro da origem. */
+	estimada: boolean;
+}
 export interface AcervoItem {
+	origens?: OrigemPublicacao[];
 	partes_com_polo?: DestinatarioPublicacao[];
 	partes?: string[];
 	atendidos_sugeridos?: { id: number; nome: string }[];
@@ -280,6 +289,8 @@ export interface ClassificacaoContexto {
 }
 export interface AcervoPagina {
 	contextos?: ContextoDjen[];
+	/** Nomes e OABs que já trouxeram publicações à unidade (filtro). */
+	origens?: Pick<OrigemPublicacao, 'tipo' | 'valor'>[];
 	items: AcervoItem[];
 	total: number;
 	page: number;

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
+	import OrigensPublicacao from './origens-publicacao.svelte';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import type { Snippet } from 'svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -84,6 +85,7 @@
 				· {publicacao.nome_orgao ?? '—'}
 				{#if publicacao.nome_classe}· {publicacao.nome_classe}{/if}
 			</p>
+			<OrigensPublicacao origens={publicacao.origens} />
 		</div>
 		<div class="flex flex-wrap gap-2">
 			<BotaoVoltar padrao={voltar} />

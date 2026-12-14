@@ -695,3 +695,38 @@ def test_migration_utf8mb4(mysql_descartavel):
 
 def _indices(engine):
     return {t: (s["indices"], s["fks"], s["pk"]) for t, s in _schema(engine).items()}
+
+
+def test_origens_djen_grafias_equivalentes_e_retomada(mysql_descartavel):
+    """Duas buscas por grafias iguais na collation (JOSE/JOSÉ) não derrubam a
+    carga, uma carga interrompida é retomada repetindo o upgrade e, na
+    retomada, o log exato promove a origem estimada já gravada."""
+    from scripts.seed_database import seed_database
+    engine, cfg = mysql_descartavel
+    command.upgrade(cfg, "a7b8c9d0e1f2")
+    seed_database(engine, senha="123456", tenants=("daj-ufmg",))
+    with engine.begin() as conn:
+        pid = conn.execute(text("INSERT INTO djen_publicacoes (tenant_id,id_djen,numero_processo,data_disponibilizacao,capturada_em) VALUES (1,880003,'00000000020268130001','2026-11-01',NOW())")).lastrowid
+        for nome in ("JOSE DA SILVA", "José da Silva"):
+            qid = conn.execute(text("INSERT INTO djen_consultas (tenant_id,origem,parametros,inicio,status,unidade_id,modo) VALUES (1,'parte',:p,NOW(),'ok',1,'manual')"), {"p": f'{{"nome": "{nome}"}}'}).lastrowid
+            conn.execute(text("INSERT INTO djen_consulta_resultados (tenant_id,id_consulta,id_publicacao) VALUES (1,:q,:p)"), {"q": qid, "p": pid})
+    command.upgrade(cfg, "head")
+    consulta = text("SELECT valor, estimada FROM djen_publicacao_origens WHERE id_publicacao=:p")
+    with engine.connect() as conn:
+        assert conn.execute(consulta, {"p": pid}).all() == [("JOSE DA SILVA", 0)]
+    # Carga interrompida: tabela criada, linhas parciais, revisão não marcada.
+    command.stamp(cfg, "a7b8c9d0e1f2")
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM djen_publicacao_origens"))
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert conn.execute(consulta, {"p": pid}).all() == [("JOSE DA SILVA", 0)]
+    # Retomada com estimativa persistida antes: o log exato a promove.
+    command.stamp(cfg, "a7b8c9d0e1f2")
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE djen_publicacao_origens SET estimada=1, automatica=1, registrada_em='2020-01-01'"))
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert conn.execute(text(
+            "SELECT valor, estimada, automatica, registrada_em > '2020-01-01' FROM djen_publicacao_origens"
+        )).all() == [("JOSE DA SILVA", 0, 1, 1)]  # consulta sem executor: automática

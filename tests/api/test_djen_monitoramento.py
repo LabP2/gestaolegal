@@ -9,6 +9,7 @@ from gestaolegal.database.tables import (
     djen_consultas as q,
     djen_publicacoes as p,
     djen_publicacao_unidades as a,
+    djen_publicacao_origens as o,
     djen_sincronizacoes as s,
 )
 from gestaolegal.utils.request_context import contexto_tenant, sem_tenant
@@ -22,8 +23,8 @@ from .test_djen_api import (
     criar_processo,
     numero_cnj_novo,
 )
-from .djen_fixtures import item_djen
-from .conftest import TENANT_DAJ
+from .djen_fixtures import item_djen, ligar_djen
+from .conftest import TENANT_DAJ, TENANT_OUTRO
 
 pytestmark = pytest.mark.usefixtures("djen")
 BASE = "/api/djen/monitoramentos"
@@ -617,3 +618,61 @@ def test_busca_por_processo_ignora_tribunal(client, auth_headers, transporte):
     assert res.status_code == 200 and len(res.json["data"]) == 1
     chamadas = [c for c in transporte.chamadas if c.get("numeroProcesso") == numero]
     assert chamadas and all("siglaTribunal" not in c for c in chamadas)
+
+
+def test_origem_da_publicacao_por_busca_e_rotina(
+    client, auth_headers, headers_outro, transporte, app
+):
+    numero = numero_cnj_novo()
+    transporte.por_processo[numero] = [item_djen(990020, numero)]
+    transporte.por_oab[("123456", "MG")] = [item_djen(990020, numero)]
+    res = client.post(
+        BASE + "/buscar", headers=auth_headers,
+        json=dict(tipo="oab", valor="123456/mg", de="2026-11-01", ate="2026-11-20"),
+    )
+    assert res.status_code == 200, res.json
+    cadastrar(client, auth_headers, "processo", numero)
+    with app.test_request_context(), contexto_tenant(TENANT_DAJ):
+        assert DjenMonitoramentoService().djen.sincronizar(3)["status"] == "ok"
+        # Repetir a rotina não duplica a origem.
+        assert DjenMonitoramentoService().djen.sincronizar(3)["status"] == "ok"
+    linhas = sorted(_linhas(o), key=lambda r: r["tipo"])
+    assert [(r["tipo"], r["valor"], r["automatica"], r["estimada"]) for r in linhas] == [
+        ("oab", "123456/MG", False, False),
+        ("processo", numero, True, False),
+    ]
+    assert linhas[0]["id_monitor"] is None and linhas[1]["id_monitor"] is not None
+    acervo = client.get("/api/djen/acervo", headers=auth_headers).json["data"]
+    item = next(i for i in acervo["items"] if i["id_djen"] == 990020)
+    assert {(x["tipo"], x["valor"]) for x in item["origens"]} == {
+        ("oab", "123456/MG"), ("processo", numero)
+    }
+    assert {"tipo": "oab", "valor": "123456/MG"} in acervo["origens"]
+    filtrar = lambda origem: client.get(  # noqa: E731
+        "/api/djen/acervo", headers=auth_headers, query_string={"origem_item": origem}
+    ).json["data"]["total"]
+    assert filtrar("oab:123456/MG") == 1
+    assert filtrar("oab:999/MG") == 0
+    detalhe = client.get(f"/api/djen/acervo/{item['id']}", headers=auth_headers).json
+    assert len(detalhe["data"]["origens"]) == 2
+    # Outro NPJ não vê a origem nem a usa no filtro.
+    ligar_djen(TENANT_OUTRO, True)
+    outro = client.get(
+        "/api/djen/acervo", headers=headers_outro, query_string={"origem_item": "oab:123456/MG"}
+    )
+    assert outro.status_code == 200, outro.json
+    assert outro.json["data"]["total"] == 0 and outro.json["data"]["origens"] == []
+
+
+def test_captura_real_substitui_origem_estimada(client, auth_headers, transporte, app):
+    numero = numero_cnj_novo()
+    transporte.por_processo[numero] = [item_djen(990021, numero)]
+    buscar = dict(tipo="processo", valor=numero, de="2026-11-01", ate="2026-11-20")
+    assert client.post(BASE + "/buscar", headers=auth_headers, json=buscar).status_code == 200
+    session = db.get_session()
+    with sem_tenant("teste: origem estimada"):
+        session.execute(update(o).values(estimada=True, automatica=True))
+        session.commit()
+    assert client.post(BASE + "/buscar", headers=auth_headers, json=buscar).status_code == 200
+    [linha] = _linhas(o)
+    assert (linha["estimada"], linha["automatica"]) == (False, False)

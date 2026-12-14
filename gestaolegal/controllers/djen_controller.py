@@ -337,6 +337,7 @@ def listar_acervo():
     }
     filtros.update(inicio=_data("inicio"), fim=_data("fim"), nome_parte=_texto("nome_parte", 150), numero_processo=_texto("numero_processo", 30), oab=_texto("oab", 30))
     filtros['polo'] = _texto('polo', 12)
+    filtros['origem_item'] = _texto('origem_item', 160)
     filtros['tribunal'] = _tribunais()
     filtros['contexto_id'] = request.args.get('contexto_id', type=int)
     filtros['texto_integral'] = request.args.get('texto_integral') == '1'

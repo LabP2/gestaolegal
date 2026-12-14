@@ -925,6 +925,26 @@ djen_publicacao_unidades = Table(
     fk_tenant("djen_publicacao_unidades", "unidade_id", "unidades"),
 )
 
+# Por qual nome, OAB ou processo a publicação chegou à unidade. Permanente,
+# como o acesso; `estimada` marca a origem deduzida para o acervo anterior.
+djen_publicacao_origens = Table(
+    "djen_publicacao_origens", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("id_publicacao", Integer, nullable=False),
+    Column("id_monitor", Integer, nullable=True),
+    Column("tipo", String(10), nullable=False),
+    Column("valor", String(150), nullable=False),
+    Column("automatica", Boolean, nullable=False),
+    Column("estimada", Boolean, nullable=False, server_default="0"),
+    Column("registrada_em", DateTime, nullable=False),
+    coluna_unidade(), coluna_tenant(),
+    UniqueConstraint("tenant_id", "id_publicacao", "unidade_id", "tipo", "valor", name="uq_djen_pub_origem"),
+    Index("ix_djen_pub_origem_valor", "tenant_id", "unidade_id", "tipo", "valor"),
+    fk_tenant("djen_publicacao_origens", "id_publicacao", "djen_publicacoes"),
+    fk_tenant("djen_publicacao_origens", "unidade_id", "unidades"),
+    CheckConstraint("tipo IN ('nome', 'oab', 'processo')", name="ck_djen_pub_origem_tipo"),
+)
+
 djen_monitoramentos = Table(
     "djen_monitoramentos", metadata,
     Column("id", Integer, primary_key=True),
