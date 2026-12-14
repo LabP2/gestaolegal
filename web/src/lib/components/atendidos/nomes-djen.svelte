@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { soConsulta, unidadeAtiva } from '#lib/stores/unidade.ts';
+	import { definirUnidadeAtiva, soConsulta, unidadeAtiva } from '#lib/stores/unidade.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -180,7 +180,8 @@
 	// `fila` vazia: o período inteiro; senão, só as janelas que falharam antes.
 	async function buscarAnteriores(event?: SubmitEvent, repetir?: [string, string][]) {
 		event?.preventDefault();
-		if (!buscando || erroPeriodo) return;
+		// A repetição usa as janelas que falharam, não as datas atuais do formulário.
+		if (!buscando || (!repetir && erroPeriodo)) return;
 		// O período da busca original vale para o link do acervo também na repetição.
 		const periodo = repetir && resumo ? { de: resumo.de, ate: resumo.ate } : { de, ate };
 		const fila = repetir ?? janelasBusca(de, ate);
@@ -444,6 +445,7 @@
 						<a
 							class="mt-1 inline-block underline"
 							href={linkAcervoBusca({ tipo: 'parte', valor: buscando.nome, ...resumo })}
+							onclick={() => resumo?.unidade !== undefined && definirUnidadeAtiva(resumo.unidade)}
 						>
 							Ver no acervo
 						</a>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { formatDateOnly, formatInstanteBrasilia } from '#lib/utils/date.ts';
 	import { formatarCnj, mascararCnjParcial } from '#lib/utils/cnj.ts';
 	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
@@ -98,10 +99,13 @@
 	type Resumo = ResumoBusca & Pedido & { repeticao: boolean };
 	let resumo = $state<Resumo | null>(null);
 	// "Buscar agora" de um item monitorado chega pela URL, já preenchido.
+	// Só uma navegação nova (outra URL) refaz o formulário: o refresh de dados,
+	// como o da troca de unidade, não apaga o resultado de uma busca concluída.
+	const enderecoBusca = $derived(page.url.search);
 	$effect(() => {
-		const p = page.url.searchParams;
+		const p = new URLSearchParams(enderecoBusca);
 		const v = p.get('valor') ?? '';
-		valor = data.tipo === 'processo' ? mascararCnjParcial(v) : v;
+		valor = untrack(() => tipo) === 'processo' ? mascararCnjParcial(v) : v;
 		tribunais = p.getAll('tribunal');
 		resumo = null;
 	});
@@ -494,12 +498,13 @@
 				{@const r = resumo}
 				<div class="space-y-2 rounded-md border p-3 text-sm" role="status">
 					<p>
-						{r.repeticao ? 'Repetição dos períodos com falha: ' : ''}{resumoBuscaDjen(
-							r,
-							r.tribunais
-						)}
+						{r.repeticao
+							? r.historico
+								? 'Repetição do histórico completo: '
+								: 'Repetição dos períodos com falha: '
+							: ''}{resumoBuscaDjen(r, r.tribunais)}
 					</p>
-					{#if r.repeticao}<p class="text-muted-foreground">
+					{#if r.repeticao && !r.historico}<p class="text-muted-foreground">
 							A contagem acima é só da repetição; o restante do período foi consultado antes.
 						</p>{/if}
 					{#if r.teto}<p

@@ -1537,10 +1537,45 @@ test("variações: busca anterior lista os períodos com falha e repete só eles
   await expect(falhas).toHaveText("31/01/2026 a 01/03/2026");
   expect(djen.length).toBe(3);
   falhar = false;
+  // Datas atuais inválidas não travam a repetição: ela usa o período que falhou.
+  await dialogo.getByLabel("De").fill("2026-04-10");
+  await dialogo.getByLabel("Até").fill("2026-04-01");
+  await expect(dialogo.getByText("O fim do período vem antes do início.")).toBeVisible();
   await dialogo.getByRole("button", { name: "Repetir só este período" }).click();
   await expect(falhas).toHaveCount(0);
   expect(djen.slice(3).map((c) => [c.corpo.de, c.corpo.ate])).toEqual([["2026-01-31", "2026-03-01"]]);
   expect(errors).toEqual([]);
+});
+
+test("variações: Ver no acervo volta para a unidade em que a busca rodou", async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: "Nova Lima", sigla: "NL", ativa: true }];
+  const { djen, errors } = await variacoesComDjen(page, {
+    user: { ...user, tenant: { sigla: "ENS", djen_ativo: true }, unidades: duas },
+  });
+  let soltar;
+  const espera = new Promise((r) => (soltar = r));
+  await page.route(/\/api\/djen\/monitoramentos\/buscar$/, async (route) => {
+    const corpo = route.request().postDataJSON();
+    djen.push({ caminho: "/buscar", corpo, unidade: route.request().headers()["x-unidade-id"] });
+    if (corpo.de === "2026-01-01") await espera;
+    await route.fulfill({ json: { success: true, data: [{ status: "ok", encontradas: 1, novas: 1, vinculadas: 0 }] } });
+  });
+  await page.getByRole("button", { name: "Buscar publicações anteriores de BF Sigla" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByLabel("De", { exact: true }).fill("2026-01-01");
+  await dialogo.getByLabel("Até", { exact: true }).fill("2026-03-01");
+  await dialogo.getByRole("button", { name: "Buscar" }).click();
+  await expect.poll(() => djen.length).toBe(1);
+  // Troca a unidade ativa no meio da busca.
+  await dialogo.getByLabel("Unidade ativa").click();
+  await page.getByRole("option", { name: "Nova Lima" }).click();
+  soltar();
+  await expect(dialogo.getByText(/^2 publicações encontradas/)).toBeVisible();
+  expect(djen.map((c) => c.corpo.unidade_id)).toEqual([1, 1]);
+  await dialogo.getByRole("link", { name: "Ver no acervo" }).click();
+  await expect(page).toHaveURL(/\/djen\?nome_parte=BF\+Sigla/);
+  expect(await page.evaluate(() => localStorage.getItem("unidade_ativa"))).toBe("1");
+  expect(errors.filter((e) => !/acervo/i.test(e))).toEqual([]);
 });
 
 test("variações: busca anterior sem resultado não oferece Ver no acervo", async ({ page }) => {
@@ -2063,6 +2098,50 @@ test('DJEN: falha não vira ausência, e histórico incompleto fica avisado na t
   await expect.poll(() => calls.length).toBe(3);
   expect(calls[2]).toEqual({ tipo: 'processo', valor: '1000001-11.2026.8.13.0001', unidade_id: 1, historico_completo: true });
   await expect(page.getByText('O histórico veio incompleto: parte das publicações pode ter ficado de fora.')).toHaveCount(0);
+  await expect(page.getByText(/^Repetição do histórico completo: 22 publicações encontradas/)).toBeVisible();
+  await expect(page.getByText(/o restante do período foi consultado antes/)).toHaveCount(0);
+});
+
+test('DJEN: troca de unidade durante a busca não apaga o resultado nem muda o acervo', async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: 'Nova Lima', sigla: 'NL', ativa: true }];
+  const { errors } = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true }, unidades: duas } });
+  const buscas = [];
+  let soltarBusca, soltarRefresh;
+  const busca = new Promise(r => (soltarBusca = r)), refresh = new Promise(r => (soltarRefresh = r));
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if (path.endsWith('/buscar')) {
+      const corpo = req.postDataJSON();
+      buscas.push(corpo);
+      if (buscas.length === 1) await busca;
+      return route.fulfill({ json: { success: true, data: [{ status: 'ok', encontradas: 1, novas: 1, vinculadas: 0 }] } });
+    }
+    // O refresh da troca para Nova Lima termina depois da busca.
+    if (req.headers()['x-unidade-id'] === '2') await refresh;
+    const data = path.endsWith('/logs')
+      ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } : paginaMonitor([], req.url());
+    await route.fulfill({ json: { success: true, data } });
+  });
+  await page.goto('/djen/monitoramento');
+  const form = page.locator('form').filter({ has: page.getByLabel('Nome da parte', { exact: true }) });
+  await form.getByLabel('Nome da parte', { exact: true }).fill('Pessoa de Teste');
+  await form.getByLabel('De', { exact: true }).fill('2026-11-01');
+  await form.getByLabel('Até', { exact: true }).fill('2026-12-14');
+  await form.getByRole('button', { name: 'Buscar agora', exact: true }).click();
+  await expect.poll(() => buscas.length).toBe(1);
+  await form.getByLabel('Unidade ativa').click();
+  await page.getByRole('option', { name: 'Nova Lima' }).click();
+  soltarBusca();
+  const resultado = page.getByText(/^2 publicações encontradas, 2 novas no acervo/);
+  await expect(resultado).toBeVisible();
+  soltarRefresh();
+  await page.waitForLoadState('networkidle');
+  await expect(resultado).toBeVisible();
+  expect(buscas.map(b => b.unidade_id)).toEqual([1, 1]);
+  await page.getByRole('link', { name: 'Ver no acervo', exact: true }).click();
+  await expect(page).toHaveURL(/\/djen\?nome_parte=Pessoa\+de\+Teste/);
+  expect(await page.evaluate(() => localStorage.getItem('unidade_ativa'))).toBe('1');
+  expect(errors.filter(e => !/acervo/i.test(e))).toEqual([]);
 });
 
 test('DJEN: sugestões por contexto divergem e operação recebe escolha explícita', async ({page}) => {
