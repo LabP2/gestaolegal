@@ -14,6 +14,7 @@ from gestaolegal.exceptions import (
     BusinessLogicException,
 )
 from gestaolegal.utils.cnj import normalizar_cnj
+from gestaolegal.utils.request_context import RequestContext
 from gestaolegal.utils.tempo import agora_utc, hoje_brasilia, utc_para_brasilia
 
 MENSAGEM_TETO = (
@@ -83,7 +84,7 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             raise ValidationException("Página inválida")
         self.reconciliar_processos()
         rows, total, contagem = self.monitores_visiveis(
-            user, tipo, ativo, page, per_page
+            RequestContext.get_unidades_visiveis(), tipo, ativo, page, per_page
         )
         resultado = []
         tipos = ("oab", "parte", "processo")

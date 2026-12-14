@@ -5,7 +5,7 @@
 	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
 	import Abas from '#lib/components/abas.svelte';
 	import { api } from '#lib/api-client.ts';
-	import { definirUnidadeAtiva, unidadeAtiva } from '#lib/stores/unidade.ts';
+	import { definirUnidadeAtiva, soConsulta, TODAS, unidadeAtiva } from '#lib/stores/unidade.ts';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -57,7 +57,9 @@
 		const url = new URL(page.url.href);
 		for (const chave of ['page', 'valor', 'tribunal']) url.searchParams.delete(chave);
 		for (const [chave, v] of Object.entries(valores)) url.searchParams.set(chave, v);
-		if (url.searchParams.get('aba') === 'buscar') url.searchParams.delete('aba');
+		// Sem `aba`, "Todas as unidades" abre Monitorados; a busca pede uma unidade.
+		if (url.searchParams.get('aba') === 'buscar' && $unidadeAtiva !== TODAS)
+			url.searchParams.delete('aba');
 		return url.pathname + url.search;
 	}
 	function urlBusca(item: Monitoramento) {
@@ -591,7 +593,12 @@
 								maxDias={BUSCA_PARTE_MAX_DIAS}
 							/>
 						</div>{/if}
-					<Button variant="outline" disabled={ocupado || !totalAtivos} onclick={buscarTodos}>
+					<Button
+						variant="outline"
+						disabled={ocupado || !totalAtivos}
+						{...$soConsulta}
+						onclick={buscarTodos}
+					>
 						Buscar itens ativos
 					</Button>
 					<AjudaBotao
@@ -644,6 +651,7 @@
 							size="sm"
 							variant="outline"
 							disabled={ocupado}
+							{...$soConsulta}
 							onclick={() => alterar(item)}
 						>
 							{item.ativo ? 'Pausar' : 'Retomar'}
@@ -651,6 +659,7 @@
 							size="sm"
 							variant="ghost"
 							disabled={ocupado}
+							{...$soConsulta}
 							onclick={() => alterar(item, true)}
 						>
 							Remover

@@ -568,11 +568,17 @@ plano não decidia, sempre pelo caminho mais conservador. Revisar antes do merge
    geral desses papéis).
 9. O botão "Buscar publicações agora" (`POST /processos/<id>/djen/buscar`) é
    só de `admin`, `prof` e `orient`: ele cria eventos e dispara notificações.
-10. OABs monitoradas: só `admin` do NPJ. A lista e a edição são filtradas pela
-    unidade ativa (a OAB de outra unidade dá 404); no cadastro, `unidade_id` é
-    a unidade ativa ou outra unidade do próprio admin. A rotina consulta as
-    OABs ativas de todas as unidades do NPJ. `DELETE` apaga o cadastro (as
-    publicações capturadas ficam); para só pausar, `PUT {ativo: false}`.
+10. Monitores (OAB, nome da parte e processo; `GET /djen/monitoramentos` e aba
+    "Monitorados"): `admin`, `prof` e `orient`. A lista e os contadores seguem
+    a unidade ativa (`X-Unidade-Id`); em "Todas as unidades", para quem tem
+    mais de uma unidade ativa, somam as unidades do usuário, e a tela fica só
+    de consulta (a aba "Buscar agora" pede uma unidade). Pausar e remover
+    (`PATCH`/`DELETE`) valem para monitores das unidades do usuário (o `admin`,
+    todas as do NPJ); de outro NPJ, 404. No cadastro, `unidade_id` é a unidade
+    ativa ou outra unidade do usuário (o `admin`, qualquer uma do NPJ). A
+    rotina consulta os monitores ativos de todas as unidades do NPJ. Remover
+    marca `removido` (as publicações capturadas ficam); pausar é
+    `PATCH {ativo: false}`.
 11. Sugestões de OAB: `usuarios.oab` de `orient`, `prof` e `admin` ativos da
     unidade ativa, só quando o texto livre tem número e UF reconhecíveis.
 12. Publicação descartada ainda pode ser vinculada manualmente (desfaz o

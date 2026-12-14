@@ -46,6 +46,9 @@ def todos(client, h, **filtros):
 def cadastrar(client, h, tipo="oab", valor="123456/MG", **extra):
     res = client.post(BASE, headers=h, json=dict(tipo=tipo, valor=valor, **extra))
     assert res.status_code == 201, res.json
+    # A lista segue a unidade ativa: procura o item na unidade em que foi criado.
+    if "unidade_id" in extra:
+        h = {**h, "X-Unidade-Id": str(extra["unidade_id"])}
     return next(
         i for i in todos(client, h, tipo=tipo) if i["valor"] == valor
     )
@@ -558,6 +561,61 @@ def test_listagem_paginada_respeita_unidade_do_gestor(client, auth_headers, app)
     dados = client.get(BASE, headers=h, query_string={"tipo": "oab"}).json["data"]
     assert [i["valor"] for i in dados["items"]] == ["200002/MG"]
     assert dados["total"] == 1 and dados["totais"]["oab"] == 1
+
+
+@pytest.mark.parametrize("urole", ["admin", "prof", "orient"])
+def test_listagem_segue_unidade_ativa_e_todas(client, auth_headers, app, urole):
+    """Uma unidade no topo mostra só ela; "Todas as unidades", a soma das do usuário."""
+    from .conftest import (
+        UNIDADE_BH,
+        UNIDADE_NL,
+        criar_usuario,
+        headers_para,
+        vincular_unidades,
+    )
+
+    bh, nl = f"3{len(urole)}0001/MG", f"3{len(urole)}0002/MG"
+    cadastrar(client, auth_headers, "oab", bh, unidade_id=UNIDADE_BH)
+    cadastrar(client, auth_headers, "oab", nl, unidade_id=UNIDADE_NL)
+    if urole == "admin":
+        h = auth_headers
+    else:
+        email = f"{urole}.ativa@teste.br"
+        with app.app_context():
+            uid = criar_usuario(email, "senha12345", urole, f"Usuário {urole}")
+        h = headers_para(client, email, "senha12345")
+
+    def lista(unidade, usuario=None):
+        res = client.get(
+            BASE,
+            headers={**(usuario or h), "X-Unidade-Id": str(unidade)},
+            query_string={"tipo": "oab", "per_page": 100},
+        )
+        assert res.status_code == 200, res.json
+        dados = res.json["data"]
+        assert dados["total"] == len(dados["items"]) == dados["totais"]["oab"]
+        return dados
+
+    def valores(dados):
+        return {i["valor"] for i in dados["items"]} & {bh, nl}
+
+    if urole != "admin":
+        # Só Belo Horizonte: Nova Lima e "todas" são recusadas.
+        assert valores(lista(UNIDADE_BH)) == {bh}
+        for unidade in (UNIDADE_NL, "todas"):
+            res = client.get(BASE, headers={**h, "X-Unidade-Id": str(unidade)})
+            assert res.status_code == 403
+        with app.app_context():
+            vincular_unidades(uid, [UNIDADE_BH, UNIDADE_NL])
+        h = headers_para(client, email, "senha12345")
+
+    for unidade, esperado in ((UNIDADE_BH, {bh}), (UNIDADE_NL, {nl})):
+        dados = lista(unidade)
+        assert valores(dados) == esperado
+        assert {i["unidade_id"] for i in dados["items"]} == {unidade}
+    todas = lista("todas")
+    assert valores(todas) == {bh, nl}
+    assert todas["total"] == lista(UNIDADE_BH)["total"] + lista(UNIDADE_NL)["total"]
 
 
 def test_busca_avisa_teto_de_10_mil_resultados(client, auth_headers, transporte):

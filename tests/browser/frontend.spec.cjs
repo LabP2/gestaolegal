@@ -1769,6 +1769,56 @@ test("atendidos: quem não é admin vê o status sem a chave", async ({ page }) 
   await expect(page.getByRole("switch")).toHaveCount(0);
 });
 
+test('DJEN: monitorados segue a unidade ativa; em Todas lista as duas e só consulta', async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: 'Nova Lima', sigla: 'NL', ativa: true }];
+  await setup(page, { user: { ...user, unidades: duas, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const base = { tipo: 'oab', tribunais: [], ativo: true, automatico: false, ultimo_sucesso: null };
+  const todos = [{ ...base, id: 1, valor: '111111/MG', unidade_id: 1 },
+    { ...base, id: 2, valor: '222222/MG', unidade_id: 2 }];
+  const unidadesPedidas = [];
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const req = route.request();
+    const ativa = req.headers()['x-unidade-id'];
+    if (req.url().includes('/logs'))
+      return route.fulfill({ json: { success: true, data: { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } } });
+    unidadesPedidas.push(ativa);
+    // Como a API: uma unidade, ou todas as do usuário.
+    const itens = ativa === 'todas' ? todos : todos.filter(i => String(i.unidade_id) === ativa);
+    await route.fulfill({ json: { success: true, data: paginaMonitor(itens, req.url()) } });
+  });
+  const lista = page.locator('section').filter({ hasText: 'Cada item usa a própria unidade' });
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=oab');
+  await expect(lista.getByText('1 item · 1 ativos')).toBeVisible();
+  await expect(lista.getByText('111111/MG', { exact: true })).toBeVisible();
+  await expect(lista.getByText('222222/MG', { exact: true })).toHaveCount(0);
+  expect(unidadesPedidas.at(-1)).toBe('1');
+
+  await page.getByLabel('Unidade ativa').click();
+  await page.getByRole('option', { name: 'Nova Lima' }).click();
+  await expect(lista.getByText('222222/MG', { exact: true })).toBeVisible();
+  await expect(lista.getByText('111111/MG', { exact: true })).toHaveCount(0);
+  expect(unidadesPedidas.at(-1)).toBe('2');
+
+  await page.getByLabel('Unidade ativa').click();
+  await page.getByRole('option', { name: 'Todas as unidades' }).click();
+  await expect(lista.getByText('2 itens · 2 ativos')).toBeVisible();
+  await expect(lista.getByText('111111/MG', { exact: true })).toBeVisible();
+  await expect(lista.getByText('222222/MG', { exact: true })).toBeVisible();
+  expect(unidadesPedidas.at(-1)).toBe('todas');
+  // "Todas" é só consulta: nada que grave fica habilitado.
+  for (const nome of ['Pausar', 'Remover', 'Buscar itens ativos'])
+    for (const botao of await lista.getByRole('button', { name: nome, exact: true }).all())
+      await expect(botao).toBeDisabled();
+
+  // Sem `aba`, "Todas" abre Monitorados; a busca manual pede uma unidade.
+  await page.addInitScript(() => localStorage.setItem('unidade_ativa', 'todas'));
+  await page.goto('/djen/monitoramento');
+  const secoes = page.getByRole('navigation', { name: 'Seções do DJEN' });
+  await expect(secoes.getByRole('link', { name: 'Monitorados' })).toHaveAttribute('aria-current', 'page');
+  await secoes.getByRole('link', { name: 'Buscar agora' }).click();
+  await expect(page).toHaveURL(/\/escolher-unidade\?de=/);
+});
+
 test('DJEN: monitorados pagina os três tipos e mostra o contador', async ({ page }) => {
   await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const valores = { oab: n => `${100000 + n}/MG`, parte: n => `PARTE ${String(n).padStart(2, '0')}`,
