@@ -474,8 +474,11 @@ class AtendidoService:
         endereco_data = self.__extract_endereco_data_for_update(update_data)
         if not endereco_data:
             return
-        if atendido.endereco_id:
-            self.endereco_repository.update(atendido.endereco_id, endereco_data)
+        # Sem endereço na leitura: trava a ficha e relê, para dois salvamentos
+        # simultâneos não criarem dois endereços (um ficaria órfão).
+        endereco_id = atendido.endereco_id or self.repository.travar_endereco_id(atendido.id)
+        if endereco_id:
+            self.endereco_repository.update(endereco_id, endereco_data)
         else:
             # Colunas NOT NULL que a edição não trouxe ficam vazias, como no cadastro.
             vazio = dict.fromkeys(("logradouro", "numero", "bairro", "cep", "cidade", "estado"), "")
