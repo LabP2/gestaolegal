@@ -445,6 +445,7 @@
 						<a
 							class="mt-1 inline-block underline"
 							href={linkAcervoBusca({ tipo: 'parte', valor: buscando.nome, ...resumo })}
+							data-sveltekit-preload-data="off"
 							onclick={() => resumo?.unidade !== undefined && definirUnidadeAtiva(resumo.unidade)}
 						>
 							Ver no acervo

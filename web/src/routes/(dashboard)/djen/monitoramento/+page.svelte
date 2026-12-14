@@ -549,6 +549,7 @@
 						{#if r.encontradas}<a
 								class="underline"
 								href={linkAcervoBusca(r)}
+								data-sveltekit-preload-data="off"
 								onclick={() => r.unidade_id !== undefined && definirUnidadeAtiva(r.unidade_id)}
 							>
 								Ver no acervo

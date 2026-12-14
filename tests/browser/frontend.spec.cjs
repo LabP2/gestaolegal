@@ -1572,9 +1572,18 @@ test("variações: Ver no acervo volta para a unidade em que a busca rodou", asy
   soltar();
   await expect(dialogo.getByText(/^2 publicações encontradas/)).toBeVisible();
   expect(djen.map((c) => c.corpo.unidade_id)).toEqual([1, 1]);
+  const acervo = [];
+  page.on("request", (req) => {
+    if (/\/api\/djen\/acervo\?/.test(req.url())) acervo.push(req.headers()["x-unidade-id"]);
+  });
+  // O hover pré-carrega a página; o acervo não pode sair com a unidade trocada.
+  await dialogo.getByRole("link", { name: "Ver no acervo" }).hover();
+  await page.waitForTimeout(300); // tempo para o preload por hover disparar, se existir
   await dialogo.getByRole("link", { name: "Ver no acervo" }).click();
   await expect(page).toHaveURL(/\/djen\?nome_parte=BF\+Sigla/);
   expect(await page.evaluate(() => localStorage.getItem("unidade_ativa"))).toBe("1");
+  await expect.poll(() => acervo.length).toBeGreaterThan(0);
+  expect(acervo).not.toContain("2");
   expect(errors.filter((e) => !/acervo/i.test(e))).toEqual([]);
 });
 
@@ -2138,9 +2147,17 @@ test('DJEN: troca de unidade durante a busca não apaga o resultado nem muda o a
   await page.waitForLoadState('networkidle');
   await expect(resultado).toBeVisible();
   expect(buscas.map(b => b.unidade_id)).toEqual([1, 1]);
+  const acervo = [];
+  page.on('request', req => {
+    if (/\/api\/djen\/acervo\?/.test(req.url())) acervo.push(req.headers()['x-unidade-id']);
+  });
+  await page.getByRole('link', { name: 'Ver no acervo', exact: true }).hover();
+  await page.waitForTimeout(300); // tempo para o preload por hover disparar, se existir
   await page.getByRole('link', { name: 'Ver no acervo', exact: true }).click();
   await expect(page).toHaveURL(/\/djen\?nome_parte=Pessoa\+de\+Teste/);
   expect(await page.evaluate(() => localStorage.getItem('unidade_ativa'))).toBe('1');
+  await expect.poll(() => acervo.length).toBeGreaterThan(0);
+  expect(acervo).not.toContain('2');
   expect(errors.filter(e => !/acervo/i.test(e))).toEqual([]);
 });
 
