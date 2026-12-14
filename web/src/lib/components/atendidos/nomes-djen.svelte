@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { soConsulta } from '#lib/stores/unidade.ts';
+	import { soConsulta, unidadeAtiva } from '#lib/stores/unidade.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -20,6 +20,7 @@
 		buscarPorJanelas,
 		erroPeriodoBusca,
 		janelasBusca,
+		linkAcervoBusca,
 		periodoPadraoBusca,
 		resumoBuscaDjen,
 		type ResumoBusca
@@ -151,7 +152,13 @@
 
 	// --- buscar publicações anteriores ----------------------------------------
 
-	type Resumo = ResumoBusca & { tribunais: string[] };
+	type Resumo = ResumoBusca & {
+		tribunais: string[];
+		unidade?: number;
+		repeticao: boolean;
+		de: string;
+		ate: string;
+	};
 
 	let buscando = $state<AtendidoNome | null>(null);
 	let de = $state('');
@@ -174,20 +181,38 @@
 	async function buscarAnteriores(event?: SubmitEvent, repetir?: [string, string][]) {
 		event?.preventDefault();
 		if (!buscando || erroPeriodo) return;
+		// O período da busca original vale para o link do acervo também na repetição.
+		const periodo = repetir && resumo ? { de: resumo.de, ate: resumo.ate } : { de, ate };
 		const fila = repetir ?? janelasBusca(de, ate);
-		const tribunais = [...tribunaisBusca];
+		// Repetição usa os tribunais e a unidade da busca que falhou, não os da tela agora.
+		const ativa = $unidadeAtiva;
+		const tribunais = repetir && resumo ? resumo.tribunais : [...tribunaisBusca];
+		const unidade =
+			repetir && resumo ? resumo.unidade : typeof ativa === 'number' ? ativa : undefined;
 		ocupado = true;
 		resumo = null;
 		try {
 			const total = await buscarPorJanelas(
-				{ tipo: 'parte', valor: buscando.nome, tribunais },
+				{
+					tipo: 'parte',
+					valor: buscando.nome,
+					tribunais,
+					...(unidade === undefined ? {} : { unidade_id: unidade })
+				},
 				fila,
 				(indice, [inicio, fim]) =>
 					(progresso = `Período ${indice + 1} de ${fila.length}: ${formatDateOnly(inicio)} a ${formatDateOnly(fim)}`),
 				([inicio], err) =>
 					toast.error(mensagemDeErro(err, `Falha no período de ${formatDateOnly(inicio)}.`))
 			);
-			resumo = { ...total, tribunais };
+			resumo = {
+				...total,
+				tribunais,
+				unidade,
+				repeticao: !!repetir,
+				de: periodo.de,
+				ate: periodo.ate
+			};
 		} finally {
 			ocupado = false;
 			progresso = '';
@@ -382,7 +407,12 @@
 			{#if progresso}<p class="text-sm text-muted-foreground" role="status">{progresso}</p>{/if}
 			{#if resumo}
 				<div class="rounded-md border p-3 text-sm" role="status">
-					<p>{resumoBuscaDjen(resumo, resumo.tribunais)}</p>
+					<p>
+						{resumo.repeticao ? 'Repetição dos períodos com falha: ' : ''}{resumoBuscaDjen(
+							resumo,
+							resumo.tribunais
+						)}
+					</p>
 					{#if resumo.teto}
 						<p class="text-destructive">
 							O DJEN devolveu o máximo de resultados num dos períodos: parte das publicações pode
@@ -410,10 +440,10 @@
 							Repetir só {falhas.length === 1 ? 'este período' : 'estes períodos'}
 						</Button>
 					{/if}
-					{#if buscando}
+					{#if buscando && resumo.encontradas}
 						<a
 							class="mt-1 inline-block underline"
-							href="/djen?nome_parte={encodeURIComponent(buscando.nome)}"
+							href={linkAcervoBusca({ tipo: 'parte', valor: buscando.nome, ...resumo })}
 						>
 							Ver no acervo
 						</a>

@@ -4,7 +4,7 @@
 	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
 	import Abas from '#lib/components/abas.svelte';
 	import { api } from '#lib/api-client.ts';
-	import { definirUnidadeAtiva } from '#lib/stores/unidade.ts';
+	import { definirUnidadeAtiva, unidadeAtiva } from '#lib/stores/unidade.ts';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -24,6 +24,7 @@
 		buscarPorJanelas,
 		erroPeriodoBusca,
 		janelasBusca,
+		linkAcervoBusca,
 		periodoPadraoBusca,
 		proximaVarredura,
 		resumoBuscaDjen,
@@ -84,12 +85,17 @@
 	const padrao = periodoPadraoBusca();
 	let de = $state(padrao.de);
 	let ate = $state(padrao.ate);
-	type Resumo = ResumoBusca & {
+	// O pedido fica guardado como foi feito: repetir e monitorar usam ele, não o formulário atual.
+	type Pedido = {
 		tipo: Tipo;
 		valor: string;
 		tribunais: string[];
 		historico: boolean;
+		unidade_id?: number;
+		de?: string;
+		ate?: string;
 	};
+	type Resumo = ResumoBusca & Pedido & { repeticao: boolean };
 	let resumo = $state<Resumo | null>(null);
 	// "Buscar agora" de um item monitorado chega pela URL, já preenchido.
 	$effect(() => {
@@ -107,54 +113,62 @@
 		processo: 'este processo'
 	};
 
-	function linkAcervo(r: Resumo) {
-		const filtro =
-			r.tipo === 'parte'
-				? ['nome_parte', r.valor]
-				: r.tipo === 'oab'
-					? ['oab', r.valor]
-					: ['numero_processo', r.valor.replace(/\D/g, '')];
-		return `/djen?${new URLSearchParams([filtro])}`;
-	}
-
-	// `repetir`: só as janelas que falharam na busca anterior.
+	// `repetir`: só as janelas que falharam na busca anterior, com o pedido dela.
 	async function buscar(event?: SubmitEvent, repetir?: [string, string][]) {
 		event?.preventDefault();
-		const alvo = repetir && resumo ? resumo.valor : valor.trim();
-		if (ocupado || !alvo || erroPeriodo) return;
-		const tribunaisBusca = tipo === 'processo' ? [] : [...tribunais];
+		if (ocupado) return;
+		let p: Pedido;
+		if (repetir && resumo) {
+			const { tipo, valor, tribunais, historico, unidade_id, de, ate } = resumo;
+			p = { tipo, valor, tribunais, historico, unidade_id, de, ate };
+		} else {
+			const alvo = valor.trim();
+			if (!alvo || erroPeriodo) return;
+			// A unidade é fixada no início: trocar a ativa no meio não divide a busca entre acervos.
+			const ativa = $unidadeAtiva;
+			p = {
+				tipo,
+				valor: alvo,
+				tribunais: tipo === 'processo' ? [] : [...tribunais],
+				historico,
+				...(historico ? {} : { de, ate }),
+				...(typeof ativa === 'number' ? { unidade_id: ativa } : {})
+			};
+		}
+		const unidade = p.unidade_id === undefined ? {} : { unidade_id: p.unidade_id };
 		ocupado = true;
 		resumo = null;
 		let total: ResumoBusca;
 		try {
-			if (historico) {
-				buscaEmAndamento = `todo o histórico de ${formatarCnj(alvo)}`;
+			if (p.historico) {
+				buscaEmAndamento = `todo o histórico de ${formatarCnj(p.valor)}`;
 				total = { encontradas: 0, novas: 0, vinculadas: 0, falhas: [], teto: false, erro: false };
 				try {
 					const r = await api.post<ResultadoBusca[]>('djen/monitoramentos/buscar', {
-						tipo,
-						valor: alvo,
+						tipo: p.tipo,
+						valor: p.valor,
+						...unidade,
 						historico_completo: true
 					});
 					somar(total, r);
-					total.erro ||= r.some((x) => x.status !== 'ok') && total.encontradas === 0;
 					if (r.some((x) => x.status !== 'ok')) total.falhas.push(['', '']);
 				} catch (e) {
 					total.erro = true;
+					total.falhas.push(['', '']);
 					toast.error(mensagemDeErro(e, 'Não foi possível consultar'));
 				}
 			} else {
-				const fila = repetir ?? janelasBusca(de, ate);
+				const fila = repetir ?? janelasBusca(p.de!, p.ate!);
 				total = await buscarPorJanelas(
-					{ tipo, valor: alvo, tribunais: tribunaisBusca },
+					{ tipo: p.tipo, valor: p.valor, tribunais: p.tribunais, ...unidade },
 					fila,
 					(indice, [inicio, fim]) =>
-						(buscaEmAndamento = `${formatarCnj(alvo)}, período ${indice + 1} de ${fila.length}: ${formatDateOnly(inicio)} a ${formatDateOnly(fim)}`),
+						(buscaEmAndamento = `${formatarCnj(p.valor)}, período ${indice + 1} de ${fila.length}: ${formatDateOnly(inicio)} a ${formatDateOnly(fim)}`),
 					([inicio], e) =>
 						toast.error(mensagemDeErro(e, `Falha no período de ${formatDateOnly(inicio)}.`))
 				);
 			}
-			resumo = { ...total, tipo, valor: alvo, tribunais: tribunaisBusca, historico };
+			resumo = { ...total, ...p, repeticao: !!repetir };
 			if (total.erro && total.encontradas === 0)
 				toast.error(
 					'Não foi possível consultar o DJEN. Tente novamente; o motivo está em Logs de varredura.'
@@ -186,7 +200,12 @@
 		}
 		ocupado = true;
 		try {
-			await api.post('djen/monitoramentos', { tipo: r.tipo, valor: r.valor, tribunais: lista });
+			await api.post('djen/monitoramentos', {
+				tipo: r.tipo,
+				valor: r.valor,
+				tribunais: lista,
+				...(r.unidade_id === undefined ? {} : { unidade_id: r.unidade_id })
+			});
 			toast.success(`${formatarCnj(r.valor)} passa a ser monitorado no DJEN`);
 			monitorando = false;
 			await refreshAll();
@@ -286,6 +305,12 @@
 			ocupado = false;
 		}
 	}
+	// Relógio da tela: a próxima varredura prevista avança sozinha com a tela aberta.
+	let agora = $state(new Date());
+	$effect(() => {
+		const relogio = setInterval(() => (agora = new Date()), 30_000);
+		return () => clearInterval(relogio);
+	});
 	// A busca manual não conta como varredura: o texto diz o que a rotina já fez e quando volta.
 	function situacaoVarredura(item: Monitoramento) {
 		if (!item.ativo) return 'Pausado: fica fora da varredura automática';
@@ -293,7 +318,7 @@
 			? `Última varredura automática: ${formatDateOnly(item.ultimo_sucesso)}`
 			: 'Ainda sem varredura automática';
 		return agendamentoLigado
-			? `${ultima} · Próxima: ${proximaVarredura()}`
+			? `${ultima} · Próxima prevista: ${proximaVarredura(agora)}`
 			: `${ultima} · Varredura automática desligada neste ambiente`;
 	}
 
@@ -468,14 +493,35 @@
 			{#if resumo}
 				{@const r = resumo}
 				<div class="space-y-2 rounded-md border p-3 text-sm" role="status">
-					<p>{resumoBuscaDjen(r, r.tribunais)}</p>
+					<p>
+						{r.repeticao ? 'Repetição dos períodos com falha: ' : ''}{resumoBuscaDjen(
+							r,
+							r.tribunais
+						)}
+					</p>
+					{#if r.repeticao}<p class="text-muted-foreground">
+							A contagem acima é só da repetição; o restante do período foi consultado antes.
+						</p>{/if}
 					{#if r.teto}<p
 							role="alert"
 							class="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
 						>
 							{MENSAGEM_TETO}
 						</p>{/if}
-					{#if r.falhas.length && !r.historico}
+					{#if r.falhas.length && r.historico}
+						<p class="text-destructive">
+							O histórico veio incompleto: parte das publicações pode ter ficado de fora.
+						</p>
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							disabled={ocupado}
+							onclick={() => buscar(undefined, r.falhas)}
+						>
+							Repetir a busca do histórico
+						</Button>
+					{:else if r.falhas.length}
 						<p class="text-destructive">
 							{r.falhas.length === 1 ? 'Este período falhou' : 'Estes períodos falharam'} ou vieram incompletos:
 						</p>
@@ -495,7 +541,13 @@
 						</Button>
 					{/if}
 					<div class="flex flex-wrap items-center gap-3">
-						{#if r.encontradas}<a class="underline" href={linkAcervo(r)}>Ver no acervo</a>{/if}
+						{#if r.encontradas}<a
+								class="underline"
+								href={linkAcervoBusca(r)}
+								onclick={() => r.unidade_id !== undefined && definirUnidadeAtiva(r.unidade_id)}
+							>
+								Ver no acervo
+							</a>{/if}
 						<Button
 							type="button"
 							size="sm"

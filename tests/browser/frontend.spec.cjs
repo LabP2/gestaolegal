@@ -958,17 +958,17 @@ test('DJEN: busca e monitoramento busca, monitora, pausa e navega pelas abas', a
   await page.getByLabel('De', { exact: true }).fill('2026-12-01');
   await page.getByLabel('Até', { exact: true }).fill('2026-12-14');
   await page.getByRole('button',{name:'Buscar agora',exact:true}).click();
-  await expect(page.getByText('1 publicação encontrada, 0 novas no acervo, 1 já estava lá, nenhuma vinculada a processo cadastrado.')).toBeVisible();
-  expect(buscas).toEqual([{ tipo: 'oab', valor: '123456/MG', tribunais: [], de: '2026-12-01', ate: '2026-12-14' }]);
-  await expect(page.getByRole('link',{name:'Ver no acervo',exact:true})).toHaveAttribute('href', '/djen?oab=123456%2FMG');
+  await expect(page.getByText('1 publicação encontrada, 0 novas no acervo, 1 já estava lá, nenhum vínculo novo com processo nesta busca.')).toBeVisible();
+  expect(buscas).toEqual([{ tipo: 'oab', valor: '123456/MG', tribunais: [], unidade_id: 1, de: '2026-12-01', ate: '2026-12-14' }]);
+  await expect(page.getByRole('link',{name:'Ver no acervo',exact:true})).toHaveAttribute('href', '/djen?oab=123456%2FMG&inicio=2026-12-01&fim=2026-12-14');
   await page.getByRole('button',{name:'Monitorar esta OAB',exact:true}).click();
   await expect.poll(() => actions.length).toBe(1);
-  expect(actions[0]).toEqual({ tipo: 'oab', valor: '123456/MG', tribunais: [] });
+  expect(actions[0]).toEqual({ tipo: 'oab', valor: '123456/MG', tribunais: [], unidade_id: 1 });
   await secoes.getByRole('link', { name: 'Monitorados' }).click();
   await expect(page).toHaveURL(/\?tipo=oab&aba=monitorados$/);
   await expect(page.getByText('123456/MG',{exact:true})).toBeVisible();
   // Busca manual não conta como varredura automática: o texto diz o que falta e quando volta.
-  await expect(page.getByText(/^Ainda sem varredura automática · Próxima: (hoje|amanhã) às \d\dh$/)).toBeVisible();
+  await expect(page.getByText(/^Ainda sem varredura automática · Próxima prevista: (hoje|amanhã) às \d\dh$/)).toBeVisible();
   await page.setViewportSize({width: 768, height: 1024});
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: '/tmp/djen-monitoramento.png', fullPage: true });
@@ -1508,14 +1508,14 @@ test("variações: buscar publicações anteriores fatia o período e não cadas
   await dialogo.getByLabel("De").fill("2026-01-01");
   await dialogo.getByLabel("Até").fill("2026-03-01");
   await dialogo.getByRole("button", { name: "Buscar" }).click();
-  await expect(dialogo.getByText("6 publicações encontradas, 4 novas no acervo, 2 já estavam lá, nenhuma vinculada a processo cadastrado.")).toBeVisible();
+  await expect(dialogo.getByText("6 publicações encontradas, 4 novas no acervo, 2 já estavam lá, nenhum vínculo novo com processo nesta busca.")).toBeVisible();
   expect(djen.map((c) => [c.caminho, c.corpo.de, c.corpo.ate])).toEqual([
     ["/buscar", "2026-01-01", "2026-01-30"],
     ["/buscar", "2026-01-31", "2026-03-01"],
   ]);
   expect(djen.every((c) => c.corpo.tipo === "parte" && c.corpo.valor === "BF Sigla")).toBe(true);
   await expect(dialogo.getByRole("link", { name: "Ver no acervo" })).toHaveAttribute(
-    "href", "/djen?nome_parte=BF%20Sigla");
+    "href", "/djen?nome_parte=BF+Sigla&inicio=2026-01-01&fim=2026-03-01");
   expect(errors).toEqual([]);
 });
 
@@ -1540,6 +1540,22 @@ test("variações: busca anterior lista os períodos com falha e repete só eles
   await dialogo.getByRole("button", { name: "Repetir só este período" }).click();
   await expect(falhas).toHaveCount(0);
   expect(djen.slice(3).map((c) => [c.corpo.de, c.corpo.ate])).toEqual([["2026-01-31", "2026-03-01"]]);
+  expect(errors).toEqual([]);
+});
+
+test("variações: busca anterior sem resultado não oferece Ver no acervo", async ({ page }) => {
+  const { djen, errors } = await variacoesComDjen(page);
+  await page.route(/\/api\/djen\/monitoramentos\/buscar$/, async (route) => {
+    djen.push({ caminho: "/buscar", corpo: route.request().postDataJSON() });
+    await route.fulfill({ json: { success: true, data: [{ status: "ok", encontradas: 0, novas: 0, vinculadas: 0 }] } });
+  });
+  await page.getByRole("button", { name: "Buscar publicações anteriores de BF Sigla" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByLabel("De").fill("2026-01-01");
+  await dialogo.getByLabel("Até").fill("2026-01-20");
+  await dialogo.getByRole("button", { name: "Buscar" }).click();
+  await expect(dialogo.getByText("Nenhuma publicação no período.", { exact: true })).toBeVisible();
+  await expect(dialogo.getByRole("link", { name: "Ver no acervo" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -1754,7 +1770,7 @@ test('DJEN: processo busca sem tribunal, com modo histórico ou período', async
   await page.getByPlaceholder('0000000-00.0000.0.00.0000').fill('1000001-11.2026.8.13.0001');
   await page.getByRole('button', { name: 'Buscar agora', exact: true }).click();
   await expect.poll(() => calls.length).toBe(1);
-  expect(calls[0]).toEqual({ tipo: 'processo', valor: '1000001-11.2026.8.13.0001', historico_completo: true });
+  expect(calls[0]).toEqual({ tipo: 'processo', valor: '1000001-11.2026.8.13.0001', unidade_id: 1, historico_completo: true });
   await page.getByRole('combobox', { name: 'Modo da busca' }).click();
   await page.getByRole('option', { name: 'Só um período', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Tribunais', exact: true })).toHaveCount(0);
@@ -1865,8 +1881,8 @@ test('DJEN: CNJ vinculado é link e histórico completo ignora filtros',async({p
   await expect(page.getByPlaceholder('0000000-00.0000.0.00.0000')).toHaveValue('0000001-00.2026.8.13.0001');
   await page.getByRole('button',{name:'Buscar agora',exact:true}).click();
   await expect.poll(()=>calls.length).toBe(1);
-  expect(calls[0]).toEqual({tipo:'processo',valor:'0000001-00.2026.8.13.0001',historico_completo:true});
-  await expect(page.getByText('3 publicações encontradas, 0 novas no acervo, 3 já estavam lá, 3 vinculadas a processo cadastrado.')).toBeVisible();
+  expect(calls[0]).toEqual({tipo:'processo',valor:'0000001-00.2026.8.13.0001',unidade_id:1,historico_completo:true});
+  await expect(page.getByText('3 publicações encontradas, 0 novas no acervo, 3 já estavam lá, 3 vinculadas a processo nesta busca.')).toBeVisible();
   await page.getByRole('link',{name:'Ver no acervo',exact:true}).click();
   await expect(page).toHaveURL(`/djen?numero_processo=${item.valor}`);
   await expect(page.getByLabel('Número do processo', {exact:true})).toHaveValue(item.valor);
@@ -1975,8 +1991,78 @@ test('DJEN: monitorar nome depois da busca exige tribunal e permite corrigir', a
   await expect(tribunais).not.toHaveAttribute('aria-invalid', 'true');
   await dialogo.getByRole('button', { name: 'Monitorar', exact: true }).click();
   await expect.poll(() => actions.length).toBe(1);
-  expect(actions[0]).toEqual({ tipo: 'parte', valor: 'Pessoa de Teste', tribunais: ['TRF6'] });
+  expect(actions[0]).toEqual({ tipo: 'parte', valor: 'Pessoa de Teste', tribunais: ['TRF6'], unidade_id: 1 });
   expect(errors).toEqual([]);
+});
+
+test('DJEN: repetir período usa o pedido original e diz que é só a repetição', async ({ page }) => {
+  const { errors } = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const buscas = [];
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if (path.endsWith('/buscar')) {
+      const corpo = req.postDataJSON();
+      buscas.push(corpo);
+      // A primeira janela falha só na primeira vez.
+      const falha = corpo.de === '2026-11-01' && buscas.filter(b => b.de === '2026-11-01').length === 1;
+      return route.fulfill({ json: { success: true, data: [falha
+        ? { status: 'erro', encontradas: 0, novas: 0, vinculadas: 0 }
+        : { status: 'ok', encontradas: 2, novas: 1, vinculadas: 0 }] } });
+    }
+    const data = path.endsWith('/logs')
+      ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } : paginaMonitor([], req.url());
+    await route.fulfill({ json: { success: true, data } });
+  });
+  await page.goto('/djen/monitoramento');
+  await page.getByLabel('Nome da parte', { exact: true }).fill('Pessoa de Teste');
+  await page.getByLabel('De', { exact: true }).fill('2026-11-01');
+  await page.getByLabel('Até', { exact: true }).fill('2026-12-14');
+  const tribunais = page.getByRole('combobox', { name: 'Tribunais', exact: true });
+  await tribunais.click();
+  await page.getByRole('option', { name: 'TJMG', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Buscar agora', exact: true }).click();
+  await expect(page.getByText(/^2 publicações encontradas, 1 nova no acervo, 1 já estava lá, nenhum vínculo novo com processo nesta busca\. Resultado incompleto: parte da consulta falhou\.$/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Ver no acervo', exact: true }))
+    .toHaveAttribute('href', '/djen?nome_parte=Pessoa+de+Teste&tribunal=TJMG&inicio=2026-11-01&fim=2026-12-14');
+  // Trocar o filtro depois não muda o que é repetido.
+  await page.getByRole('button', { name: 'Limpar tribunais', exact: true }).click();
+  await page.getByRole('button', { name: 'Repetir só este período', exact: true }).click();
+  await expect(page.getByText('Repetição dos períodos com falha: 2 publicações encontradas, 1 nova no acervo, 1 já estava lá, nenhum vínculo novo com processo nesta busca.')).toBeVisible();
+  await expect(page.getByText('A contagem acima é só da repetição; o restante do período foi consultado antes.')).toBeVisible();
+  expect(buscas).toHaveLength(3);
+  expect(buscas[2]).toEqual({ tipo: 'parte', valor: 'Pessoa de Teste', tribunais: ['TJMG'], unidade_id: 1, de: '2026-11-01', ate: '2026-11-30' });
+  expect(errors).toEqual([]);
+});
+
+test('DJEN: falha não vira ausência, e histórico incompleto fica avisado na tela', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  let resposta = { status: 'erro', encontradas: 0, novas: 0, vinculadas: 0 };
+  const calls = [];
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if (path.endsWith('/buscar')) { calls.push(req.postDataJSON()); return route.fulfill({ json: { success: true, data: [resposta] } }); }
+    const data = path.endsWith('/logs')
+      ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } : paginaMonitor([], req.url());
+    await route.fulfill({ json: { success: true, data } });
+  });
+  await page.goto('/djen/monitoramento');
+  await page.getByLabel('Nome da parte', { exact: true }).fill('Pessoa de Teste');
+  await page.getByLabel('De', { exact: true }).fill('2026-12-01');
+  await page.getByRole('button', { name: 'Buscar agora', exact: true }).click();
+  await expect(page.getByText('A consulta não foi concluída: não dá para afirmar que não há publicações. Repita a busca.')).toBeVisible();
+  await expect(page.getByText(/Tente com todos os tribunais/)).toHaveCount(0);
+
+  resposta = { status: 'erro', encontradas: 20, novas: 20, vinculadas: 0 };
+  await page.getByRole('navigation', { name: 'Buscar por' }).getByRole('link', { name: 'Número do processo', exact: true }).click();
+  await page.getByPlaceholder('0000000-00.0000.0.00.0000').fill('1000001-11.2026.8.13.0001');
+  await page.getByRole('button', { name: 'Buscar agora', exact: true }).click();
+  await expect(page.getByText('O histórico veio incompleto: parte das publicações pode ter ficado de fora.')).toBeVisible();
+  resposta = { status: 'ok', encontradas: 22, novas: 2, vinculadas: 0 };
+  await page.getByRole('button', { name: 'Repetir a busca do histórico', exact: true }).click();
+  await expect.poll(() => calls.length).toBe(3);
+  expect(calls[2]).toEqual({ tipo: 'processo', valor: '1000001-11.2026.8.13.0001', unidade_id: 1, historico_completo: true });
+  await expect(page.getByText('O histórico veio incompleto: parte das publicações pode ter ficado de fora.')).toHaveCount(0);
 });
 
 test('DJEN: sugestões por contexto divergem e operação recebe escolha explícita', async ({page}) => {

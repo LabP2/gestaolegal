@@ -20,24 +20,40 @@ export type ResumoBusca = {
 	erro: boolean;
 };
 
-/** Resumo de uma busca manual no DJEN: o que é novo, o que já estava no acervo e o que foi vinculado. */
+/**
+ * Resumo de uma busca manual no DJEN: o que é novo, o que já estava no acervo e
+ * os vínculos feitos nesta busca. `vinculadas` conta só vínculos novos: uma
+ * publicação já vinculada antes não entra nele. Com falha, nunca afirma ausência.
+ */
 export function resumoBuscaDjen(
-	{ encontradas, novas, vinculadas }: { encontradas: number; novas: number; vinculadas: number },
+	r: {
+		encontradas: number;
+		novas: number;
+		vinculadas: number;
+		falhas?: unknown[];
+		erro?: boolean;
+	},
 	tribunais: string[]
 ): string {
-	if (encontradas === 0)
+	const { encontradas, novas, vinculadas } = r;
+	const incompleto = !!r.falhas?.length || !!r.erro;
+	if (encontradas === 0) {
+		if (incompleto)
+			return 'A consulta não foi concluída: não dá para afirmar que não há publicações. Repita a busca.';
 		return tribunais.length
 			? `Nenhuma publicação em ${tribunais.join(', ')} no período. Tente com todos os tribunais.`
 			: 'Nenhuma publicação no período.';
+	}
 	const ja = encontradas - novas;
-	return [
+	const texto = [
 		`${encontradas} ${encontradas === 1 ? 'publicação encontrada' : 'publicações encontradas'}`,
 		`${novas} ${novas === 1 ? 'nova' : 'novas'} no acervo`,
 		`${ja} ${ja === 1 ? 'já estava' : 'já estavam'} lá`,
 		vinculadas
-			? `${vinculadas} ${vinculadas === 1 ? 'vinculada' : 'vinculadas'} a processo cadastrado.`
-			: 'nenhuma vinculada a processo cadastrado.'
+			? `${vinculadas} ${vinculadas === 1 ? 'vinculada' : 'vinculadas'} a processo nesta busca.`
+			: 'nenhum vínculo novo com processo nesta busca.'
 	].join(', ');
+	return incompleto ? `${texto} Resultado incompleto: parte da consulta falhou.` : texto;
 }
 
 /** Período máximo de uma busca fatiada (dois anos). */
@@ -117,7 +133,11 @@ export function somar(total: ResumoBusca, resultados: ResultadoBusca[]) {
 /** Horários da varredura automática (Brasília); o cron no host segue o README. */
 export const HORARIOS_VARREDURA = [4, 10, 16];
 
-/** "hoje às 10h" ou "amanhã às 04h": a próxima varredura automática a partir de `agora`. */
+/**
+ * "hoje às 10h" ou "amanhã às 04h": o próximo horário programado da varredura
+ * a partir de `agora`. É previsão: o agendador roda nesse horário, mas não há
+ * confirmação de que rodará.
+ */
 export function proximaVarredura(agora = new Date()): string {
 	const partes = new Intl.DateTimeFormat('en-GB', {
 		timeZone: 'America/Sao_Paulo',
@@ -130,4 +150,25 @@ export function proximaVarredura(agora = new Date()): string {
 	const hoje = HORARIOS_VARREDURA.find((h) => h * 60 > minutos);
 	const hora = (h: number) => `${String(h).padStart(2, '0')}h`;
 	return hoje === undefined ? `amanhã às ${hora(HORARIOS_VARREDURA[0])}` : `hoje às ${hora(hoje)}`;
+}
+
+/**
+ * Link do acervo com os mesmos critérios da busca: identificação, tribunais e
+ * período (sem período no histórico completo de processo).
+ */
+export function linkAcervoBusca(b: {
+	tipo: 'parte' | 'oab' | 'processo';
+	valor: string;
+	tribunais: string[];
+	de?: string;
+	ate?: string;
+}): string {
+	const p = new URLSearchParams();
+	if (b.tipo === 'parte') p.set('nome_parte', b.valor);
+	else if (b.tipo === 'oab') p.set('oab', b.valor);
+	else p.set('numero_processo', b.valor.replace(/\D/g, ''));
+	b.tribunais.forEach((t) => p.append('tribunal', t));
+	if (b.de) p.set('inicio', b.de);
+	if (b.ate) p.set('fim', b.ate);
+	return `/djen?${p}`;
 }
