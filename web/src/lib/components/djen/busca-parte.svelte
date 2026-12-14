@@ -10,7 +10,6 @@
 	import Checkbox from '#lib/components/ui/checkbox/checkbox.svelte';
 	import AtendidoSelectorDialog from '#lib/components/atendido-selector-dialog.svelte';
 	import FiltrosBusca from '#lib/components/djen/filtros-busca.svelte';
-	import AjudaBotao from '#lib/components/djen/ajuda-botao.svelte';
 	import { unidadeAtiva } from '#lib/stores/unidade.ts';
 	import { api } from '#lib/api-client.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
@@ -30,21 +29,8 @@
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import type { Me } from '#lib/types/index.ts';
-	import { refreshAll } from '$app/navigation';
 
-	let {
-		data,
-		monitoramento = false,
-		onFiltros,
-		ocupadoExterno = false,
-		onOcupado
-	}: {
-		data: { me: Me };
-		monitoramento?: boolean;
-		ocupadoExterno?: boolean;
-		onOcupado?: (valor: boolean) => void;
-		onFiltros?: (filtros: { de: string; ate: string; tribunais: string[] }) => void;
-	} = $props();
+	let { data }: { data: { me: Me } } = $props();
 	const me = $derived(data.me);
 	const djenAtivo = $derived(me.tenant?.djen_ativo === true);
 	const pode = $derived(DJEN_PAPEIS_GESTAO.includes(me.urole));
@@ -66,50 +52,12 @@
 	let de = $state(isoLocal(semanaPassada));
 	let ate = $state(isoLocal(hoje));
 	let tribunais = $state<string[]>([]);
-	$effect(() => {
-		onFiltros?.({ de, ate, tribunais });
-	});
-	let cadastrando = $state(false);
-	let tentouMonitorar = $state(false);
-	async function monitorarNomes() {
-		if (cadastrando || buscando || ocupadoExterno) return;
-		tentouMonitorar = true;
-		if (novoNome.trim()) {
-			incluirNome(novoNome);
-			novoNome = '';
-		}
-		if (!nomes.length) {
-			toast.error('Informe pelo menos um nome para monitorar.');
-			return;
-		}
-		if (!tribunais.length) {
-			toast.error(
-				'Selecione ao menos um tribunal para monitorar este nome. Todos vale apenas para a busca manual.'
-			);
-			return;
-		}
-		cadastrando = true;
-		try {
-			for (const nome of nomes)
-				await api.post('djen/monitoramentos', { tipo: 'parte', valor: nome, tribunais });
-			toast.success('Nomes adicionados ao monitoramento');
-			await refreshAll();
-		} catch (e) {
-			toast.error(mensagemDeErro(e, 'Não foi possível adicionar todos os nomes'));
-		} finally {
-			cadastrando = false;
-		}
-	}
-
 	// Atendidos escolhidos: fornecem nomes e a parte dos processos criados.
 	let atendidosIds = $state<number[]>([]);
 	let atendidos = $state<Atendido[]>([]);
 	let parteId = $state('');
 
 	let buscando = $state(false);
-	$effect(() => {
-		onOcupado?.(buscando || cadastrando);
-	});
 	let importando = $state(false);
 	let marcandoNaoPertinentes = $state(false);
 	const ocupado = $derived(importando || marcandoNaoPertinentes);
@@ -164,7 +112,7 @@
 
 	async function buscar(event?: SubmitEvent) {
 		event?.preventDefault();
-		if (buscando || ocupadoExterno) return;
+		if (buscando) return;
 		if (novoNome.trim()) {
 			incluirNome(novoNome);
 			novoNome = '';
@@ -333,9 +281,7 @@
 
 <div class="space-y-6">
 	<div>
-		{#if !monitoramento}<h1 class="text-3xl font-bold tracking-tight">
-				Busca por parte no DJEN
-			</h1>{/if}
+		<h1 class="text-3xl font-bold tracking-tight">Busca por parte no DJEN</h1>
 		<p class="text-muted-foreground">
 			Todas as publicações recebidas são salvas no acervo, mesmo sem importação ou classificação.
 		</p>
@@ -379,14 +325,10 @@
 						>
 							Incluir variação
 						</Button>
-						<Button type="submit" disabled={buscando || ocupadoExterno}>
+						<Button type="submit" disabled={buscando}>
 							<Search class="mr-2 h-4 w-4" />
-							{buscando ? 'Consultando…' : monitoramento ? 'Buscar agora' : 'Buscar no DJEN'}
+							{buscando ? 'Consultando…' : 'Buscar no DJEN'}
 						</Button>
-						{#if monitoramento}<AjudaBotao
-								acao="Buscar agora"
-								texto={`Consulta só os nomes informados (o digitado e as variações incluídas), no período (máximo de ${BUSCA_PARTE_MAX_DIAS} dias) e nos tribunais escolhidos.`}
-							/>{/if}
 					</div>
 				</div>
 				<div>
@@ -417,28 +359,12 @@
 			{/if}
 
 			<div class="flex flex-wrap items-end gap-3">
-				<FiltrosBusca
-					bind:de
-					bind:ate
-					bind:tribunais
-					unidades={me.unidades}
-					id="busca-periodo"
-					exigirTribunalMonitoramento={monitoramento}
-					erroTribunais={monitoramento && tentouMonitorar && !tribunais.length}
-				/>
-				{#if monitoramento}<Button
-						type="button"
-						variant="outline"
-						disabled={ocupadoExterno || cadastrando || buscando}
-						onclick={monitorarNomes}
-					>
-						Adicionar nomes ao monitoramento
-					</Button>{/if}
+				<FiltrosBusca bind:de bind:ate bind:tribunais unidades={me.unidades} id="busca-periodo" />
 			</div>
 			<p class="text-xs text-muted-foreground">
 				Período de até {BUSCA_PARTE_MAX_DIAS} dias, até {MAX_NOMES} nomes e até {MAX_TRIBUNAIS}
 				tribunais por busca. Na busca manual, sem tribunal marcado, busca em todos. Enter inclui a variação
-				digitada; “{monitoramento ? 'Buscar agora' : 'Buscar no DJEN'}” consulta todos os nomes.
+				digitada; “Buscar no DJEN” consulta todos os nomes.
 			</p>
 		</form>
 
