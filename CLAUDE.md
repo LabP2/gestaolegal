@@ -14,6 +14,15 @@ legados ficam como estão.
   então publica as imagens. O que quebra no `make test` quebra o deploy.
 - `make verify` é o portão do CI na sua máquina (`tests/` inteiro, não só
   `tests/api/`). Pré-requisito do `[ci-local]`, abaixo.
+- Durante o trabalho, `make verify-<módulo>` (djen, partes, processos, casos,
+  atendidos, plantao, arquivos, relatorios, usuarios, nucleo): lint e
+  typecheck do front inteiros, pytest e Playwright só do módulo.
+  `make verify-alterados` escolhe os módulos pelo diff contra a master e cai
+  no completo (`make verify` + Playwright inteiro) se tocar código
+  compartilhado (tables, migrations, auth, request_context, repository base,
+  stores/componentes comuns do front, dependências, Makefile/CI) ou arquivo
+  sem módulo. Mapa único em `scripts/verify_modulos.py`; teste sem módulo
+  reprova o alvo.
 
 ## CI e `[ci-local]`
 
@@ -21,11 +30,14 @@ O marcador `[ci-local]` no **título** (primeira linha) do commit do topo faz o
 GitHub Actions pular o job `test` (7 a 10 minutos); `ci-local` e os builds das
 imagens rodam sempre. Mecânica em `.github/workflows/build_image.yml`.
 
-- **Regra fixa:** `make verify` (o mesmo `pytest tests/` do CI, com
-  `uv.lock` travado, sem alterar arquivo) roda **sempre**, inteiro, antes do
-  push, com ou sem marcador. O relatório do PR diz o comando e o resultado
-  (por exemplo, `make verify` → `1838 passed, 11 skipped`). Sem `make verify` verde naquela
-  máquina, não há marcador. `make test` (só `tests/api/`) não basta.
+- **Regra fixa** (o relatório do PR diz o comando e o resultado, por exemplo
+  `make verify` → `1838 passed, 11 skipped`):
+  - push **sem** marcador: `make verify-alterados` verde basta (o GitHub roda
+    a suíte inteira);
+  - push **com** `[ci-local]`: `make verify` completo (o mesmo `pytest tests/`
+    do CI, com `uv.lock` travado), verde naquela máquina. `make test` e
+    `verify-<módulo>` não bastam;
+  - antes de deploy em produção: completo (ver "Releases" no README).
 - **Quem decide é o agente**, por estes critérios. Commit **sem** marcador (os
   testes rodam também no GitHub) quando o PR tiver qualquer um destes:
   1. migrations;

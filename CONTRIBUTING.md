@@ -42,6 +42,8 @@ não são removidos, embora seus registros sejam apagados.
 
 ```bash
 make verify   # o mesmo portão de testes do CI: uv run --locked --extra extra pytest tests/
+make verify-djen        # durante o trabalho: lint/typecheck + testes só do módulo
+make verify-alterados   # módulos do diff contra a master; cai no completo se tocar código compartilhado
 uv run pytest tests/scripts/test_seed_database.py tests/scripts/test_reset_demo_database.py -q
 cd web && npm run check && npm run lint
 ```
@@ -57,11 +59,14 @@ O marcador `[ci-local]` no **título** (primeira linha) do commit do topo faz o
 GitHub Actions pular o job `test` (7 a 10 minutos); `ci-local` e os builds das
 imagens rodam sempre. Mecânica em `.github/workflows/build_image.yml`.
 
-- **Regra fixa:** `make verify` (o mesmo `pytest tests/` do CI, com
-  `uv.lock` travado, sem alterar arquivo) roda **sempre**, inteiro, antes do
-  push, com ou sem marcador. O relatório do PR diz o comando e o resultado
-  (por exemplo, `make verify` → `1838 passed, 11 skipped`). Sem `make verify` verde naquela
-  máquina, não há marcador. `make test` (só `tests/api/`) não basta.
+- **Regra fixa** (o relatório do PR diz o comando e o resultado, por exemplo
+  `make verify` → `1838 passed, 11 skipped`):
+  - push **sem** marcador: `make verify-alterados` verde basta (o GitHub roda
+    a suíte inteira);
+  - push **com** `[ci-local]`: `make verify` completo (o mesmo `pytest tests/`
+    do CI, com `uv.lock` travado), verde naquela máquina. `make test` e
+    `verify-<módulo>` não bastam;
+  - antes de deploy em produção: completo (ver "Releases" no README).
 - **Quem decide é o agente**, por estes critérios. Commit **sem** marcador (os
   testes rodam também no GitHub) quando o PR tiver qualquer um destes:
   1. migrations;
