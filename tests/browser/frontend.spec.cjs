@@ -796,10 +796,10 @@ for (const message of [
   });
 }
 
-async function acervoSetup(page) {
+async function acervoSetup(page, { criados = [], buscaFalha = [] } = {}) {
   // Resposta de POST djen/busca-parte/importar (ImportacaoBuscaParte em web/src/lib/types/djen.ts).
   let proximaParte = 900;
-  const importacao = body => ({ novas: body.ids.length, atualizadas: 0, vinculadas: body.ids.length, processos_criados: [],
+  const importacao = body => ({ novas: body.ids.length, atualizadas: 0, vinculadas: body.ids.length, processos_criados: criados.splice(0),
     nao_encontradas: [], id_parte: body.parte_nova ? proximaParte++ : null });
   const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const items = [1, 2].map(id => ({ id, id_djen: 98000 + id, numero_processo: '00000000020268130001', data_disponibilizacao: '2026-11-05', sigla_tribunal: 'TJMG', nome_orgao: 'Vara fictícia', resumo: 'Prazo de quinze dias.', rotulo: 'nao_classificado', origem: 'captura', situacao: 'nao_importada', comunicacao_id: null, id_processo: null, id_caso: null }));
@@ -840,7 +840,15 @@ async function acervoSetup(page) {
     else data = { items: [], total: 0, page: 1, per_page: 20 };
     await route.fulfill({ json: { success: true, data } });
   });
-  return { ...state, actions, items, importacao };
+  // Busca do histórico completo de cada processo criado na importação.
+  const buscas = [];
+  await page.route(/\/api\/processos\/\d+\/djen\/buscar$/, async route => {
+    const id = Number(new URL(route.request().url()).pathname.split('/')[3]);
+    buscas.push(id);
+    if (buscaFalha.includes(id)) return route.fulfill({ status: 422, json: { success: false, error: { message: 'O DJEN não respondeu.', code: 'DJEN_INDISPONIVEL' } } });
+    await route.fulfill({ json: { success: true, data: { novas: 3, atualizadas: 0, vinculadas: 3, djen_consultado_em: '2026-12-15T10:00:00' } } });
+  });
+  return { ...state, actions, items, importacao, buscas };
 }
 
 test('DJEN: treino altera apenas rótulo e mantém decisão ao reabrir', async ({ page }) => {
@@ -894,6 +902,19 @@ test('DJEN: importar parte do acervo preserva o restante para depois', async ({ 
   await page.reload();
   await expect(page.getByRole('checkbox', { name: 'Selecionar publicação 98002' })).toBeVisible();
   expect(state.actions).toHaveLength(1);
+  expect(state.buscas).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN: importação busca o histórico só dos processos criados; falha fica para a rotina', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72, 73], buscaFalha: [72] });
+  await page.goto('/djen');
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98002' }).check();
+  await importarSemParte(page);
+  await expect(page.getByText('Histórico completo buscado em 1 de 3 processo(s) criado(s); 2 ficaram para a rotina das 04h.')).toBeVisible();
+  // Um por vez, parando na primeira falha: o 73 nem é consultado.
+  expect(state.buscas).toEqual([71, 72]);
   expect(state.errors).toEqual([]);
 });
 

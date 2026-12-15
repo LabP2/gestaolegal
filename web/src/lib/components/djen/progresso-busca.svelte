@@ -1,6 +1,8 @@
 <script lang="ts">
-	let { detalhe = 'Consultando publicações e salvando os resultados.' }: { detalhe?: string } =
-		$props();
+	let {
+		detalhe = 'Consultando publicações e salvando os resultados.',
+		aviso = 'Aguarde a conclusão para sair desta página.'
+	}: { detalhe?: string; aviso?: string } = $props();
 </script>
 
 <div
@@ -20,7 +22,7 @@
 	>
 		<div class="barra h-full w-1/3 rounded-full bg-primary"></div>
 	</div>
-	<p class="text-xs text-muted-foreground">Aguarde a conclusão para sair desta página.</p>
+	<p class="text-xs text-muted-foreground">{aviso}</p>
 </div>
 
 <style>

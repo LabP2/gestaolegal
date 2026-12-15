@@ -172,3 +172,35 @@ export function linkAcervoBusca(b: {
 	if (b.ate) p.set('fim', b.ate);
 	return `/djen?${p}`;
 }
+
+/**
+ * Depois de importar: busca o histórico completo de cada processo criado, um por
+ * vez, sem esperar a rotina das 04h. Para na primeira falha; o que não foi
+ * buscado (falha ou tela fechada) continua pendente e entra na rotina.
+ */
+export async function buscarHistoricoDosCriados(
+	ids: number[],
+	progresso: (texto: string) => void
+): Promise<string | null> {
+	if (!ids.length) return null;
+	let buscados = 0;
+	for (const id of ids) {
+		progresso(`Buscando o histórico completo do processo criado ${buscados + 1} de ${ids.length}.`);
+		try {
+			await api.post(`processos/${id}/djen/buscar`);
+		} catch {
+			break;
+		}
+		buscados++;
+	}
+	const pendentes = ids.length - buscados;
+	return (
+		`Histórico completo buscado em ${buscados} de ${ids.length} processo(s) criado(s)` +
+		(pendentes
+			? `; ${pendentes} ${pendentes === 1 ? 'ficou' : 'ficaram'} para a rotina das 04h.`
+			: '.')
+	);
+}
+
+export const AVISO_HISTORICO =
+	'Se sair desta página, os processos que faltarem ficam para a rotina das 04h.';

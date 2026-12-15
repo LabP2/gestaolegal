@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	/** Textos das ações sobre publicações, iguais em todas as telas do DJEN. */
 	export const DICA_IMPORTAR =
-		'Vincula cada publicação ao processo de mesmo número CNJ da unidade ativa; sem processo, cria um processo sem caso, com a parte escolhida ou sem parte. Processo com caso recebe evento e notificação. A publicação fica marcada como pertinente, e o processo criado passa a ser monitorado pelo número.';
+		'Vincula cada publicação ao processo de mesmo número CNJ da unidade ativa; sem processo, cria um processo sem caso, com a parte escolhida ou sem parte. Processo com caso recebe evento e notificação. A publicação fica marcada como pertinente, e o processo criado passa a ser monitorado pelo número. Logo depois, o histórico completo de cada processo criado é buscado no DJEN, um por vez; o que não for buscado fica para a rotina das 04h.';
 	export const DICA_DESCARTAR =
 		'Marca a publicação como descartada e a registra como exemplo não pertinente para a classificação. Ela continua no acervo, com a situação Descartada, e ainda pode ser importada depois, o que desfaz o descarte.';
 </script>

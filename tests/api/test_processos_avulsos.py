@@ -779,6 +779,33 @@ class TestImportacao:
         assert [x["id_atendido"] for x in p["partes"]] == [nova_parte["id"]]
         assert _eventos_djen() == []
 
+    def test_historico_completo_so_do_processo_criado(self, client, auth_headers, djen, transporte):
+        # A tela busca o histórico de cada id de `processos_criados`, um por vez;
+        # o processo que já existia não entra na lista e não é consultado.
+        a = parte(client, auth_headers)
+        existente = processo_sem_caso(client, auth_headers, [a["id"]])
+        nome = _unico("Histórico do criado")
+        novo = numero_cnj_novo()
+        transporte.por_parte[nome] = [item_djen(83050, existente["numero_cnj"]), item_djen(83051, novo)]
+        assert client.get("/api/djen/busca-parte", query_string={"nome": nome, **PERIODO}, headers=auth_headers).status_code == 200
+        r = client.post(
+            "/api/djen/busca-parte/importar",
+            json={"nome": nome, **PERIODO, "ids": [83050, 83051], "id_atendido": a["id"], "lado": "representado"},
+            headers=auth_headers,
+        )
+        (criado,) = get_success_data(r)["processos_criados"]
+        assert criado != existente["id"]
+        assert get_success_data(client.get(f"/api/processos/{criado}", headers=auth_headers))["djen_pendente"] is True
+        # Histórico anterior ao período da busca, só pelo número.
+        transporte.por_processo[novo] = [item_djen(83052, novo, data="2025-03-10"), item_djen(83051, novo)]
+        r = client.post(f"/api/processos/{criado}/djen/buscar", headers=auth_headers)
+        assert r.status_code == 200, r.get_json()
+        assert get_success_data(r)["novas"] == 1
+        (c,) = _linhas(djen_comunicacoes, id_djen=83052)
+        assert (c["id_processo"], c["situacao"]) == (criado, "vinculada")
+        assert get_success_data(client.get(f"/api/processos/{criado}", headers=auth_headers))["djen_pendente"] is False
+        assert existente["numero_cnj"] not in {ch.get("numeroProcesso") for ch in transporte.chamadas}
+
     def test_sem_parte_para_numero_novo_nao_grava_nada(self, client, auth_headers, djen, transporte):
         nome = _unico("Sem parte")
         transporte.por_parte[nome] = [item_djen(83010, numero_cnj_novo())]

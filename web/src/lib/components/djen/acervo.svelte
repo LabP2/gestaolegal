@@ -13,6 +13,9 @@
 	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '#lib/api-client.ts';
+	import { AVISO_HISTORICO, buscarHistoricoDosCriados } from '#lib/utils/djen-busca.ts';
+	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
+	import type { ImportacaoBuscaParte } from '#lib/types/djen.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
@@ -50,6 +53,7 @@
 			: selecionados
 	);
 	let progressoAcao = $state('');
+	let historico = $state('');
 	function selecionarTodas(marcar: boolean) {
 		if (ocupado) return;
 		todasDoFiltro = marcar;
@@ -391,6 +395,7 @@
 		toast.dismiss('classificacao-rapida');
 		ocupado = true;
 		let concluidas = 0;
+		const criados: number[] = [];
 		progressoAcao = 'Preparando ação…';
 		try {
 			const alvos = ids ?? (await obterSelecionadas()).map((item) => item.id_djen);
@@ -402,12 +407,13 @@
 						: `djen/acervo/${acao}`;
 			for (let inicio = 0; inicio < alvos.length; inicio += 100) {
 				const lote = alvos.slice(inicio, inicio + 100);
-				await api.post(url, {
+				const resposta = await api.post<Partial<ImportacaoBuscaParte>>(url, {
 					ids: lote,
 					rotulo,
 					contexto_ids: contextoId ? [Number(contextoId)] : contextosAvaliados,
 					...(acao === 'importar' ? corpoParte(parte) : {})
 				});
+				criados.push(...(resposta?.processos_criados ?? []));
 				concluidas += lote.length;
 				if (todasDoFiltro) excluidos = [...new Set([...excluidos, ...lote])];
 				else selecionados = selecionados.filter((id) => !lote.includes(id));
@@ -423,6 +429,9 @@
 					`${concluidas} publicações já foram salvas. As restantes continuam selecionadas.`
 				);
 		} finally {
+			const aviso = await buscarHistoricoDosCriados(criados, (t) => (historico = t));
+			historico = '';
+			if (aviso) toast.info(aviso);
 			ocupado = false;
 		}
 	}
@@ -539,6 +548,8 @@
 		await goto(`?per_page=${dados.per_page}`, { reset: false });
 	}
 </script>
+
+{#if historico}<ProgressoBusca detalhe={historico} aviso={AVISO_HISTORICO} />{/if}
 
 <div class="space-y-6">
 	<header class="space-y-2">

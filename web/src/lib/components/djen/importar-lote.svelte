@@ -3,6 +3,7 @@
 	import { beforeNavigate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '#lib/api-client.ts';
+	import { buscarHistoricoDosCriados } from '#lib/utils/djen-busca.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
@@ -173,6 +174,7 @@
 		}
 		ocupado = importando = true;
 		erro = '';
+		const criados: number[] = [];
 		try {
 			// Agrupa por parte; publicação de processo existente vai sem parte.
 			const grupos = new Map<
@@ -217,6 +219,7 @@
 						outras = outras.map((o) => (chaveEscolha(o) === antiga ? gravada : o));
 						grupo.escolha = gravada;
 					}
+					criados.push(...resposta.processos_criados);
 					for (const id of ids) feitas.add(id);
 					concluidas += ids.length;
 					processadas += ids.length;
@@ -226,6 +229,8 @@
 		} catch (e) {
 			erro = mensagemDeErro(e, 'A importação foi interrompida.');
 		} finally {
+			const aviso = await buscarHistoricoDosCriados(criados, (t) => (progresso = t));
+			if (aviso) toast.info(aviso);
 			try {
 				await refreshAll();
 			} catch {

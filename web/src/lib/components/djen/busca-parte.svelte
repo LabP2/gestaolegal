@@ -13,6 +13,7 @@
 	import FiltrosBusca from '#lib/components/djen/filtros-busca.svelte';
 	import { unidadeAtiva } from '#lib/stores/unidade.ts';
 	import { api } from '#lib/api-client.ts';
+	import { AVISO_HISTORICO, buscarHistoricoDosCriados } from '#lib/utils/djen-busca.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { formatDateOnly } from '#lib/utils/date.ts';
 	import { MAX_TRIBUNAIS } from '#lib/utils/tribunais-djen.ts';
@@ -61,6 +62,7 @@
 	let buscando = $state(false);
 	let importando = $state(false);
 	let marcandoNaoPertinentes = $state(false);
+	let historico = $state('');
 	const ocupado = $derived(importando || marcandoNaoPertinentes);
 	let resultado = $state<ResultadoBuscaParte | null>(null);
 	$effect(() => {
@@ -269,11 +271,15 @@
 			}
 			toast.error(mensagemDeErro(err, 'Não foi possível importar as publicações.'));
 		} finally {
+			const aviso = await buscarHistoricoDosCriados(r.processos_criados, (t) => (historico = t));
+			historico = '';
+			if (aviso) toast.info(aviso);
 			importando = false;
 		}
 	}
 </script>
 
+{#if historico}<ProgressoBusca detalhe={historico} aviso={AVISO_HISTORICO} />{/if}
 {#if buscando}
 	<ProgressoBusca
 		detalhe="Consultando os nomes e tribunais selecionados e salvando as publicações."
