@@ -8,6 +8,7 @@
 	import ClockIcon from '@lucide/svelte/icons/clock';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderIcon from '@lucide/svelte/icons/folder';
+	import NewspaperIcon from '@lucide/svelte/icons/newspaper';
 	import UserIcon from '@lucide/svelte/icons/user';
 	import UserCogIcon from '@lucide/svelte/icons/user-cog';
 	import UsersIcon from '@lucide/svelte/icons/users';
@@ -22,6 +23,7 @@
 		href: string;
 		icon: Component<any>;
 		label: string;
+		djen?: boolean;
 	};
 
 	// Os papéis repetem os da sidebar: quem não acessa a tela não vê o atalho.
@@ -34,6 +36,7 @@
 		{ href: '/plantao/orientacoes-juridicas', icon: FileTextIcon, label: 'Ori. Jurídicas' },
 		{ href: '/notificacoes', icon: BellIcon, label: 'Notificações' },
 		{ href: '/arquivos', icon: FolderIcon, label: 'Arquivos' },
+		{ href: '/djen', icon: NewspaperIcon, label: 'DJEN', djen: true },
 		{ href: '/dashboard', icon: DashboardIcon, label: 'Dashboard', roles: DASHBOARD_PAPEIS },
 		{
 			href: '/relatorios',
@@ -44,7 +47,11 @@
 		{ href: '/usuarios', icon: UserCogIcon, label: 'Usuários', roles: ['admin'] }
 	];
 
-	const visiveis = $derived(atalhos.filter((atalho) => podeVer(atalho, data.me.urole)));
+	// O DJEN segue a mesma regra da sidebar: só com o DJEN ligado para o tenant.
+	const djenAtivo = $derived(data.me.tenant?.djen_ativo === true);
+	const visiveis = $derived(
+		atalhos.filter((atalho) => podeVer(atalho, data.me.urole) && (!atalho.djen || djenAtivo))
+	);
 </script>
 
 <div class="flex flex-1 flex-col gap-3">
