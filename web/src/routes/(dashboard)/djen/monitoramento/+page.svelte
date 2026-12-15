@@ -8,7 +8,7 @@
 	import { definirUnidadeAtiva, soConsulta, TODAS, unidadeAtiva } from '#lib/stores/unidade.ts';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import FiltrosBusca from '#lib/components/djen/filtros-busca.svelte';
@@ -98,7 +98,7 @@
 		de?: string;
 		ate?: string;
 	};
-	type Resumo = ResumoBusca & Pedido & { repeticao: boolean };
+	type Resumo = ResumoBusca & Pedido & { repeticao: boolean; monitorado?: 'ja' | 'adicionado' };
 	let resumo = $state<Resumo | null>(null);
 	// "Buscar agora" de um item monitorado chega pela URL, já preenchido.
 	// Só uma navegação nova (outra URL) refaz o formulário: o refresh de dados,
@@ -110,14 +110,20 @@
 		valor = untrack(() => tipo) === 'processo' ? mascararCnjParcial(v) : v;
 		tribunais = p.getAll('tribunal');
 		resumo = null;
+		tentouMonitorar = false;
 	});
 	const historico = $derived(tipo === 'processo' && modoProcesso === 'historico');
 	const erroPeriodo = $derived(historico ? '' : erroPeriodoBusca(de, ate));
-	const ROTULO_ITEM: Record<Tipo, string> = {
-		parte: 'este nome',
-		oab: 'esta OAB',
-		processo: 'este processo'
-	};
+	// Aproxima a normalização da API para reconhecer na lista o item buscado.
+	function chaveItem(t: Tipo, v: string) {
+		if (t === 'processo') return v.replace(/\D/g, '');
+		if (t === 'oab')
+			return v
+				.toUpperCase()
+				.replace(/[\s.-]/g, '')
+				.replace(/^0+/, '');
+		return v.split(/\s+/).filter(Boolean).join(' ').toUpperCase();
+	}
 
 	// `repetir`: só as janelas que falharam na busca anterior, com o pedido dela.
 	async function buscar(event?: SubmitEvent, repetir?: [string, string][]) {
@@ -175,6 +181,10 @@
 				);
 			}
 			resumo = { ...total, ...p, repeticao: !!repetir };
+			const chave = chaveItem(p.tipo, p.valor);
+			const lista = await monitoresDoTipo(p.tipo).catch(() => []);
+			if (lista.some((m) => m.unidade_id === p.unidade_id && chaveItem(m.tipo, m.valor) === chave))
+				resumo.monitorado = 'ja';
 			if (total.erro && total.encontradas === 0)
 				toast.error(
 					'Não foi possível consultar o DJEN. Tente novamente; o motivo está em Logs de varredura.'
@@ -193,16 +203,19 @@
 	let monitorando = $state(false);
 	let tribunaisMonitor = $state<string[]>([]);
 	let tentouMonitorar = $state(false);
+	async function monitorarResumo(r: Resumo, lista: string[]) {
+		if (await monitorar(r, lista)) r.monitorado = 'adicionado';
+	}
 	function pedirMonitoramento(r: Resumo) {
-		if (r.tipo !== 'parte') return monitorar(r, []);
+		if (r.tipo !== 'parte') return monitorarResumo(r, []);
 		tribunaisMonitor = [...r.tribunais];
 		tentouMonitorar = false;
 		monitorando = true;
 	}
-	async function monitorar(r: Resumo, lista: string[]) {
+	async function monitorar(r: Pick<Pedido, 'tipo' | 'valor' | 'unidade_id'>, lista: string[]) {
 		if (r.tipo === 'parte' && !lista.length) {
 			tentouMonitorar = true;
-			return;
+			return false;
 		}
 		ocupado = true;
 		try {
@@ -214,25 +227,36 @@
 			});
 			toast.success(`${formatarCnj(r.valor)} passa a ser monitorado no DJEN`);
 			monitorando = false;
+			tentouMonitorar = false;
 			await refreshAll();
+			return true;
 		} catch (e) {
 			toast.error(mensagemDeErro(e, 'Não foi possível monitorar'));
+			return false;
 		} finally {
 			ocupado = false;
 		}
 	}
 
 	// --- Monitorados ---------------------------------------------------------
+	// Inclusão avulsa (sem parte vinculada) na unidade ativa, com o formulário da busca.
+	async function adicionar(event: SubmitEvent) {
+		event.preventDefault();
+		const ativa = $unidadeAtiva;
+		if (ocupado || !valor.trim() || typeof ativa !== 'number') return;
+		const lista = tipo === 'parte' ? tribunais : [];
+		if (await monitorar({ tipo, valor: valor.trim(), unidade_id: ativa }, lista)) valor = '';
+	}
 	const itens = $derived(data.monitoramentos.items);
 	const totalAtivos = $derived(data.monitoramentos.ativos[tipo] ?? 0);
 	let loteDe = $state(new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA'));
 	let loteAte = $state(new Date().toLocaleDateString('en-CA'));
-	// Cobre todos os itens ativos do tipo, não só a página exibida.
-	async function ativosDoTipo() {
+	// Cobre todos os itens do tipo (ativos e pausados, ou só ativos), não só a página exibida.
+	async function monitoresDoTipo(t: Tipo, soAtivos = false) {
 		const lista: Monitoramento[] = [];
 		for (let pagina = 1; ; pagina++) {
 			const r = await api.get<PaginaMonitoramentos>(
-				`djen/monitoramentos?tipo=${tipo}&ativo=true&per_page=100&page=${pagina}`
+				`djen/monitoramentos?tipo=${t}${soAtivos ? '&ativo=true' : ''}&per_page=100&page=${pagina}`
 			);
 			lista.push(...r.items);
 			if (!r.items.length || pagina * r.per_page >= r.total) return lista;
@@ -251,7 +275,7 @@
 		const [de, ate] = [loteDe, loteAte];
 		let fila: Monitoramento[];
 		try {
-			fila = await ativosDoTipo();
+			fila = await monitoresDoTipo(tipo, true);
 		} catch (e) {
 			toast.error(mensagemDeErro(e, 'Não foi possível carregar os itens ativos'));
 			ocupado = false;
@@ -556,15 +580,22 @@
 							>
 								Ver no acervo
 							</a>{/if}
-						<Button
-							type="button"
-							size="sm"
-							variant="outline"
-							disabled={ocupado}
-							onclick={() => pedirMonitoramento(r)}
-						>
-							Monitorar {ROTULO_ITEM[r.tipo]}
-						</Button>
+						{#if r.monitorado}<a
+								class={buttonVariants({ variant: 'outline', size: 'sm' })}
+								href={urlCom({ aba: 'monitorados', tipo: r.tipo })}
+								data-sveltekit-preload-data="off"
+								onclick={() => r.unidade_id !== undefined && definirUnidadeAtiva(r.unidade_id)}
+							>
+								{r.monitorado === 'ja' ? 'Já monitorado' : 'Adicionado ao monitoramento'} · ver em Monitorados
+							</a>{:else}<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								disabled={ocupado}
+								onclick={() => pedirMonitoramento(r)}
+							>
+								Adicionar ao monitoramento
+							</Button>{/if}
 					</div>
 				</div>
 			{/if}
@@ -577,6 +608,53 @@
 			rotulo="Tipos monitorados"
 			href={(id) => urlCom({ aba: 'monitorados', tipo: id })}
 		/>
+		<form
+			class="space-y-3 rounded-lg border bg-card p-6"
+			aria-label="Adicionar ao monitoramento"
+			onsubmit={adicionar}
+		>
+			<div class="flex flex-wrap items-end gap-3">
+				<div class="w-full min-w-0 flex-1 sm:min-w-72">
+					<label for="novo-valor" class="mb-1 block text-sm font-medium">
+						{tipo === 'parte' ? 'Nome da parte' : tipo === 'oab' ? 'OAB (número/UF)' : 'Número CNJ'}
+					</label>
+					<Input
+						id="novo-valor"
+						maxlength={tipo === 'parte' ? 150 : undefined}
+						bind:value={
+							() => valor, (v: string) => (valor = tipo === 'processo' ? mascararCnjParcial(v) : v)
+						}
+						placeholder={tipo === 'oab'
+							? '123456/MG'
+							: tipo === 'processo'
+								? '0000000-00.0000.0.00.0000'
+								: 'Como aparece nas publicações'}
+					/>
+				</div>
+				<FiltrosBusca
+					id="novo"
+					bind:de
+					bind:ate
+					bind:tribunais
+					unidades={data.me.unidades}
+					comPeriodo={false}
+					comTribunais={tipo === 'parte'}
+					exigirTribunalMonitoramento
+					erroTribunais={tentouMonitorar && !tribunais.length}
+				/>
+				<Button type="submit" disabled={ocupado || !valor.trim()} {...$soConsulta}>
+					Adicionar ao monitoramento
+				</Button>
+			</div>
+			<p class="text-xs text-muted-foreground">
+				{$unidadeAtiva === TODAS
+					? 'Escolha uma unidade em “Unidade ativa” para adicionar.'
+					: 'Entra na varredura automática da unidade ativa, sem vínculo com parte.'}
+				{tipo === 'parte'
+					? 'O nome é consultado só nos tribunais escolhidos.'
+					: 'Consultado em todos os tribunais.'}
+			</p>
+		</form>
 		<section class="space-y-3 rounded-lg border bg-card p-6">
 			<div class="flex flex-wrap items-end gap-3">
 				<span class="text-sm text-muted-foreground">
@@ -666,7 +744,8 @@
 						</Button>
 					</div>
 				</div>{:else}<p class="text-muted-foreground">
-					Nada monitorado deste tipo. Use “Buscar agora” e, no resultado, “Monitorar”.
+					Nada monitorado deste tipo. Adicione acima ou use “Monitorar” no resultado de “Buscar
+					agora”.
 				</p>{/each}
 			{#if data.monitoramentos.total > data.monitoramentos.per_page}<Paginacao
 					total={data.monitoramentos.total}
@@ -824,7 +903,10 @@
 			<Button variant="outline" onclick={() => (monitorando = false)} disabled={ocupado}>
 				Cancelar
 			</Button>
-			<Button disabled={ocupado} onclick={() => resumo && monitorar(resumo, tribunaisMonitor)}>
+			<Button
+				disabled={ocupado}
+				onclick={() => resumo && monitorarResumo(resumo, tribunaisMonitor)}
+			>
 				Monitorar
 			</Button>
 		</Dialog.Footer>
