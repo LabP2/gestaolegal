@@ -18,6 +18,18 @@ from gestaolegal.utils.cnj import normalizar_cnj
 from gestaolegal.utils.request_context import RequestContext
 from gestaolegal.utils.tempo import agora_utc, hoje_brasilia, utc_para_brasilia
 
+# Siglas aceitas pelo DJEN: a mesma lista de web/src/lib/utils/tribunais-djen.ts.
+TRIBUNAIS_DJEN = frozenset(
+    "TRF1 TRF2 TRF3 TRF4 TRF5 TRF6 TJMG TRE-MG TJMMG STJ TST TSE STM CJF CNJ SEEU PJECOR "
+    "TJAC TJAL TJAM TJAP TJBA TJCE TJDFT TJES TJGO TJMA TJMS TJMT TJPA TJPB TJPE TJPI "
+    "TJPR TJRJ TJRN TJRO TJRR TJRS TJSC TJSE TJSP TJTO TJMRS TJMSP".split()
+    + [f"TRT{i}" for i in range(1, 25)]
+    + [
+        f"TRE-{uf}"
+        for uf in "AC AL AM AP BA CE DF ES GO MA MS MT PA PE PI PR RJ RN RO RS SC SE SP TO".split()
+    ]
+)
+
 MENSAGEM_TETO = (
     f"O DJEN devolve no máximo {TETO_RESULTADOS // 1000} mil resultados por consulta e "
     "esse teto foi atingido: parte das publicações pode ter ficado de fora. Reduza o período."
@@ -141,9 +153,7 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             user.urole != "admin" and unidade not in [un.id for un in user.unidades]
         ):
             raise ValidationException("Unidade não encontrada")
-        tribunais = self.djen._parametros_busca(
-            ["validar"], hoje_brasilia(), hoje_brasilia(), corpo.get("tribunais")
-        )[3]
+        tribunais = self.tribunais_monitor(corpo.get("tribunais"))
         if tipo == "parte" and not tribunais:
             raise ValidationException(
                 "Selecione ao menos um tribunal para monitorar o nome"
@@ -172,6 +182,19 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
         self.session.commit()
         return self.listar(user, dict(tipo=tipo))
 
+    def tribunais_monitor(self, tribunais):
+        """Siglas do monitor, só as aceitas pelo DJEN: sigla desconhecida é recusada
+        (a varredura gravaria uma consulta que nunca traz nada)."""
+        siglas = self.djen._parametros_busca(
+            ["validar"], hoje_brasilia(), hoje_brasilia(), tribunais
+        )[3]
+        desconhecidas = [s for s in siglas if s not in TRIBUNAIS_DJEN]
+        if desconhecidas:
+            raise ValidationException(
+                f"Tribunal desconhecido: {', '.join(desconhecidas)}", field="tribunal"
+            )
+        return siglas
+
     def alterar(self, id, corpo, user, remover=False):
         self.travar_monitores()
         row = self.monitor_visivel(id, user)
@@ -182,9 +205,7 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
         valores = dict(ativo=False if remover else corpo["ativo"], removido=remover)
         # Retomar um nome pode trocar os tribunais (página da parte).
         if not remover and row["tipo"] == "parte" and "tribunais" in corpo:
-            valores["tribunais"] = self.djen._parametros_busca(
-                ["validar"], hoje_brasilia(), hoje_brasilia(), corpo["tribunais"]
-            )[3]
+            valores["tribunais"] = self.tribunais_monitor(corpo["tribunais"])
             if not valores["tribunais"]:
                 raise ValidationException(
                     "Selecione ao menos um tribunal para monitorar o nome"

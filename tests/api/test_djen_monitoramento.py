@@ -816,3 +816,29 @@ def test_retomar_nome_pode_trocar_tribunais(client, auth_headers):
     assert res.status_code == 200, res.json
     [depois] = _monitor(client, auth_headers, "parte", "nome retomado", 1)
     assert depois["ativo"] is True and depois["tribunais"] == ["TRF6"]
+
+
+@pytest.mark.parametrize(
+    "tribunais",
+    [["TRIBUNAL_INEXISTENTE"], ["T" * 40], ["TJMG", "XYZ"], [1], "TJMG;TRF6",
+     [f"TRT{i}" for i in range(1, 12)], []],
+)
+def test_tribunais_do_monitor_so_siglas_do_djen(client, auth_headers, tribunais):
+    """POST e PATCH recusam sigla desconhecida, longa, tipo errado, excesso e vazio,
+    sem truncar nem trocar a lista que estava valendo."""
+    item = cadastrar(client, auth_headers, "parte", "NOME TRIBUNAL VALIDO", tribunais=["TJMG"])
+    res = client.post(BASE, headers=auth_headers,
+                      json={"tipo": "parte", "valor": "Nome Tribunal Novo", "tribunais": tribunais})
+    assert res.status_code == 400, res.json
+    url = f"{BASE}/{item['id']}"
+    res = client.patch(url, headers=auth_headers, json={"ativo": True, "tribunais": tribunais})
+    assert res.status_code == 400, res.json
+    [depois] = _monitor(client, auth_headers, "parte", "Nome Tribunal Valido", 1)
+    assert depois["tribunais"] == ["TJMG"]
+    assert _monitor(client, auth_headers, "parte", "Nome Tribunal Novo", 1) == []
+
+
+def test_tribunais_do_monitor_aceita_as_siglas_da_tela(client, auth_headers):
+    item = cadastrar(client, auth_headers, "parte", "NOME SIGLAS TELA",
+                     tribunais=["tre-mg", " PJeCor ", "TJDFT", "TRT24"])
+    assert item["tribunais"] == ["TRE-MG", "PJECOR", "TJDFT", "TRT24"]

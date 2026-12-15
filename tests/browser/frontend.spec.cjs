@@ -1512,6 +1512,42 @@ test("variações: editar sem espaços sobrando, ligar e desligar o monitorament
   expect(errors).toEqual([]);
 });
 
+for (const [caso, emB, esperado] of [
+  ["sem monitor em B inclui em B", null, { metodo: "POST", caminho: "", corpo: { tipo: "parte", valor: "BF Sigla", tribunais: ["TJMG", "TRF6"] }, unidade: "2" }],
+  ["pausado em B retoma o de B", { id: 12, ativo: false, tribunais: ["TRT3"] }, { metodo: "PATCH", caminho: "/12", corpo: { ativo: true, tribunais: ["TJMG", "TRF6"] }, unidade: "2" }],
+  ["ativo em B não grava nada", { id: 12, ativo: true, tribunais: ["TRT3"] }, null],
+]) test(`variações: ligar depois de trocar de unidade no diálogo, ${caso}; o de A fica como estava`, async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: "Nova Lima", sigla: "NL", ativa: true }];
+  const { errors } = await variacoesComDjen(page, { user: { ...user, unidades: duas, tenant: { sigla: "ENS", djen_ativo: true } } });
+  // A lista de variações traz o monitor da unidade do header.
+  const monitores = { "1": { id: 9, ativo: false, tribunais: ["TJMG"] }, "2": emB };
+  const escritas = [];
+  await page.route(/\/api\/partes\/5\/nomes$/, (route) => route.fulfill({ json: { success: true,
+    data: [{ id: 1, nome: "BF Sigla", monitor: monitores[route.request().headers()["x-unidade-id"]] }] } }));
+  await page.route(/\/api\/djen\/monitoramentos(\/\d+)?$/, async (route) => {
+    const req = route.request();
+    if (req.method() === "GET") return route.fallback();
+    escritas.push({ metodo: req.method(), caminho: new URL(req.url()).pathname.replace("/api/djen/monitoramentos", ""),
+      corpo: req.postDataJSON(), unidade: req.headers()["x-unidade-id"] });
+    await route.fulfill({ status: req.method() === "POST" ? 201 : 200, json: { success: true, data: null } });
+  });
+  await page.reload();
+  await page.getByRole("switch", { name: "Monitorar BF Sigla no DJEN" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByLabel("Unidade ativa").click();
+  await page.getByRole("option", { name: "Nova Lima" }).click();
+  const tribunais = dialogo.getByRole("combobox", { name: "Tribunais", exact: true });
+  await tribunais.click();
+  await page.getByRole("option", { name: "TRF6", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await dialogo.getByRole("button", { name: "Monitorar", exact: true }).click();
+  await expect(dialogo).toHaveCount(0);
+  expect(escritas).toEqual(esperado ? [esperado] : []);
+  // Nada vai para o monitor 9, da unidade A.
+  expect(escritas.some((e) => e.caminho === "/9")).toBe(false);
+  expect(errors).toEqual([]);
+});
+
 test("variações: monitorada edita com aviso, recusa conflito e não remove", async ({ page }) => {
   const { errors } = await variacoesComDjen(page);
   const monitor = { id: 9, ativo: true, tribunais: ["TRF6"] };
@@ -2269,6 +2305,38 @@ test('DJEN: incluir item que já existe com outra grafia é recusado e não alte
   await expect(campo).toHaveAttribute('aria-describedby', 'novo-valor-erro');
   await expect(campo).toHaveValue('lidia sintetica');
   expect(r.posts).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
+for (const status of [201, 400]) test(`DJEN: inclusão em Monitorados (${status}) não limpa nem marca erro no formulário de outra unidade`, async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: 'Nova Lima', sigla: 'NL', ativa: true }];
+  const { errors } = await setup(page, { user: { ...user, unidades: duas, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  {
+    const segura = Promise.withResolvers();
+    const r = await rotaMonitores(page, [], {
+      post: async route => {
+        await segura.promise;
+        await route.fulfill(status === 201 ? { status, json: { success: true, data: null } }
+          : { status, json: { success: false, error: { message: 'Informe a OAB no formato 123456/MG' } } });
+      }
+    });
+    await page.goto('/djen/monitoramento?aba=monitorados&tipo=oab');
+    await page.getByLabel('Unidade ativa').first().click();
+    await page.getByRole('option', { name: 'Belo Horizonte' }).click();
+    const form = page.getByRole('form', { name: 'Adicionar ao monitoramento' });
+    const campo = form.getByLabel('OAB (número/UF)', { exact: true });
+    await campo.fill('333333/MG');
+    await campo.press('Enter');
+    await expect(form).toHaveAttribute('aria-busy', 'true');
+    // Mesmo texto, outra unidade: o envio de BH não pode limpar nem acusar erro aqui.
+    await page.getByLabel('Unidade ativa').first().click();
+    await page.getByRole('option', { name: 'Nova Lima' }).click();
+    segura.resolve();
+    await expect(form).not.toHaveAttribute('aria-busy', 'true');
+    await expect(campo).toHaveValue('333333/MG');
+    await expect(campo).not.toHaveAttribute('aria-invalid', 'true');
+    expect(r.posts).toEqual([{ tipo: 'oab', valor: '333333/MG', tribunais: [], unidade_id: 1 }]);
+  }
   expect(errors).toEqual([]);
 });
 

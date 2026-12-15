@@ -1,5 +1,10 @@
 <script lang="ts">
-	import { definirUnidadeAtiva, soConsulta, unidadeAtiva } from '#lib/stores/unidade.ts';
+	import {
+		definirUnidadeAtiva,
+		soConsulta,
+		unidadeAtiva,
+		type SelecaoUnidade
+	} from '#lib/stores/unidade.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -11,7 +16,7 @@
 	import { formatDateOnly } from '#lib/utils/date.ts';
 	import { page } from '$app/state';
 	import { toast } from 'svelte-sonner';
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import type { AtendidoNome } from '#lib/types/index.ts';
 	import X from '@lucide/svelte/icons/x';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -45,16 +50,24 @@
 
 	const espacos = (v: string) => v.trim().replace(/\s+/g, ' ');
 
+	// `monitor` de cada nome é o da unidade em que a lista foi carregada.
+	let carregadoPara: SelecaoUnidade | null = null;
 	async function carregar() {
+		const unidade = $unidadeAtiva;
 		try {
 			nomes = await api.get<AtendidoNome[]>(`${base}/nomes`);
+			carregadoPara = unidade;
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Não foi possível carregar as variações do nome.'));
 		} finally {
 			carregado = true;
 		}
 	}
-	onMount(carregar);
+	// Trocar a unidade (inclusive no diálogo) recarrega: os monitores são da unidade.
+	$effect(() => {
+		void $unidadeAtiva;
+		untrack(carregar);
+	});
 
 	async function adicionar(event: SubmitEvent) {
 		event.preventDefault();
@@ -121,16 +134,25 @@
 		}
 		ocupado = true;
 		try {
+			// O monitor certo é o da unidade ativa agora, não o da lista aberta antes da troca.
+			const alvo = monitorando;
+			if (carregadoPara !== $unidadeAtiva) await carregar();
+			if (carregadoPara !== $unidadeAtiva) return; // a recarga falhou e já avisou
+			const monitor = nomes.find((n) => n.id === alvo.id)?.monitor;
+			if (monitor?.ativo) {
+				toast.info(`${alvo.nome} já é monitorado nesta unidade`);
+				monitorando = null;
+				return;
+			}
 			// Pausado: retoma o mesmo monitor; incluir de novo seria recusado pela API.
-			const monitor = monitorando.monitor;
 			if (monitor) await api.patch(`djen/monitoramentos/${monitor.id}`, { ativo: true, tribunais });
 			else
 				await api.post('djen/monitoramentos', {
 					tipo: 'parte',
-					valor: monitorando.nome,
+					valor: alvo.nome,
 					tribunais
 				});
-			toast.success(`${monitorando.nome} passa a ser monitorado no DJEN`);
+			toast.success(`${alvo.nome} passa a ser monitorado no DJEN`);
 			monitorando = null;
 			await carregar();
 		} catch (err) {

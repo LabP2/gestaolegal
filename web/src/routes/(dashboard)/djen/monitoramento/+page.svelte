@@ -269,8 +269,8 @@
 		const lista = t === 'parte' ? [...tribunais] : [];
 		const res = await monitorar({ tipo: t, valor: bruto.trim(), unidade_id: ativa }, lista);
 		adicionando = false;
-		// O que foi digitado durante o envio, ou em outro tipo, fica onde está.
-		if (valor !== bruto || tipo !== t) return;
+		// O que foi digitado durante o envio, em outro tipo ou em outra unidade, fica onde está.
+		if (valor !== bruto || tipo !== t || $unidadeAtiva !== ativa) return;
 		if (res === 'ok') valor = '';
 		else if (t !== 'parte' || lista.length) erroValor = erroInclusao;
 	}
