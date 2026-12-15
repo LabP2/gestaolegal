@@ -13,7 +13,9 @@
 	import FiltrosBusca from '#lib/components/djen/filtros-busca.svelte';
 	import { unidadeAtiva } from '#lib/stores/unidade.ts';
 	import { api } from '#lib/api-client.ts';
-	import { AVISO_HISTORICO, buscarHistoricoDosCriados } from '#lib/utils/djen-busca.ts';
+	import { manterFoco } from '#lib/utils/djen-busca.ts';
+	import HistoricoCriados from '#lib/components/djen/historico-criados.svelte';
+	import { tick } from 'svelte';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { formatDateOnly } from '#lib/utils/date.ts';
 	import { MAX_TRIBUNAIS } from '#lib/utils/tribunais-djen.ts';
@@ -62,7 +64,8 @@
 	let buscando = $state(false);
 	let importando = $state(false);
 	let marcandoNaoPertinentes = $state(false);
-	let historico = $state('');
+	let historico = $state<HistoricoCriados>();
+	let titulo = $state<HTMLElement>();
 	const ocupado = $derived(importando || marcandoNaoPertinentes);
 	let resultado = $state<ResultadoBuscaParte | null>(null);
 	$effect(() => {
@@ -271,15 +274,15 @@
 			}
 			toast.error(mensagemDeErro(err, 'Não foi possível importar as publicações.'));
 		} finally {
-			const aviso = await buscarHistoricoDosCriados(r.processos_criados, (t) => (historico = t));
-			historico = '';
-			if (aviso) toast.info(aviso);
 			importando = false;
 		}
+		await tick();
+		manterFoco(titulo);
+		await historico?.buscar(r.processos_criados);
 	}
 </script>
 
-{#if historico}<ProgressoBusca detalhe={historico} aviso={AVISO_HISTORICO} />{/if}
+<HistoricoCriados bind:this={historico} />
 {#if buscando}
 	<ProgressoBusca
 		detalhe="Consultando os nomes e tribunais selecionados e salvando as publicações."
@@ -288,7 +291,9 @@
 
 <div class="space-y-6">
 	<div>
-		<h1 class="text-3xl font-bold tracking-tight">Busca por parte no DJEN</h1>
+		<h1 class="text-3xl font-bold tracking-tight" tabindex="-1" bind:this={titulo}>
+			Busca por parte no DJEN
+		</h1>
 		<p class="text-muted-foreground">
 			Todas as publicações recebidas são salvas no acervo, mesmo sem importação ou classificação.
 		</p>

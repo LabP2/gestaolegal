@@ -13,8 +13,8 @@
 	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '#lib/api-client.ts';
-	import { AVISO_HISTORICO, buscarHistoricoDosCriados } from '#lib/utils/djen-busca.ts';
-	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
+	import { manterFoco } from '#lib/utils/djen-busca.ts';
+	import HistoricoCriados from '#lib/components/djen/historico-criados.svelte';
 	import type { ImportacaoBuscaParte } from '#lib/types/djen.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
@@ -53,7 +53,8 @@
 			: selecionados
 	);
 	let progressoAcao = $state('');
-	let historico = $state('');
+	let historico = $state<HistoricoCriados>();
+	let titulo = $state<HTMLElement>();
 	function selecionarTodas(marcar: boolean) {
 		if (ocupado) return;
 		todasDoFiltro = marcar;
@@ -429,10 +430,13 @@
 					`${concluidas} publicações já foram salvas. As restantes continuam selecionadas.`
 				);
 		} finally {
-			const aviso = await buscarHistoricoDosCriados(criados, (t) => (historico = t));
-			historico = '';
-			if (aviso) toast.info(aviso);
 			ocupado = false;
+		}
+		if (acao === 'importar') {
+			await tick();
+			manterFoco(titulo);
+			// Depois de gravar e liberar a tela: sair dela interrompe a fila.
+			await historico?.buscar(criados);
 		}
 	}
 	async function limparContexto() {
@@ -549,11 +553,11 @@
 	}
 </script>
 
-{#if historico}<ProgressoBusca detalhe={historico} aviso={AVISO_HISTORICO} />{/if}
+<HistoricoCriados bind:this={historico} />
 
 <div class="space-y-6">
 	<header class="space-y-2">
-		<h1 class="text-3xl font-bold">
+		<h1 class="text-3xl font-bold" tabindex="-1" bind:this={titulo}>
 			{treino ? 'Acervo para treino' : 'Publicações do DJEN'}
 		</h1>
 		<p class="text-muted-foreground">

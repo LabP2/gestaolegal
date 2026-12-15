@@ -175,20 +175,25 @@ export function linkAcervoBusca(b: {
 
 /**
  * Depois de importar: busca o histórico completo de cada processo criado, um por
- * vez, sem esperar a rotina das 04h. Para na primeira falha; o que não foi
- * buscado (falha ou tela fechada) continua pendente e entra na rotina.
+ * vez, sem esperar a rotina das 04h. Para na primeira falha (inclusive a rotina
+ * em execução); o que não foi buscado continua pendente e entra na rotina.
+ * `signal` (a tela saiu) cancela a requisição em curso e não envia as seguintes;
+ * nesse caso não há resumo, porque a tela já não está lá.
  */
 export async function buscarHistoricoDosCriados(
 	ids: number[],
-	progresso: (texto: string) => void
+	progresso: (texto: string) => void,
+	signal: AbortSignal
 ): Promise<string | null> {
 	if (!ids.length) return null;
 	let buscados = 0;
 	for (const id of ids) {
+		if (signal.aborted) return null;
 		progresso(`Buscando o histórico completo do processo criado ${buscados + 1} de ${ids.length}.`);
 		try {
-			await api.post(`processos/${id}/djen/buscar`);
+			await api.post(`processos/${id}/djen/buscar`, undefined, { signal });
 		} catch {
+			if (signal.aborted) return null;
 			break;
 		}
 		buscados++;
@@ -204,3 +209,8 @@ export async function buscarHistoricoDosCriados(
 
 export const AVISO_HISTORICO =
 	'Se sair desta página, os processos que faltarem ficam para a rotina das 04h.';
+
+/** O botão que tinha o foco sumiu ou ficou desabilitado: leva o foco para `alvo`. */
+export function manterFoco(alvo: HTMLElement | undefined) {
+	if (alvo && (!document.activeElement || document.activeElement === document.body)) alvo.focus();
+}

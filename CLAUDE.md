@@ -45,9 +45,10 @@ imagens rodam sempre. Mecânica em `.github/workflows/build_image.yml`.
   - antes de deploy em produção: a suíte inteira no GitHub sobre a master
     (rede de segurança, abaixo).
 - **Fica de fora dessas suítes:** os testes MySQL de `tests/database/`
-  (`test_multitenant_mysql`, `test_variacao_monitorada_mysql` e
-  `test_endereco_triagem_mysql`) só rodam com `MULTITENANT_MYSQL_TEST`,
-  `VARIACAO_MYSQL_TEST` e `ENDERECO_MYSQL_TEST` e um MySQL descartável, que o
+  (`test_multitenant_mysql`, `test_variacao_monitorada_mysql`,
+  `test_endereco_triagem_mysql` e `test_djen_trava_mysql`) só rodam com
+  `MULTITENANT_MYSQL_TEST`, `VARIACAO_MYSQL_TEST`, `ENDERECO_MYSQL_TEST` e
+  `DJEN_TRAVA_MYSQL_TEST` e um MySQL descartável, que o
   CI não tem: no `pytest` aparecem como *skipped*. O ClamAV real tem job
   próprio (`antivirus`, ou `make verify-antivirus`). `tests/browser/front-check.cjs`
   e `audit-regressions.cjs` são ensaios avulsos (`tests/browser/README.md`),

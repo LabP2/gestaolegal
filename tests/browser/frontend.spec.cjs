@@ -912,10 +912,89 @@ test('DJEN: importação busca o histórico só dos processos criados; falha fic
   await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
   await page.getByRole('checkbox', { name: 'Selecionar publicação 98002' }).check();
   await importarSemParte(page);
-  await expect(page.getByText('Histórico completo buscado em 1 de 3 processo(s) criado(s); 2 ficaram para a rotina das 04h.')).toBeVisible();
+  const resumo = 'Histórico completo buscado em 1 de 3 processo(s) criado(s); 2 ficaram para a rotina das 04h.';
+  await expect(page.getByText(resumo).first()).toBeVisible();
+  // A região de status estável (fora do toast) também anuncia o resultado.
+  await expect(page.getByRole('status').filter({ hasText: resumo }).first()).toBeAttached();
   // Um por vez, parando na primeira falha: o 73 nem é consultado.
   expect(state.buscas).toEqual([71, 72]);
   expect(state.errors).toEqual([]);
+});
+
+// Segura a 1ª busca de histórico até `soltar()`: dá tempo de sair da tela com ela em curso.
+async function seguraHistorico(page) {
+  let soltar;
+  const solta = new Promise(r => (soltar = r));
+  const enviadas = [];
+  await page.route(/\/api\/processos\/\d+\/djen\/buscar$/, async route => {
+    enviadas.push(Number(new URL(route.request().url()).pathname.split('/')[3]));
+    await solta;
+    await route.fallback().catch(() => {});
+  });
+  return { soltar: () => soltar(), enviadas };
+}
+
+// Durante a 1ª busca: o foco não se perde, sair pede confirmação (beforeunload) e a
+// navegação interna não trava; o 72 nunca é enviado e fica pendente para a rotina.
+async function saiDuranteOHistorico(page, state, { soltar, enviadas }) {
+  await expect.poll(() => enviadas).toEqual([71]);
+  await expect(page.getByRole('status').filter({ hasText: 'Buscando o histórico completo do processo criado 1 de 2.' }).first()).toBeAttached();
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  expect(await page.evaluate(() => {
+    const e = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  })).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Sobre', exact: true }).click();
+  await expect(page).toHaveURL(/\/sobre/);
+  soltar();
+  await page.waitForTimeout(500);
+  expect(enviadas).toEqual([71]);
+  await expect(page.getByText(/Histórico completo buscado/)).toHaveCount(0);
+  expect(state.errors).toEqual([]);
+}
+
+test('DJEN: sair do acervo durante o histórico interrompe a fila (lote)', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72] });
+  const segura = await seguraHistorico(page);
+  await page.goto('/djen');
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
+  await page.getByRole('button',{name:'Importar',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox',{name:/^Parte da publicação/}).click();
+  await page.getByRole('option',{name:'Sem parte',exact:true}).click();
+  await dialog.getByRole('button',{name:/^Confirmar importação/}).click();
+  // O confirmar fica desabilitado: o foco vai para "Fechar", e o diálogo já pode ser fechado.
+  await expect(dialog.getByRole('button',{name:'Fechar',exact:true})).toBeFocused();
+  await expect(dialog.getByRole('status').filter({ hasText: 'processo criado 1 de 2' })).toBeVisible();
+  await saiDuranteOHistorico(page, state, segura);
+});
+
+test('DJEN: sair do acervo durante o histórico interrompe a fila (uma publicação)', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72] });
+  state.items[0].atendidos_sugeridos = [{ id: 42, nome: 'Parte Fictícia' }];
+  const segura = await seguraHistorico(page);
+  await page.goto('/djen');
+  await page.getByRole('button', { name: 'Importar publicação', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar parte e importar', exact: true }).click();
+  await saiDuranteOHistorico(page, state, segura);
+});
+
+test('DJEN: sair da busca por parte durante o histórico interrompe a fila', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72] });
+  await page.route('**/api/djen/busca-parte?**', route => route.fulfill({ json: { success: true, data: {
+    items: [{ id_djen: 98001, data_disponibilizacao: '2026-11-05', numero_processo: '00000000020268130001', numero_processo_mascara: null,
+      sigla_tribunal: 'TJMG', nome_orgao: null, tipo_comunicacao: null, tipo_documento: null, nome_classe: null, destinatarios: [],
+      resumo: null, link: null, ativo: true, ja_no_banco: false, publicacao_id: null, processo_id: 5, processo_id_caso: null, rotulo: null }],
+    total: 1, truncado: false, nomes: ['Parte Fictícia'], de: '2026-11-01', ate: '2026-11-10', tribunais: [] } } }));
+  const segura = await seguraHistorico(page);
+  await page.goto('/djen/busca-parte');
+  await page.getByLabel('Nome da parte', { exact: true }).fill('Parte Fictícia');
+  await page.getByRole('button', { name: 'Buscar no DJEN', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
+  await page.getByRole('button', { name: 'Importar selecionadas (1)', exact: true }).click();
+  await saiDuranteOHistorico(page, state, segura);
 });
 
 test('DJEN: descarte operacional marca irrelevante', async ({ page }) => {

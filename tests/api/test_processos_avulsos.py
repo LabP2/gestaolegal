@@ -806,6 +806,28 @@ class TestImportacao:
         assert get_success_data(client.get(f"/api/processos/{criado}", headers=auth_headers))["djen_pendente"] is False
         assert existente["numero_cnj"] not in {ch.get("numeroProcesso") for ch in transporte.chamadas}
 
+    def test_historico_com_a_rotina_rodando_nao_consulta(self, client, auth_headers, djen, transporte, monkeypatch):
+        # No SQLite a trava sempre está livre; aqui ela vem ocupada, como no MySQL
+        # com a rotina em execução (o lock real: tests/database/test_djen_trava_mysql.py).
+        from contextlib import contextmanager
+
+        from gestaolegal.repositories.djen_repository import DjenSincronizacaoRepository
+
+        a = parte(client, auth_headers)
+        p = processo_sem_caso(client, auth_headers, [a["id"]])
+        transporte.por_processo[p["numero_cnj"]] = [item_djen(83060, p["numero_cnj"])]
+
+        @contextmanager
+        def ocupada(self):
+            yield False
+
+        monkeypatch.setattr(DjenSincronizacaoRepository, "trava_da_rotina", ocupada)
+        r = client.post(f"/api/processos/{p['id']}/djen/buscar", headers=auth_headers)
+        assert r.status_code == 422
+        assert r.get_json()["error"]["code"] == "DJEN_EM_EXECUCAO"
+        assert transporte.chamadas == []
+        assert get_success_data(client.get(f"/api/processos/{p['id']}", headers=auth_headers))["djen_pendente"] is True
+
     def test_sem_parte_para_numero_novo_nao_grava_nada(self, client, auth_headers, djen, transporte):
         nome = _unico("Sem parte")
         transporte.por_parte[nome] = [item_djen(83010, numero_cnj_novo())]

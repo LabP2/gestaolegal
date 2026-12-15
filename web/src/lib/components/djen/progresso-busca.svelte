@@ -1,14 +1,15 @@
 <script lang="ts">
 	let {
 		detalhe = 'Consultando publicações e salvando os resultados.',
-		aviso = 'Aguarde a conclusão para sair desta página.'
-	}: { detalhe?: string; aviso?: string } = $props();
+		aviso = 'Aguarde a conclusão para sair desta página.',
+		anunciar = true
+	}: { detalhe?: string; aviso?: string; anunciar?: boolean } = $props();
 </script>
 
 <div
 	class="fixed right-4 bottom-6 left-4 z-50 space-y-3 rounded-lg border bg-card p-4 shadow-lg sm:left-auto sm:w-96"
-	role="status"
-	aria-live="polite"
+	role={anunciar ? 'status' : undefined}
+	aria-live={anunciar ? 'polite' : undefined}
 >
 	<div>
 		<p class="font-medium">Buscando no DJEN…</p>
