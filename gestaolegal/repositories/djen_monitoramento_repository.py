@@ -270,20 +270,26 @@ class DjenMonitoramentoRepository(BaseRepository):
             ).values(id_parte=id_parte)
         )
 
-    def partes_dos_nomes(self, unidade, valores):
-        """Grafia -> id_parte dos monitores por nome da unidade com vínculo."""
-        if not valores:
+    def partes_dos_monitores(self, unidade, ids):
+        """id do monitor por nome da unidade -> id_parte (None sem vínculo).
+        Inclui o removido: o vínculo explícito continua valendo para o que ele trouxe."""
+        if not ids:
             return {}
         stmt = self.escopo(
-            select(m.c.valor, m.c.id_parte).where(
-                m.c.tipo == "parte", m.c.unidade_id == unidade,
-                m.c.id_parte.is_not(None), m.c.valor.in_(valores),
+            select(m.c.id, m.c.id_parte).where(
+                m.c.tipo == "parte", m.c.unidade_id == unidade, m.c.id.in_(ids)
             ),
             m,
         )
         return dict(self.session.execute(stmt).all())
 
-    def monitores_de_nomes(self, unidade, valores):
+    @staticmethod
+    def _sem_outra_parte(id_parte):
+        """Monitor da parte ou sem vínculo: o vinculado a outra parte é dela,
+        mesmo que a grafia seja variação desta."""
+        return True if id_parte is None else or_(m.c.id_parte.is_(None), m.c.id_parte == id_parte)
+
+    def monitores_de_nomes(self, unidade, valores, id_parte=None):
         """Monitores por nome da unidade, não removidos, pela grafia (`valor`)."""
         if not valores:
             return {}
@@ -293,12 +299,13 @@ class DjenMonitoramentoRepository(BaseRepository):
                 m.c.unidade_id == unidade,
                 m.c.removido.is_(False),
                 m.c.valor.in_(valores),
+                self._sem_outra_parte(id_parte),
             ),
             m,
         )
         return {r["valor"]: dict(r) for r in self.session.execute(stmt).mappings()}
 
-    def nome_monitorado(self, valor):
+    def nome_monitorado(self, valor, id_parte=None):
         """Há monitor por nome ativo com esta grafia em alguma unidade do tenant."""
         stmt = self.escopo(
             select(m.c.id).where(
@@ -306,6 +313,7 @@ class DjenMonitoramentoRepository(BaseRepository):
                 m.c.valor == valor,
                 m.c.ativo.is_(True),
                 m.c.removido.is_(False),
+                self._sem_outra_parte(id_parte),
             ),
             m,
         )
@@ -332,12 +340,13 @@ class DjenMonitoramentoRepository(BaseRepository):
         )
         return self.session.execute(stmt.with_for_update()).mappings().first()
 
-    def monitores_do_nome(self, valor):
+    def monitores_do_nome(self, valor, id_parte=None):
         """Monitores por nome não removidos (ativos ou pausados) com esta
         grafia, em todas as unidades do tenant. Pede `travar_monitores` antes."""
         stmt = self.escopo(
             select(m.c.id, m.c.unidade_id, m.c.valor).where(
-                m.c.tipo == "parte", m.c.valor == valor, m.c.removido.is_(False)
+                m.c.tipo == "parte", m.c.valor == valor, m.c.removido.is_(False),
+                self._sem_outra_parte(id_parte),
             ),
             m,
         ).order_by(m.c.id)

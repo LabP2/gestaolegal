@@ -357,9 +357,12 @@
 			>
 				Fechar
 			</Button>
-			<Button disabled={preparando || importando || !pendentes} onclick={confirmar}>
-				{processadas ? 'Continuar importação' : `Confirmar importação (${pendentes})`}
-			</Button>
+			<DicaAcao texto={DICA_IMPORTAR}>
+				{#snippet children(props)}
+					<Button {...props} disabled={preparando || importando || !pendentes} onclick={confirmar}>
+						{processadas ? 'Continuar importação' : `Confirmar importação (${pendentes})`}
+					</Button>{/snippet}
+			</DicaAcao>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

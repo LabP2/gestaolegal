@@ -2709,8 +2709,10 @@ test('DJEN: parte sugerida pelo nome monitorado, estimada e com homônimos', asy
 test('DJEN: monitorados mostram a parte, vinculam, trocam e desvinculam', async ({ page }) => {
   const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const base = { tipo: 'parte', tribunais: ['TJMG'], ativo: true, automatico: false, ultimo_sucesso: null, unidade_id: 1 };
-  const items = [{ ...base, id: 1, valor: 'BANCO FICTICIO SA', parte: { id_parte: 7, nome: 'Banco Fictício S.A.' } },
-    { ...base, id: 2, valor: 'MUNICIPIO FICTICIO', parte: null }];
+  const items = [{ ...base, id: 1, valor: 'BANCO FICTICIO SA', parte: { id_parte: 7, nome: 'Banco Fictício S.A.', ativo: true } },
+    { ...base, id: 2, valor: 'MUNICIPIO FICTICIO', parte: null },
+    { ...base, id: 3, valor: 'NOME DA INATIVA', parte: { id_parte: 8, nome: 'Parte Inativa', ativo: false } },
+    { ...base, id: 4, valor: 'NOME DE OUTRA UNIDADE', parte: { id_parte: 9, nome: null, ativo: true } }];
   const gravados = [];
   await page.route('**/api/djen/monitoramentos**', async route => {
     const url = route.request().url();
@@ -2721,8 +2723,8 @@ test('DJEN: monitorados mostram a parte, vinculam, trocam e desvinculam', async 
       const id = Number(new URL(url).pathname.split('/').pop());
       gravados.push({ id, ...corpo });
       const item = items.find(i => i.id === id);
-      item.parte = corpo.id_parte === 901 ? { id_parte: 901, nome: 'Prefeitura Fictícia' }
-        : corpo.id_atendido === 55 ? { id_parte: 902, nome: 'Atendida Fictícia' } : null;
+      item.parte = corpo.id_parte === 901 ? { id_parte: 901, nome: 'Prefeitura Fictícia', ativo: true }
+        : corpo.id_atendido === 55 ? { id_parte: 902, nome: 'Atendida Fictícia', ativo: true } : null;
       return route.fulfill({ json: { success: true, message: 'Monitoramento atualizado' } });
     }
     await route.fulfill({ json: { success: true, data: paginaMonitor(items, url) } });
@@ -2735,8 +2737,15 @@ test('DJEN: monitorados mostram a parte, vinculam, trocam e desvinculam', async 
   const lista = page.locator('section').filter({ hasText: 'Cada item usa a própria unidade' });
   await expect(lista.getByRole('link', { name: 'Banco Fictício S.A.' })).toHaveAttribute('href', '/processos/partes/7');
   await expect(lista.getByText('sem parte', { exact: true })).toBeVisible();
+  // Parte inativa e parte de atendido de outra unidade continuam vinculadas.
+  await expect(lista.getByText('(parte inativa)')).toBeVisible();
+  await expect(lista.getByText('parte de outra unidade', { exact: true })).toBeVisible();
   // A ação aparece em toda linha, com ou sem parte.
-  await expect(lista.getByRole('button', { name: 'Vincular à parte' })).toHaveCount(2);
+  await expect(lista.getByRole('button', { name: 'Vincular à parte' })).toHaveCount(4);
+  await lista.getByRole('button', { name: 'Vincular à parte' }).nth(2).click();
+  await expect(lista.getByText('Vinculado a')).toContainText('Parte Inativa (inativa)');
+  await lista.getByRole('button', { name: 'Desvincular' }).click();
+  await expect(lista.getByText('(parte inativa)')).toHaveCount(0);
   await lista.getByRole('button', { name: 'Vincular à parte' }).nth(1).click();
   await lista.getByLabel('Parte para vincular a MUNICIPIO FICTICIO').fill('Fict');
   await lista.getByRole('button', { name: /Prefeitura Fictícia/ }).click();
@@ -2751,15 +2760,15 @@ test('DJEN: monitorados mostram a parte, vinculam, trocam e desvinculam', async 
   // Desvincular.
   await lista.getByRole('button', { name: 'Vincular à parte' }).nth(1).click();
   await lista.getByRole('button', { name: 'Desvincular' }).click();
-  await expect(lista.getByText('sem parte', { exact: true })).toBeVisible();
-  expect(gravados).toEqual([{ id: 2, id_parte: 901 }, { id: 2, id_atendido: 55 }, { id: 2, id_parte: null }]);
+  await expect(lista.getByText('sem parte', { exact: true })).toHaveCount(2);
+  expect(gravados).toEqual([{ id: 3, id_parte: null }, { id: 2, id_parte: 901 }, { id: 2, id_atendido: 55 }, { id: 2, id_parte: null }]);
   expect(state.errors).toEqual([]);
 });
 
 test('DJEN: editar o nome monitorado mantém a parte e mostra o 409', async ({ page }) => {
   const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const items = [{ tipo: 'parte', tribunais: ['TJMG'], ativo: true, automatico: false, ultimo_sucesso: null,
-    unidade_id: 1, id: 3, valor: 'UNIV FICTICIA', parte: { id_parte: 7, nome: 'Universidade Fictícia' } }];
+    unidade_id: 1, id: 3, valor: 'UNIV FICTICIA', parte: { id_parte: 7, nome: 'Universidade Fictícia', ativo: true } }];
   const gravados = [];
   await page.route('**/api/djen/monitoramentos**', async route => {
     const url = route.request().url();
@@ -7427,9 +7436,40 @@ test('DJEN: Importar e Descartar explicam a ação no tooltip, também pelo tecl
   await expect(page.getByRole('tooltip', { name: /^Vincula cada publicação ao processo de mesmo número CNJ/ })).toBeVisible();
   await descartar.hover();
   await expect(page.getByRole('tooltip', { name: /^Marca a publicação como descartada/ })).toBeVisible();
+  // A importação sem parte também está no texto.
+  await expect(importar).toHaveAccessibleDescription(/com a parte escolhida ou sem parte/);
+  // Ícone de importação da tabela: mesmo texto, sem o title nativo, também pelo teclado.
+  const icone = page.getByRole('button', { name: 'Importar publicação', exact: true }).first();
+  await expect(icone).toHaveAccessibleDescription(/mesmo número CNJ da unidade ativa/);
+  await expect(icone).not.toHaveAttribute('title');
+  await icone.focus();
+  // O tooltip do botão anterior ainda pode estar saindo: confere o do ícone (o último aberto).
+  await expect(page.getByRole('tooltip', { name: /^Vincula cada publicação/ }).last()).toBeVisible();
+  // Confirmação do lote.
+  await importar.click();
+  const confirmar = page.getByRole('dialog').getByRole('button', { name: /^Confirmar importação/ });
+  await expect(confirmar).toHaveAccessibleDescription(/mesmo número CNJ da unidade ativa/);
+  await page.getByRole('dialog').getByRole('button', { name: 'Fechar', exact: true }).click();
   // Importar de uma publicação só (Revisar) usa o mesmo texto.
   await page.getByRole('button', { name: 'Revisar', exact: true }).first().click();
   await expect(page.getByRole('button', { name: /^(Escolha a parte|Escolha o lado da parte|Importar sem parte|Confirmar parte e importar)$/ }).first())
     .toHaveAccessibleDescription(/mesmo número CNJ da unidade ativa/);
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN: Descartar no detalhe da publicação explica a ação no botão e na confirmação', async ({ page }) => {
+  const state = await acervoSetup(page);
+  await page.route('**/api/djen/publicacoes/5', r => r.fulfill({ json: { success: true, data: {
+    ...state.items[0], id: 5, ativo: true, situacao: 'pendente', tipo_comunicacao: 'Intimação',
+    destinatarios: [], advogados: [], texto_html_seguro: '<p>Texto.</p>', pode_vincular: true
+  } } }));
+  await page.goto('/djen/publicacoes/5');
+  const descartar = page.getByRole('button', { name: 'Descartar', exact: true });
+  await expect(descartar).toHaveAccessibleDescription(/descartada.*continua no acervo.*pode ser importada depois/);
+  await descartar.focus();
+  await expect(page.getByRole('tooltip', { name: /^Marca a publicação como descartada/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  const confirmar = page.getByRole('alertdialog').getByRole('button', { name: 'Descartar', exact: true });
+  await expect(confirmar).toHaveAccessibleDescription(/descartada.*continua no acervo/);
   expect(state.errors).toEqual([]);
 });

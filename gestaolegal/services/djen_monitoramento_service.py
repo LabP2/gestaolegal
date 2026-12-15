@@ -112,17 +112,18 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
                 row["ultimo_sucesso"].isoformat() if row["ultimo_sucesso"] else None
             )
             resultado.append(item)
-        # Monitor por nome: a parte do vínculo (id_parte), se ainda sugerível ali.
+        # Monitor por nome: a parte do vínculo (id_parte), mesmo inativa ou de
+        # atendido de outra unidade (sem nome), para a tela poder desvincular.
         from gestaolegal.repositories.parte_repository import PartesRepository
 
-        partes = PartesRepository().sugeriveis_por_id(
+        partes = PartesRepository().vinculadas(
             {i["id_parte"] for i in resultado if i.get("id_parte")},
             RequestContext.get_unidades_visiveis(),
         )
         for item in resultado:
             parte = partes.get(item.pop("id_parte", None))
             if item["tipo"] == "parte":
-                item["parte"] = parte and dict(id_parte=parte["id_parte"], nome=parte["nome"])
+                item["parte"] = parte
         return dict(
             items=resultado,
             total=total,

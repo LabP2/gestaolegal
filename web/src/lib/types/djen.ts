@@ -341,8 +341,10 @@ export type Monitoramento = {
 	unidade_id: number;
 	ultimo_sucesso: string | null;
 	/** Só no monitor por nome: a parte vinculada (`id_parte` do monitor), ou null. */
-	parte?: { id_parte: number; nome: string } | null;
+	parte?: ParteVinculada | null;
 };
+/** Parte do vínculo, ativa ou não; `nome` nulo: atendido de outra unidade. */
+export type ParteVinculada = { id_parte: number; nome: string | null; ativo: boolean };
 type ContagemPorTipo = Record<Monitoramento['tipo'], number>;
 export type PaginaMonitoramentos = {
 	items: Monitoramento[];

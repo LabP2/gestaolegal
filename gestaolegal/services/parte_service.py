@@ -511,10 +511,10 @@ class ParteService:
 
     def nomes(self, id_parte: int, user: UserInfo) -> list[dict[str, Any]]:
         self._exigir_leitura(id_parte, user)
-        return self.com_monitor(self.repo.nomes(id_parte))
+        return self.com_monitor(self.repo.nomes(id_parte), id_parte)
 
     @staticmethod
-    def _monitores(nomes: list[str]) -> dict[str, dict[str, Any]] | None:
+    def _monitores(nomes: list[str], id_parte: int) -> dict[str, dict[str, Any]] | None:
         """Monitores das grafias na unidade ativa; None se o usuário não gere o
         DJEN, se o DJEN está desligado ou sem unidade ativa ("todas")."""
         from gestaolegal.repositories.djen_monitoramento_repository import (
@@ -533,11 +533,11 @@ class ParteService:
         ):
             return None
         return DjenMonitoramentoRepository().monitores_de_nomes(
-            unidade, [grafia_do_monitor(n) for n in nomes]
+            unidade, [grafia_do_monitor(n) for n in nomes], id_parte
         )
 
-    def com_monitor(self, nomes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        monitores = self._monitores([n["nome"] for n in nomes])
+    def com_monitor(self, nomes: list[dict[str, Any]], id_parte: int) -> list[dict[str, Any]]:
+        monitores = self._monitores([n["nome"] for n in nomes], id_parte)
         if monitores is None:
             return nomes
         # Pela chave sem acento: no MySQL (collation _ai_ci) a busca acha o monitor
@@ -546,14 +546,14 @@ class ParteService:
         return [{**n, "monitor": por_chave.get(normalizar_chave(n["nome"]))} for n in nomes]
 
     @staticmethod
-    def _exigir_sem_monitor(nome: str) -> None:
+    def _exigir_sem_monitor(nome: str, id_parte: int) -> None:
         """Integridade, não apresentação: vale para qualquer papel e confere todas
         as unidades do tenant. A mensagem não diz em qual unidade está o monitor."""
         from gestaolegal.repositories.djen_monitoramento_repository import (
             DjenMonitoramentoRepository,
         )
 
-        if DjenMonitoramentoRepository().nome_monitorado(grafia_do_monitor(nome)):
+        if DjenMonitoramentoRepository().nome_monitorado(grafia_do_monitor(nome), id_parte):
             raise ValidationException(
                 "Esta variação é monitorada no DJEN: o monitoramento precisa ser desligado"
                 " antes (por quem gere o DJEN, em cada unidade que o usa)",
@@ -581,7 +581,8 @@ class ParteService:
         if de == para:
             return
         djen = DjenMonitoramentoRepository()  # `editar_nome` já travou os monitores
-        monitores = djen.monitores_do_nome(de)
+        # O monitor vinculado a outra parte não segue a edição desta.
+        monitores = djen.monitores_do_nome(de, id_parte)
         if not monitores:
             return
         # Mudar o que outra unidade vigia exige gerir o DJEN em todas as afetadas.
@@ -664,7 +665,7 @@ class ParteService:
         nome = self._nome_valido(id_parte, parte["nome"], nome)
         nome_id = self.repo.adicionar_nome(id_parte, nome)
         self.repo.auditar("parte_nome", nome_id, id_parte, origem, "criar", depois={"nome": nome})
-        return self.com_monitor(self.repo.nomes(id_parte))
+        return self.com_monitor(self.repo.nomes(id_parte), id_parte)
 
     def editar_nome(
         self, id_parte: int, nome_id: int, nome: Any, origem: str, user: UserInfo | None = None
@@ -690,7 +691,7 @@ class ParteService:
                 "parte_nome", nome_id, id_parte, origem, "editar",
                 antes={"nome": atual["nome"]}, depois={"nome": nome},
             )
-        return self.com_monitor(self.repo.nomes(id_parte))
+        return self.com_monitor(self.repo.nomes(id_parte), id_parte)
 
     def remover_nome(self, id_parte: int, nome_id: int, origem: str, user: UserInfo | None = None) -> None:
         from gestaolegal.repositories.djen_monitoramento_repository import (
@@ -704,7 +705,7 @@ class ParteService:
         atual = self.repo.nome_por_id(id_parte, nome_id, bloquear=True)
         if atual is None:
             raise NotFoundException(resource="Nome", resource_id=nome_id)
-        self._exigir_sem_monitor(atual["nome"])
+        self._exigir_sem_monitor(atual["nome"], id_parte)
         removido = self.repo.remover_nome(id_parte, nome_id)
         assert removido is not None
         self.repo.auditar(

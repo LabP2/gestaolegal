@@ -795,12 +795,16 @@
 						<p class="text-sm">{situacaoVarredura(item)}</p>
 						{#if item.tipo === 'parte'}<p class="text-sm">
 								Parte:
-								{#if item.parte}<a
+								{#if item.parte?.nome}<a
 										class="text-primary underline-offset-4 hover:underline"
 										href={`/processos/partes/${item.parte.id_parte}`}
 									>
 										{item.parte.nome}
-									</a>{:else}<span class="text-muted-foreground">sem parte</span>{/if}
+									</a>{#if !item.parte.ativo}<span class="text-muted-foreground">
+											(parte inativa)
+										</span>{/if}{:else if item.parte}<span class="text-muted-foreground">
+										parte de outra unidade
+									</span>{:else}<span class="text-muted-foreground">sem parte</span>{/if}
 							</p>{/if}
 					</div>
 					<div class="flex flex-wrap gap-2">

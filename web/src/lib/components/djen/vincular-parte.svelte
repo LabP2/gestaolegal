@@ -4,7 +4,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { soConsulta } from '#lib/stores/unidade.ts';
-	import { TIPO_PARTE_LABEL, type ParteCandidata } from '#lib/types/index.ts';
+	import { TIPO_PARTE_LABEL, type ParteCandidata, type ParteVinculada } from '#lib/types/index.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { toast } from 'svelte-sonner';
 
@@ -18,7 +18,7 @@
 	}: {
 		id: number;
 		grafia: string;
-		parte: { id_parte: number; nome: string } | null | undefined;
+		parte: ParteVinculada | null | undefined;
 		alterada: () => Promise<void>;
 		disabled?: boolean;
 	} = $props();
@@ -47,6 +47,11 @@
 			}
 		}, 300);
 	}
+
+	// Nome nulo: parte de atendido de outra unidade (a API não manda o nome).
+	const nomeVinculada = $derived(
+		parte ? (parte.nome ?? 'parte de outra unidade') + (parte.ativo ? '' : ' (inativa)') : ''
+	);
 
 	async function gravar(corpo: { id_parte: number | null } | { id_atendido: number }, ok: string) {
 		gravando = true;
@@ -89,12 +94,14 @@
 {#if aberto}
 	<div class="w-full space-y-1 rounded-md border p-2">
 		{#if parte}<div class="flex flex-wrap items-center gap-2 text-sm">
-				<span>Vinculado a <strong>{parte.nome}</strong>. Escolha outra parte para trocar ou</span>
+				<span>
+					Vinculado a <strong>{nomeVinculada}</strong>. Escolha outra parte para trocar ou
+				</span>
 				<Button
 					size="sm"
 					variant="ghost"
 					disabled={gravando}
-					onclick={() => gravar({ id_parte: null }, `"${grafia}" desvinculado de ${parte.nome}`)}
+					onclick={() => gravar({ id_parte: null }, `"${grafia}" desvinculado de ${nomeVinculada}`)}
 				>
 					Desvincular
 				</Button>

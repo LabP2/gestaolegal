@@ -109,6 +109,22 @@ class PartesRepository(BaseRepository):
         )
         return {r["id_parte"]: dict(r) for r in self.session.execute(stmt).mappings()}
 
+    def vinculadas(self, ids: set[int], unidades: int | list[int]) -> dict[int, dict[str, Any]]:
+        """Partes vinculadas a monitores, ativas ou não. O nome só vai quando a
+        parte é sugerível nas unidades (não expõe atendido de outra unidade)."""
+        if not ids:
+            return {}
+        stmt = self.escopo(
+            select(
+                partes.c.id.label("id_parte"), partes.c.ativo,
+                case((self._sugerivel(unidades), nome_projetado), else_=None).label("nome"),
+            )
+            .select_from(self._junta_atendido())
+            .where(partes.c.id.in_(ids)),
+            partes,
+        )
+        return {r["id_parte"]: dict(r) for r in self.session.execute(stmt).mappings()}
+
     def bloquear_atendido(self, id_atendido: int) -> dict[str, Any] | None:
         stmt = self.escopo(
             select(atendidos.c.id, atendidos.c.cnpj, atendidos.c.pj_constituida)

@@ -116,7 +116,8 @@ export type {
 	RotuloExemplo,
 	OrigemExemplo,
 	NaoPertinentesBuscaParte,
-	ResumoExemplos
+	ResumoExemplos,
+	ParteVinculada
 } from './djen';
 export {
 	SITUACAO_PUBLICACAO_LABEL,
