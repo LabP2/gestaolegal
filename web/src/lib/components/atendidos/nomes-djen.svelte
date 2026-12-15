@@ -50,13 +50,19 @@
 
 	const espacos = (v: string) => v.trim().replace(/\s+/g, ' ');
 
-	// `monitor` de cada nome é o da unidade em que a lista foi carregada.
+	// `monitor` de cada nome é o da unidade em que a lista foi pedida: lista e
+	// unidade andam juntas, e resposta pedida em outra unidade é descartada.
 	let carregadoPara: SelecaoUnidade | null = null;
+	function publicar(lista: AtendidoNome[], unidade: SelecaoUnidade | null) {
+		if (unidade !== $unidadeAtiva) return false;
+		nomes = lista;
+		carregadoPara = unidade;
+		return true;
+	}
 	async function carregar() {
 		const unidade = $unidadeAtiva;
 		try {
-			nomes = await api.get<AtendidoNome[]>(`${base}/nomes`);
-			carregadoPara = unidade;
+			publicar(await api.get<AtendidoNome[]>(`${base}/nomes`), unidade);
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Não foi possível carregar as variações do nome.'));
 		} finally {
@@ -75,8 +81,11 @@
 		const nome = espacos(novo);
 		if (!nome) return;
 		enviando = true;
+		const unidade = $unidadeAtiva;
 		try {
-			nomes = await api.post<AtendidoNome[]>(`${base}/nomes`, { nome });
+			const lista = await api.post<AtendidoNome[]>(`${base}/nomes`, { nome });
+			// Gravou; se a unidade mudou no meio, a lista vem da unidade atual.
+			if (!publicar(lista, unidade)) await carregar();
 			novo = '';
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Não foi possível adicionar o nome.'));
@@ -93,8 +102,10 @@
 		const valor = espacos(texto);
 		if (!valor) return;
 		enviando = true;
+		const unidade = $unidadeAtiva;
 		try {
-			nomes = await api.put<AtendidoNome[]>(`${base}/nomes/${nome.id}`, { nome: valor });
+			const lista = await api.put<AtendidoNome[]>(`${base}/nomes/${nome.id}`, { nome: valor });
+			if (!publicar(lista, unidade)) await carregar();
 			editando = null;
 		} catch (err) {
 			toast.error(mensagemDeErro(err, 'Não foi possível alterar o nome.'));
@@ -166,7 +177,12 @@
 		if (!nome.monitor) return;
 		ocupado = true;
 		try {
-			await api.patch(`djen/monitoramentos/${nome.monitor.id}`, { ativo: false });
+			// Como em ligar: o monitor é o da unidade ativa agora.
+			if (carregadoPara !== $unidadeAtiva) await carregar();
+			if (carregadoPara !== $unidadeAtiva) return;
+			const monitor = nomes.find((n) => n.id === nome.id)?.monitor;
+			if (!monitor?.ativo) return;
+			await api.patch(`djen/monitoramentos/${monitor.id}`, { ativo: false });
 			toast.success(`Monitoramento de ${nome.nome} desligado; publicações preservadas`);
 			await carregar();
 		} catch (err) {

@@ -195,11 +195,18 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             )
         return siglas
 
-    def alterar(self, id, corpo, user, remover=False):
+    def alterar(self, id, corpo, user, *, unidade, remover=False):
         self.travar_monitores()
         row = self.monitor_visivel(id, user)
         if not row:
             raise NotFoundException(resource="Monitoramento", resource_id=id)
+        # O ID não escolhe a unidade: uma tela que ficou na unidade anterior não
+        # pausa, retoma nem troca tribunais de um monitor de lá.
+        if row["unidade_id"] != unidade:
+            raise ConflictException(
+                "Este monitoramento é de outra unidade. Escolha essa unidade para alterá-lo.",
+                details=dict(unidade_id=row["unidade_id"]),
+            )
         if not remover and not isinstance(corpo.get("ativo"), bool):
             raise ValidationException("Informe se o monitoramento está ativo")
         valores = dict(ativo=False if remover else corpo["ativo"], removido=remover)

@@ -1548,6 +1548,59 @@ for (const [caso, emB, esperado] of [
   expect(errors).toEqual([]);
 });
 
+for (const acao of ["incluir", "editar"]) test(`variações: resposta atrasada ao ${acao} variação na unidade A não decide o monitor da B`, async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: "Nova Lima", sigla: "NL", ativa: true }];
+  const { errors } = await variacoesComDjen(page, { user: { ...user, unidades: duas, tenant: { sigla: "ENS", djen_ativo: true } } });
+  // A tem o monitor 9 pausado; B não tem monitor.
+  const monitores = { "1": { id: 9, ativo: false, tribunais: ["TJMG"] }, "2": null };
+  const lista = (unidade) => [{ id: 1, nome: "BF Sigla", monitor: monitores[unidade] }, { id: 2, nome: "BF Nova", monitor: null }];
+  const segura = Promise.withResolvers();
+  const escritas = [];
+  let gravou = false;
+  await page.route(/\/api\/partes\/5\/nomes(\/\d+)?$/, async (route) => {
+    const req = route.request(), unidade = req.headers()["x-unidade-id"];
+    if (req.method() === "GET") return route.fulfill({ json: { success: true, data: lista(unidade).slice(0, gravou ? 2 : 1) } });
+    gravou = true;
+    await segura.promise;
+    await route.fulfill({ json: { success: true, data: lista(unidade) } });
+  });
+  await page.route(/\/api\/djen\/monitoramentos(\/\d+)?$/, async (route) => {
+    const req = route.request();
+    if (req.method() === "GET") return route.fallback();
+    escritas.push({ metodo: req.method(), caminho: new URL(req.url()).pathname.replace("/api/djen/monitoramentos", ""),
+      unidade: req.headers()["x-unidade-id"] });
+    await route.fulfill({ status: req.method() === "POST" ? 201 : 200, json: { success: true, data: null } });
+  });
+  await page.reload();
+  await expect(page.getByRole("switch", { name: "Monitorar BF Sigla no DJEN" })).toBeVisible();
+  if (acao === "incluir") {
+    await page.getByLabel("Nova variação do nome").fill("BF Nova");
+    await page.getByLabel("Nova variação do nome").press("Enter");
+  } else {
+    await page.getByRole("button", { name: "Editar BF Sigla" }).click();
+    await page.getByLabel("Novo texto de BF Sigla").fill("BF Sigla");
+    await page.getByRole("button", { name: "Salvar" }).click();
+  }
+  // Troca para B com o envio de A pendente; a lista de B chega antes.
+  await page.getByLabel("Unidade ativa").first().click();
+  await page.getByRole("option", { name: "Nova Lima" }).click();
+  await expect.poll(() => gravou).toBe(true);
+  segura.resolve();
+  // Descartada a resposta de A, a lista é a de B (recarregada), com a variação gravada.
+  await expect(page.getByText("BF Nova", { exact: true })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Monitorar BF Sigla no DJEN" })).not.toBeChecked();
+  await page.getByRole("switch", { name: "Monitorar BF Sigla no DJEN" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByRole("combobox", { name: "Tribunais", exact: true }).click();
+  await page.getByRole("option", { name: "TJMG", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await dialogo.getByRole("button", { name: "Monitorar", exact: true }).click();
+  await expect(dialogo).toHaveCount(0);
+  // Inclui em B; o monitor 9, de A, não é tocado.
+  expect(escritas).toEqual([{ metodo: "POST", caminho: "", unidade: "2" }]);
+  expect(errors).toEqual([]);
+});
+
 test("variações: monitorada edita com aviso, recusa conflito e não remove", async ({ page }) => {
   const { errors } = await variacoesComDjen(page);
   const monitor = { id: 9, ativo: true, tribunais: ["TRF6"] };

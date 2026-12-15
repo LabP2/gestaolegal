@@ -842,3 +842,29 @@ def test_tribunais_do_monitor_aceita_as_siglas_da_tela(client, auth_headers):
     item = cadastrar(client, auth_headers, "parte", "NOME SIGLAS TELA",
                      tribunais=["tre-mg", " PJeCor ", "TJDFT", "TRT24"])
     assert item["tribunais"] == ["TRE-MG", "PJECOR", "TJDFT", "TRT24"]
+
+
+@pytest.mark.parametrize("metodo", ["patch", "delete"])
+def test_alterar_so_monitor_da_unidade_ativa(client, auth_headers, metodo):
+    """O ID não escolhe a unidade: com outra unidade ativa, nada muda."""
+    from .conftest import UNIDADE_BH, UNIDADE_NL
+
+    item = cadastrar(client, auth_headers, "parte", "NOME DA UNIDADE A",
+                     tribunais=["TJMG"], unidade_id=UNIDADE_BH)
+    client.patch(f"{BASE}/{item['id']}", headers=auth_headers, json={"ativo": False})
+    corpo = {"json": {"ativo": True, "tribunais": ["TRF6"]}} if metodo == "patch" else {}
+    for unidade, status in ((UNIDADE_NL, 409), ("todas", 400)):
+        res = getattr(client, metodo)(
+            f"{BASE}/{item['id']}", headers={**auth_headers, "X-Unidade-Id": str(unidade)}, **corpo
+        )
+        assert res.status_code == status, res.json
+    assert "outra unidade" in client.patch(
+        f"{BASE}/{item['id']}", headers={**auth_headers, "X-Unidade-Id": str(UNIDADE_NL)},
+        json={"ativo": True},
+    ).json["error"]["message"]
+    [depois] = _monitor(client, auth_headers, "parte", "Nome da Unidade A", UNIDADE_BH)
+    assert depois["ativo"] is False and depois["tribunais"] == ["TJMG"]
+    res = getattr(client, metodo)(
+        f"{BASE}/{item['id']}", headers={**auth_headers, "X-Unidade-Id": str(UNIDADE_BH)}, **corpo
+    )
+    assert res.status_code == 200, res.json
