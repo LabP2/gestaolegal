@@ -361,11 +361,23 @@ class DjenAcervoRepository(BaseRepository):
         sugestoes = AtendidoRepository().sugerir_por_nomes(nomes, unidade)
         from gestaolegal.repositories.parte_repository import PartesRepository
 
-        # Parte pela grafia monitorada que trouxe a publicação (variação da parte).
-        por_grafia = PartesRepository().por_variacao(
-            [x["valor"] for lista in origens.values() for x in lista if x["tipo"] == "nome"],
-            unidade,
+        # Parte do nome monitorado que trouxe a publicação: a do vínculo (id_parte)
+        # e, no nome sem vínculo, as que têm a grafia como variação.
+        from gestaolegal.repositories.djen_monitoramento_repository import (
+            DjenMonitoramentoRepository,
         )
+
+        grafias = {x["valor"] for lista in origens.values() for x in lista if x["tipo"] == "nome"}
+        vinculos = {
+            normalizar_chave(v): id_parte
+            for v, id_parte in DjenMonitoramentoRepository().partes_dos_nomes(unidade, list(grafias)).items()
+        }
+        vinculadas = PartesRepository().sugeriveis_por_id(set(vinculos.values()), unidade)
+        por_grafia = PartesRepository().por_variacao(
+            [g for g in grafias if normalizar_chave(g) not in vinculos], unidade
+        )
+        for grafia, id_parte in vinculos.items():
+            por_grafia[grafia] = [vinculadas[id_parte]] if id_parte in vinculadas else []
         # Mesma regra do importar: um único processo ativo da unidade com o número.
         # Publicação capturada antes do cadastro do processo entra sem parte.
         cadastrados = set(
@@ -558,16 +570,24 @@ class DjenAcervoRepository(BaseRepository):
             valor = normalizar_cnj(valor) or valor
         monitor = self.session.execute(
             self.escopo(
-                select(monitores.c.id).where(
+                select(monitores.c.id, monitores.c.tribunais).where(
                     monitores.c.unidade_id == consulta["unidade_id"],
                     monitores.c.tipo == ("parte" if tipo == "nome" else tipo),
                     monitores.c.valor == valor,
                 ),
                 monitores,
             )
-        ).scalar()
+        ).first()
+        # Só é do monitor a publicação de um tribunal que ele consulta: a busca
+        # manual sem tribunal pelo mesmo nome traz também os outros tribunais.
+        if monitor and monitor.tribunais:
+            tribunal = self.session.execute(
+                self.escopo(select(p.c.sigla_tribunal).where(p.c.id == pid), p)
+            ).scalar()
+            if tribunal not in monitor.tribunais:
+                monitor = None
         dados = dict(
-            id_monitor=monitor,
+            id_monitor=monitor and monitor.id,
             automatica=consulta["modo"] == "automatico" or consulta["id_executor"] is None,
             estimada=False,
             registrada_em=agora_utc(),

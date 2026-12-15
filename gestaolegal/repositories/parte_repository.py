@@ -95,6 +95,20 @@ class PartesRepository(BaseRepository):
         )
         return self.session.execute(stmt).first() is not None
 
+    def sugeriveis_por_id(
+        self, ids: set[int], unidades: int | list[int]
+    ) -> dict[int, dict[str, Any]]:
+        """Partes ativas e sugeríveis nas unidades, pelo id (vínculo do monitor por nome)."""
+        if not ids:
+            return {}
+        stmt = self.escopo(
+            select(partes.c.id.label("id_parte"), partes.c.id_atendido, nome_projetado.label("nome"))
+            .select_from(self._junta_atendido())
+            .where(partes.c.id.in_(ids), partes.c.ativo.is_(True), self._sugerivel(unidades)),
+            partes,
+        )
+        return {r["id_parte"]: dict(r) for r in self.session.execute(stmt).mappings()}
+
     def bloquear_atendido(self, id_atendido: int) -> dict[str, Any] | None:
         stmt = self.escopo(
             select(atendidos.c.id, atendidos.c.cnpj, atendidos.c.pj_constituida)

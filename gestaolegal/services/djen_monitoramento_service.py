@@ -112,20 +112,17 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
                 row["ultimo_sucesso"].isoformat() if row["ultimo_sucesso"] else None
             )
             resultado.append(item)
-        # Monitor por nome: as partes que têm a grafia como variação.
+        # Monitor por nome: a parte do vínculo (id_parte), se ainda sugerível ali.
         from gestaolegal.repositories.parte_repository import PartesRepository
-        from gestaolegal.utils.texto import normalizar_chave
 
-        por_grafia = PartesRepository().por_variacao(
-            [i["valor"] for i in resultado if i["tipo"] == "parte"],
+        partes = PartesRepository().sugeriveis_por_id(
+            {i["id_parte"] for i in resultado if i.get("id_parte")},
             RequestContext.get_unidades_visiveis(),
         )
         for item in resultado:
+            parte = partes.get(item.pop("id_parte", None))
             if item["tipo"] == "parte":
-                item["partes"] = [
-                    {"id_parte": x["id_parte"], "nome": x["nome"]}
-                    for x in por_grafia.get(normalizar_chave(item["valor"]), [])
-                ]
+                item["parte"] = parte and dict(id_parte=parte["id_parte"], nome=parte["nome"])
         return dict(
             items=resultado,
             total=total,
@@ -193,6 +190,8 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
                     criado_em=agora_utc(),
                 )
             )
+        if tipo == "parte":
+            self._vincular_pela_grafia(valor, unidade)
         self.session.commit()
         return self.listar(user, dict(tipo=tipo))
 
@@ -221,6 +220,17 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
                 "Este monitoramento é de outra unidade. Escolha essa unidade para alterá-lo.",
                 details=dict(unidade_id=row["unidade_id"]),
             )
+        edicao = {"valor", "id_parte", "id_atendido"} & corpo.keys()
+        if not remover and edicao:
+            if row["tipo"] != "parte" or row["removido"]:
+                raise ValidationException("Só um nome monitorado pode ser editado")
+            if "valor" in corpo:
+                self._renomear(row, corpo["valor"], unidade)
+            if edicao - {"valor"}:
+                self._vincular(row["id"], corpo, unidade)
+            if "ativo" not in corpo:
+                self.session.commit()
+                return
         if not remover and not isinstance(corpo.get("ativo"), bool):
             raise ValidationException("Informe se o monitoramento está ativo")
         valores = dict(ativo=False if remover else corpo["ativo"], removido=remover)
@@ -233,6 +243,57 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
                 )
         self.mudar_monitor(id, **valores)
         self.session.commit()
+
+    def _renomear(self, row, valor, unidade):
+        """Edita a grafia do nome monitorado. Publicações e origens já capturadas
+        ficam como estão; o vínculo com a parte (id_parte) também."""
+        _, valor = self.normalizar(dict(tipo="parte", valor=valor))
+        if valor == row["valor"]:
+            return
+        existente = self.monitor_da_unidade("parte", valor, unidade)
+        if existente and existente["id"] != row["id"]:
+            # Removido com a grafia nova só ocupa a UNIQUE: dá lugar ao que muda.
+            if not existente["removido"] or not self.apagar_removido(existente["id"]):
+                raise ConflictException(
+                    "Já monitorado nesta unidade", details=dict(id=existente["id"])
+                )
+        if not self.renomear_monitor(row["id"], row["valor"], valor):
+            raise ConflictException("O monitoramento mudou. Atualize a tela e tente de novo.")
+
+    def _vincular(self, id, corpo, unidade):
+        """Vincula (troca) ou desvincula (`id_parte` nulo) a parte do nome. A parte
+        precisa ser sugerível na unidade ativa (a regra da busca de partes);
+        atendido ainda sem parte (`id_atendido`) vira parte, como na ficha."""
+        from gestaolegal.repositories.atendido_repository import AtendidoRepository
+        from gestaolegal.repositories.parte_repository import PartesRepository
+        from gestaolegal.services.parte_service import ParteService
+
+        def inteiro(v):
+            return isinstance(v, int) and not isinstance(v, bool)
+
+        id_parte, id_atendido = corpo.get("id_parte"), corpo.get("id_atendido")
+        nao_encontrada = ValidationException("Parte não encontrada nesta unidade", field="id_parte")
+        if id_atendido is not None:
+            if not inteiro(id_atendido) or not AtendidoRepository().find_by_id(
+                id_atendido, unidade_id=unidade
+            ):
+                raise nao_encontrada
+            id_parte = ParteService().parte_do_atendido(id_atendido, "djen_monitoramento")
+        elif id_parte is not None and not inteiro(id_parte):
+            raise nao_encontrada
+        if id_parte is not None and not PartesRepository().sugeriveis_por_id({id_parte}, unidade):
+            raise nao_encontrada
+        self.mudar_monitor(id, id_parte=id_parte)
+
+    def _vincular_pela_grafia(self, valor, unidade):
+        """Monitor novo ou reativado sem parte: vincula se a grafia é nome ou
+        variação de uma única parte sugerível (homônimos ficam sem vínculo)."""
+        from gestaolegal.repositories.parte_repository import PartesRepository
+        from gestaolegal.utils.texto import normalizar_chave
+
+        partes = PartesRepository().por_variacao([valor], unidade).get(normalizar_chave(valor), [])
+        if len(partes) == 1:
+            self.vincular_se_vazio("parte", valor, unidade, partes[0]["id_parte"])
 
     def _preparar(
         self,

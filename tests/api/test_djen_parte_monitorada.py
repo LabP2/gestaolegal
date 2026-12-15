@@ -1,5 +1,6 @@
-"""Nome monitorado no DJEN ligado à parte pela variação (`parte_nomes`): a
-sugestão na importação e a coluna "Parte" da aba Monitorados."""
+"""Nome monitorado no DJEN ligado à parte: o vínculo é `id_parte` do monitor
+(coluna "Parte" da aba Monitorados); a sugestão na importação usa o vínculo e,
+no nome sem vínculo, a variação (`parte_nomes`)."""
 
 # ruff: noqa: F811
 
@@ -84,7 +85,7 @@ def test_sugere_a_parte_da_grafia_monitorada_com_homonimos_e_estimada(
     assert _item(client, auth_headers, 991002)["partes_sugeridas"] == []
 
 
-def test_monitorados_mostram_a_parte_e_associar_grava_a_variacao(
+def test_monitorados_mostram_a_parte_e_vincular_troca_e_desvincula(
     client, auth_headers, djen, papeis
 ):
     grafia = _unico("BANCO FICTICIO SA").upper()
@@ -95,18 +96,39 @@ def test_monitorados_mostram_a_parte_e_associar_grava_a_variacao(
         dados = get_success_data(client.get(BASE, headers=auth_headers, query_string={"tipo": "parte", "per_page": 100}))
         return next(m for m in dados["items"] if m["valor"] == grafia)
 
-    assert monitor()["partes"] == []
+    url = f"{BASE}/{monitor()['id']}"
+    assert monitor()["parte"] is None
     banco = criar_parte(client, auth_headers, tipo="juridica", nome=_unico("Banco Fictício"))["parte"]
-    # Associar usa a rota das variações da parte, com as permissões dela.
-    url = f"/api/partes/{banco['id']}/nomes"
-    assert client.post(url, json={"nome": grafia}, headers=papeis["estag_direito"]["h"]).status_code == 403
+    # O vínculo é o id_parte do monitor: a variação cadastrada depois não liga sozinha.
     _variacao(client, auth_headers, banco["id"], grafia)
-    assert monitor()["partes"] == [{"id_parte": banco["id"], "nome": banco["nome"]}]
-    # Monitor de OAB não ganha a coluna.
+    assert monitor()["parte"] is None
+    # Vincular é ação de quem gere o DJEN.
+    r = client.patch(url, json={"id_parte": banco["id"]}, headers=papeis["estag_direito"]["h"])
+    assert r.status_code == 403
+    assert client.patch(url, json={"id_parte": banco["id"]}, headers=auth_headers).status_code == 200
+    assert monitor()["parte"] == {"id_parte": banco["id"], "nome": banco["nome"]}
+    # Editar o nome mantém o vínculo.
+    assert client.patch(url, json={"valor": grafia + " NOVO"}, headers=auth_headers).status_code == 200
+    grafia += " NOVO"
+    assert monitor()["parte"]["id_parte"] == banco["id"]
+    # Trocar: atendido ainda sem parte vira parte e fica vinculado.
+    pessoa = atendido(client, auth_headers, nome=_unico("Pessoa Vinculada"))
+    assert client.patch(url, json={"id_atendido": pessoa["id"]}, headers=auth_headers).status_code == 200
+    [parte_pessoa] = _linhas(partes, id_atendido=pessoa["id"])
+    assert monitor()["parte"] == {"id_parte": parte_pessoa["id"], "nome": pessoa["nome"]}
+    # Desvincular.
+    assert client.patch(url, json={"id_parte": None}, headers=auth_headers).status_code == 200
+    assert monitor()["parte"] is None and monitor()["ativo"] is True
+    for corpo in ({"id_parte": "1"}, {"id_parte": True}, {"id_parte": 10**9}, {"id_atendido": 10**9}):
+        assert client.patch(url, json=corpo, headers=auth_headers).status_code == 400, corpo
+    # Monitor de OAB não tem parte nem aceita vínculo.
     r = client.post(BASE, headers=auth_headers, json={"tipo": "oab", "valor": "654321/MG"})
     assert r.status_code == 201, r.get_json()
     oabs = get_success_data(client.get(BASE, headers=auth_headers, query_string={"tipo": "oab"}))["items"]
-    assert all("partes" not in m for m in oabs)
+    assert all("parte" not in m for m in oabs)
+    oab = next(m for m in oabs if m["valor"] == "654321/MG")
+    r = client.patch(f"{BASE}/{oab['id']}", json={"id_parte": banco["id"]}, headers=auth_headers)
+    assert r.status_code == 400
 
 
 def _monitor(client, h, grafia):
@@ -114,6 +136,11 @@ def _monitor(client, h, grafia):
     assert r.status_code == 201, r.get_json()
     dados = get_success_data(client.get(BASE, headers=h, query_string={"tipo": "parte", "per_page": 100}))
     return next(m for m in dados["items"] if m["valor"] == " ".join(grafia.split()).upper())
+
+
+def _monitor_por_id(client, h, id):
+    dados = get_success_data(client.get(BASE, headers=h, query_string={"tipo": "parte", "per_page": 100}))
+    return next(m for m in dados["items"] if m["id"] == id)
 
 
 def test_nome_principal_resolve_sem_variacao_com_acento_e_caixa(client, auth_headers, djen, transporte):
@@ -131,10 +158,11 @@ def test_nome_principal_resolve_sem_variacao_com_acento_e_caixa(client, auth_hea
     processo_sem_caso(client, auth_headers, [{"id_atendido": pessoa["id"], "lado": "representado"}])
     [parte_pessoa] = _linhas(partes, id_atendido=pessoa["id"])
     grafia_orgao = "municipio  ficticio " + orgao["nome"].split()[-1]
-    assert _monitor(client, auth_headers, grafia_orgao)["partes"] == [{"id_parte": orgao["id"], "nome": orgao["nome"]}]
-    assert _monitor(client, auth_headers, normalizar_chave(pessoa["nome"]))["partes"] == [
-        {"id_parte": parte_pessoa["id"], "nome": pessoa["nome"]}
-    ]
+    # Incluir o nome vincula na hora a única parte com esse nome.
+    assert _monitor(client, auth_headers, grafia_orgao)["parte"] == {"id_parte": orgao["id"], "nome": orgao["nome"]}
+    assert _monitor(client, auth_headers, normalizar_chave(pessoa["nome"]))["parte"] == {
+        "id_parte": parte_pessoa["id"], "nome": pessoa["nome"]
+    }
     # E a sugestão da importação pela origem também.
     _capturar(client, auth_headers, transporte, " ".join(grafia_orgao.split()).upper(), 991003)
     assert [p["id_parte"] for p in _item(client, auth_headers, 991003)["partes_sugeridas"]] == [orgao["id"]]
@@ -185,14 +213,15 @@ def test_parte_com_atendido_de_outra_unidade_fica_fora_da_sugestao_e_da_busca(
     assert busca(auth_headers) == {avulsa["id"]}
     assert busca(auth_headers_nl) == busca(todas) == {avulsa["id"], parte_nl["id"]}
 
-    _monitor(client, auth_headers, grafia)
-
-    def partes_do_monitor(h):
-        dados = get_success_data(client.get(BASE, headers=h, query_string={"tipo": "parte", "per_page": 100}))
-        return {p["id_parte"] for m in dados["items"] if m["valor"] == grafia for p in m["partes"]}
-
-    assert partes_do_monitor(auth_headers) == {avulsa["id"]}
-    assert partes_do_monitor(todas) == {avulsa["id"], parte_nl["id"]}
+    # Na inclusão em BH, só a avulsa é sugerível: o vínculo automático é com ela.
+    monitor = _monitor(client, auth_headers, grafia)
+    assert monitor["parte"]["id_parte"] == avulsa["id"]
+    # Vincular à parte de Nova Lima a partir de BH: recusado, vínculo intacto.
+    url = f"{BASE}/{monitor['id']}"
+    for corpo in ({"id_parte": parte_nl["id"]}, {"id_atendido": pessoa_nl["id"]}):
+        r = client.patch(url, json=corpo, headers=auth_headers)
+        assert r.status_code == 400 and r.json["error"]["details"]["field"] == "id_parte", r.json
+    assert _monitor_por_id(client, todas, monitor["id"])["parte"]["id_parte"] == avulsa["id"]
 
     _capturar(client, auth_headers, transporte, grafia, 991010)
     assert [p["id_parte"] for p in _item(client, auth_headers, 991010)["partes_sugeridas"]] == [avulsa["id"]]

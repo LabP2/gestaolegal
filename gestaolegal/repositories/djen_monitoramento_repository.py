@@ -259,6 +259,30 @@ class DjenMonitoramentoRepository(BaseRepository):
             ).values(ativo=True, removido=False, tribunais=tribunais, automatico=False)
         )
 
+    def vincular_se_vazio(self, tipo, valor, unidade, id_parte):
+        self.session.execute(
+            self.escopo(
+                update(m).where(
+                    m.c.tipo == tipo, m.c.valor == valor, m.c.unidade_id == unidade,
+                    m.c.id_parte.is_(None),
+                ),
+                m,
+            ).values(id_parte=id_parte)
+        )
+
+    def partes_dos_nomes(self, unidade, valores):
+        """Grafia -> id_parte dos monitores por nome da unidade com vínculo."""
+        if not valores:
+            return {}
+        stmt = self.escopo(
+            select(m.c.valor, m.c.id_parte).where(
+                m.c.tipo == "parte", m.c.unidade_id == unidade,
+                m.c.id_parte.is_not(None), m.c.valor.in_(valores),
+            ),
+            m,
+        )
+        return dict(self.session.execute(stmt).all())
+
     def monitores_de_nomes(self, unidade, valores):
         """Monitores por nome da unidade, não removidos, pela grafia (`valor`)."""
         if not valores:

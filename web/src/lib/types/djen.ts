@@ -340,8 +340,8 @@ export type Monitoramento = {
 	automatico: boolean;
 	unidade_id: number;
 	ultimo_sucesso: string | null;
-	/** Só no monitor por nome: partes que têm a grafia como variação. */
-	partes?: { id_parte: number; nome: string }[];
+	/** Só no monitor por nome: a parte vinculada (`id_parte` do monitor), ou null. */
+	parte?: { id_parte: number; nome: string } | null;
 };
 type ContagemPorTipo = Record<Monitoramento['tipo'], number>;
 export type PaginaMonitoramentos = {

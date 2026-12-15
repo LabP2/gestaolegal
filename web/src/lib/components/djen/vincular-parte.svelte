@@ -8,12 +8,20 @@
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { toast } from 'svelte-sonner';
 
-	/** Grava a grafia monitorada como variação de uma parte, pela mesma rota da tela da parte. */
+	/** Vincula, troca ou desvincula a parte do nome monitorado (`id_parte` do monitor). */
 	let {
+		id,
 		grafia,
-		associada,
+		parte,
+		alterada,
 		disabled = false
-	}: { grafia: string; associada: () => Promise<void>; disabled?: boolean } = $props();
+	}: {
+		id: number;
+		grafia: string;
+		parte: { id_parte: number; nome: string } | null | undefined;
+		alterada: () => Promise<void>;
+		disabled?: boolean;
+	} = $props();
 
 	let aberto = $state(false);
 	let termo = $state('');
@@ -22,12 +30,6 @@
 	let espera: ReturnType<typeof setTimeout> | undefined;
 	// Cada busca (e fechar) avança a sequência: resposta de busca anterior é descartada.
 	let sequencia = 0;
-
-	/** Como `normalizar_chave` da API: sem acento, sem caixa, espaços colapsados. */
-	const chave = (s: string) =>
-		s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
-	// A API recusa variação igual ao nome principal: essa candidata não é oferecida.
-	const mesmoNome = (c: ParteCandidata) => chave(c.nome) === chave(grafia);
 
 	function aoDigitar() {
 		clearTimeout(espera);
@@ -46,24 +48,27 @@
 		}, 300);
 	}
 
-	async function associar(c: ParteCandidata) {
+	async function gravar(corpo: { id_parte: number | null } | { id_atendido: number }, ok: string) {
 		gravando = true;
 		try {
-			// Atendido ainda sem parte: a rota do atendido cria a parte e grava a variação.
-			await api.post(
-				c.id_parte !== null ? `partes/${c.id_parte}/nomes` : `atendido/${c.id_atendido}/nomes`,
-				{ nome: grafia }
-			);
-			toast.success(`"${grafia}" agora é variação de ${c.nome}`);
+			await api.patch(`djen/monitoramentos/${id}`, corpo);
+			toast.success(ok);
 			aberto = false;
 			sequencia++;
-			await associada();
+			await alterada();
 		} catch (e) {
-			toast.error(mensagemDeErro(e, 'Não foi possível associar o nome à parte.'));
+			toast.error(mensagemDeErro(e, 'Não foi possível alterar o vínculo com a parte.'));
 		} finally {
 			gravando = false;
 		}
 	}
+
+	const vincular = (c: ParteCandidata) =>
+		// Atendido ainda sem parte: a API cria a parte dele e vincula.
+		gravar(
+			c.id_parte !== null ? { id_parte: c.id_parte } : { id_atendido: c.id_atendido! },
+			`"${grafia}" vinculado a ${c.nome}`
+		);
 </script>
 
 <Button
@@ -79,13 +84,24 @@
 		sequencia++;
 	}}
 >
-	Associar a uma parte
+	Vincular à parte
 </Button>
 {#if aberto}
 	<div class="w-full space-y-1 rounded-md border p-2">
+		{#if parte}<div class="flex flex-wrap items-center gap-2 text-sm">
+				<span>Vinculado a <strong>{parte.nome}</strong>. Escolha outra parte para trocar ou</span>
+				<Button
+					size="sm"
+					variant="ghost"
+					disabled={gravando}
+					onclick={() => gravar({ id_parte: null }, `"${grafia}" desvinculado de ${parte.nome}`)}
+				>
+					Desvincular
+				</Button>
+			</div>{/if}
 		<Input
 			placeholder="Buscar parte ou atendido pelo nome"
-			aria-label={`Parte para associar a ${grafia}`}
+			aria-label={`Parte para vincular a ${grafia}`}
 			bind:value={termo}
 			oninput={aoDigitar}
 		/>
@@ -96,13 +112,10 @@
 						<button
 							type="button"
 							class="flex w-full flex-wrap items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-accent disabled:opacity-50"
-							disabled={gravando || mesmoNome(c)}
-							onclick={() => associar(c)}
+							disabled={gravando || (parte != null && c.id_parte === parte.id_parte)}
+							onclick={() => vincular(c)}
 						>
 							<span class="font-medium">{c.nome}</span>
-							{#if mesmoNome(c)}<span class="text-xs text-muted-foreground">
-									mesmo nome do cadastro; não precisa de variação
-								</span>{/if}
 							{#if c.id_atendido}<Badge variant="outline">Atendido</Badge>
 							{:else}<Badge variant="secondary">{TIPO_PARTE_LABEL[c.tipo]}</Badge>{/if}
 							{#if c.unidade}<span class="text-xs text-muted-foreground">{c.unidade}</span>{/if}
