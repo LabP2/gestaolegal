@@ -24,6 +24,7 @@ from .test_partes_processo import (  # noqa: F401
     _linhas,
     _unico,
     atendido,
+    cpf_novo,
     criar_parte,
     papeis,
     processo_sem_caso,
@@ -204,3 +205,20 @@ def test_parte_com_atendido_de_outra_unidade_fica_fora_da_sugestao_e_da_busca(
     assert len(_linhas(processo_partes, id_parte=parte_nl["id"])) == 1
     r = client.post(importar, headers=auth_headers, json={**corpo, "id_parte": avulsa["id"]})
     assert r.status_code == 200, r.json
+
+
+def test_documento_acha_parte_de_outra_unidade_que_o_nome_nao_acha(client, auth_headers, auth_headers_nl):
+    """Exceção da restrição (plano §3.5): CPF/CNPJ acha em qualquer unidade do
+    tenant, para não duplicar a parte; o nome, só nas unidades visíveis."""
+    cpf = cpf_novo()
+    pessoa_nl = atendido(client, auth_headers_nl, nome=_unico("Pessoa Documento Nova Lima"), cpf=cpf)
+    processo_sem_caso(client, auth_headers_nl, [{"id_atendido": pessoa_nl["id"], "lado": "representado"}])
+    [parte_nl] = _linhas(partes, id_atendido=pessoa_nl["id"])
+
+    def busca(**q):
+        return get_success_data(client.get("/api/partes", headers=auth_headers, query_string=q))
+
+    assert busca(q=pessoa_nl["nome"]) == []
+    [candidata] = busca(documento=cpf)
+    assert (candidata["id_parte"], candidata["id_atendido"]) == (parte_nl["id"], pessoa_nl["id"])
+    assert candidata["nome"] == pessoa_nl["nome"] and candidata["unidade"]

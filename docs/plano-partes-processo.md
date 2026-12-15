@@ -196,7 +196,15 @@ antes de criar:
 - só partes sem atendido ou com atendido das unidades visíveis (unidade ativa; em
   "Todas", as do usuário). A mesma regra vale para a sugestão de parte do DJEN
   (acervo, Monitorados) e para o `id_parte` da importação, que recusa parte com
-  atendido de outra unidade. O catálogo continua único no tenant.
+  atendido de outra unidade. O catálogo continua único no tenant;
+- **exceção, o documento:** a busca por CPF/CNPJ (`GET /api/partes?documento=`) e a
+  conferência (`POST /api/partes/conferir`, §3.4) continuam achando a parte ou o
+  atendido em qualquer unidade do tenant, com nome e unidade, para evitar parte
+  duplicada (decisão do Roberto na reauditoria do PR #514). Quem digita o documento
+  já conhece a pessoa; a busca por nome não a revela;
+- `POST /api/partes/<id>/nomes` segue a decisão 7 (edição de identidade no tenant
+  inteiro, com auditoria): a variação gravada não faz a parte aparecer na busca nem
+  na sugestão de outra unidade.
 
 A busca "contém" (`ilike %x%`) não usa índice comum; com o volume atual
 basta. Se ficar lento, prefixo ou índice FULLTEXT depois.
