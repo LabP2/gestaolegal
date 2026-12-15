@@ -24,6 +24,11 @@ export const load: PageLoad = async ({ fetch, parent, url }) => {
 	if (aba === 'buscar') exigirUnidade(url);
 	const tipo = antigo ?? TIPOS.find((t) => t === url.searchParams.get('tipo')) ?? 'parte';
 	const params = new URLSearchParams({ page: url.searchParams.get('page') || '1', tipo });
+	// Filtros da aba Monitorados; trocar de tipo os limpa (urlCom na página).
+	for (const chave of ['q', 'ativo', 'sem_parte', 'automatico', 'per_page']) {
+		const v = url.searchParams.get(chave);
+		if (v) params.set(chave, v);
+	}
 	const [monitoramentos, logs] = await Promise.all([
 		api.get<PaginaMonitoramentos>(`djen/monitoramentos?${params}`, {}, fetch),
 		api.get<LogsMonitoramento>('djen/monitoramentos/logs', {}, fetch)

@@ -1955,6 +1955,66 @@ test('DJEN: monitorados pagina os três tipos e mostra o contador', async ({ pag
   }
 });
 
+test('DJEN: monitorados filtra no servidor pela URL e volta à primeira página', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const items = [
+    { tipo: 'parte', valor: 'MARIA SOUZA', parte: null },
+    { tipo: 'parte', valor: 'JOAO LIMA', parte: { id_parte: 7, nome: 'João Lima', ativo: true }, ativo: false },
+    { tipo: 'processo', valor: '00000010020268130001', automatico: true },
+    { tipo: 'processo', valor: '00000020020268130001' },
+  ].map((i, n) => ({ tribunais: [], ativo: true, automatico: false, unidade_id: 1, ultimo_sucesso: null, ...i, id: n + 1 }));
+  const pedidos = [];
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const url = route.request().url();
+    if (!url.includes('/logs')) pedidos.push(new URL(url).searchParams);
+    // O servidor filtra; os totais das abas de tipo não mudam.
+    const q = new URL(url).searchParams;
+    const filtrados = items.filter(i => i.tipo === q.get('tipo')
+      && (!q.get('ativo') || String(i.ativo) === q.get('ativo'))
+      && (!q.get('q') || i.valor.toLowerCase().includes(q.get('q').toLowerCase()))
+      && (!q.get('sem_parte') || !i.parte) && (!q.get('automatico') || i.automatico));
+    const data = url.includes('/logs') ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 }
+      : { ...paginaMonitor(items, url), items: filtrados, total: filtrados.length };
+    await route.fulfill({ json: { success: true, data } });
+  });
+  const lista = page.locator('section').filter({ hasText: 'Cada item usa a própria unidade' });
+  const tipos = page.getByRole('navigation', { name: 'Tipos monitorados' });
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte&page=2');
+  // Repete se a digitação chegar antes da hidratação (campo ainda sem handler).
+  await expect(async () => {
+    await page.getByLabel('Procurar').fill('maria');
+    await expect(page).toHaveURL(/aba=monitorados&tipo=parte&q=maria$/, { timeout: 2000 });
+  }).toPass();
+  expect(Object.fromEntries(pedidos.at(-1))).toEqual({ page: '1', tipo: 'parte', q: 'maria' });
+  await expect(lista.getByText('MARIA SOUZA', { exact: true })).toBeVisible();
+  await expect(lista.getByText('JOAO LIMA', { exact: true })).toHaveCount(0);
+  await expect(lista.getByText('1 de 2 itens · 1 ativos')).toBeVisible();
+  await expect(tipos.getByRole('link', { name: /^Nome da parte/ })).toContainText('2');
+
+  await page.getByLabel('Procurar').fill('');
+  await expect(page).toHaveURL(/aba=monitorados&tipo=parte$/);
+  await page.getByRole('combobox', { name: 'Situação' }).click();
+  await page.getByRole('option', { name: 'Pausado' }).click();
+  await expect(page).toHaveURL(/tipo=parte&ativo=false$/);
+  await expect(lista.getByText('JOAO LIMA', { exact: true })).toBeVisible();
+  await page.getByLabel('Sem parte').check();
+  await expect(page).toHaveURL(/ativo=false&sem_parte=1$/);
+  await expect(lista.getByText('Nenhum item com estes filtros.')).toBeVisible();
+
+  // Trocar de tipo limpa os filtros; processos filtram pelo cadastro automático.
+  await tipos.getByRole('link', { name: /^Número do processo/ }).click();
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  await expect(page.getByRole('combobox', { name: 'Situação' })).toHaveText('Todos');
+  await expect(page.getByLabel('Sem parte')).toHaveCount(0);
+  await page.getByLabel('Cadastro automático').check();
+  await expect(page).toHaveURL(/tipo=processo&automatico=1$/);
+  await expect(lista.getByText('0000001-00.2026.8.13.0001', { exact: true })).toBeVisible();
+  await expect(lista.getByText('0000002-00.2026.8.13.0001', { exact: true })).toHaveCount(0);
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=oab');
+  await expect(page.getByLabel('Procurar')).toBeVisible();
+  await expect(page.getByLabel('Cadastro automático')).toHaveCount(0);
+});
+
 async function rotaMonitoramento(page, { items = [], logs = [], buscar } = {}) {
   const calls = [];
   await page.route('**/api/djen/monitoramentos**', async route => {

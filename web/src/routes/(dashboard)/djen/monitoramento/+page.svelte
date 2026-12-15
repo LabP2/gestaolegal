@@ -6,7 +6,7 @@
 	import Abas from '#lib/components/abas.svelte';
 	import { api } from '#lib/api-client.ts';
 	import { definirUnidadeAtiva, soConsulta, TODAS, unidadeAtiva } from '#lib/stores/unidade.ts';
-	import { refreshAll } from '$app/navigation';
+	import { afterNavigate, goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
@@ -57,7 +57,7 @@
 	// Trocar de aba ou de tipo volta à primeira página e limpa o que foi preenchido.
 	function urlCom(valores: Record<string, string>) {
 		const url = new URL(page.url.href);
-		for (const chave of ['page', 'valor', 'tribunal']) url.searchParams.delete(chave);
+		for (const chave of ['page', 'valor', 'tribunal', ...FILTROS]) url.searchParams.delete(chave);
 		for (const [chave, v] of Object.entries(valores)) url.searchParams.set(chave, v);
 		// Sem `aba`, "Todas as unidades" abre Monitorados; a busca pede uma unidade.
 		if (url.searchParams.get('aba') === 'buscar' && $unidadeAtiva !== TODAS)
@@ -276,6 +276,22 @@
 		else if (t !== 'parte' || lista.length) erroValor = erroInclusao;
 	}
 	const itens = $derived(data.monitoramentos.items);
+	// Filtros da lista, no servidor e na URL; mudar um volta à primeira página.
+	const FILTROS = ['q', 'ativo', 'sem_parte', 'automatico'];
+	const filtro = (chave: string) => page.url.searchParams.get(chave) ?? '';
+	const filtrando = $derived(FILTROS.some((c) => page.url.searchParams.has(c)));
+	const SITUACOES = { todos: 'Todos', true: 'Ativo', false: 'Pausado' };
+	let busca = $state(filtro('q'));
+	afterNavigate((nav) => {
+		if (nav.type !== 'goto') busca = filtro('q');
+	});
+	function filtrar(chave: string, v: string) {
+		const url = new URL(page.url.href);
+		url.searchParams.delete('page');
+		if (v) url.searchParams.set(chave, v);
+		else url.searchParams.delete(chave);
+		goto(url.pathname + url.search, { replace: true, reset: false });
+	}
 	const totalAtivos = $derived(data.monitoramentos.ativos[tipo] ?? 0);
 	let loteDe = $state(new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA'));
 	let loteAte = $state(new Date().toLocaleDateString('en-CA'));
@@ -714,10 +730,59 @@
 			</p>
 		</form>
 		<section class="space-y-3 rounded-lg border bg-card p-6">
+			<div class="flex flex-wrap items-end gap-3" role="search" aria-label="Filtrar monitorados">
+				<div class="w-full min-w-0 flex-1 sm:min-w-72">
+					<label for="filtro-busca" class="mb-1 block text-sm font-medium">Procurar</label>
+					<Input
+						id="filtro-busca"
+						type="search"
+						bind:value={busca}
+						ondebounceinput={() => filtrar('q', busca.trim())}
+						debounceMs={500}
+						placeholder={tipo === 'parte'
+							? 'Nome monitorado'
+							: tipo === 'oab'
+								? 'Número da OAB'
+								: 'Número do processo, com ou sem pontuação'}
+					/>
+				</div>
+				<div>
+					<span class="mb-1 block text-sm font-medium">Situação</span>
+					<Select.Root
+						type="single"
+						bind:value={
+							() => filtro('ativo') || 'todos',
+							(v: string) => filtrar('ativo', v === 'todos' ? '' : v)
+						}
+					>
+						<Select.Trigger class="w-36" aria-label="Situação" id="filtro-situacao">
+							{SITUACOES[(filtro('ativo') || 'todos') as keyof typeof SITUACOES] ?? 'Todos'}
+						</Select.Trigger>
+						<Select.Content>
+							{#each Object.entries(SITUACOES) as [id, nome] (id)}<Select.Item value={id}>
+									{nome}
+								</Select.Item>{/each}
+						</Select.Content>
+					</Select.Root>
+				</div>
+				{#if tipo !== 'oab'}
+					{@const chave = tipo === 'parte' ? 'sem_parte' : 'automatico'}
+					<label class="flex h-9 items-center gap-2 text-sm">
+						<input
+							type="checkbox"
+							checked={filtro(chave) === '1'}
+							onchange={(e) => filtrar(chave, e.currentTarget.checked ? '1' : '')}
+						/>
+						{tipo === 'parte' ? 'Sem parte' : 'Cadastro automático'}
+					</label>
+				{/if}
+			</div>
 			<div class="flex flex-wrap items-end gap-3">
 				<span class="text-sm text-muted-foreground">
-					{data.monitoramentos.total}
-					{data.monitoramentos.total === 1 ? 'item' : 'itens'} · {totalAtivos} ativos
+					{data.monitoramentos.total}{filtrando
+						? ` de ${data.monitoramentos.totais[tipo] ?? 0}`
+						: ''}
+					{data.monitoramentos.total === 1 && !filtrando ? 'item' : 'itens'} · {totalAtivos} ativos
 				</span>
 				<div class="flex flex-wrap items-end gap-2 sm:ml-auto">
 					{#if tipo !== 'processo'}<div>
@@ -852,8 +917,9 @@
 						</Button>
 					</div>
 				</div>{:else}<p class="text-muted-foreground">
-					Nada monitorado deste tipo. Adicione acima ou use “Adicionar ao monitoramento” no
-					resultado de “Buscar agora”.
+					{filtrando
+						? 'Nenhum item com estes filtros.'
+						: 'Nada monitorado deste tipo. Adicione acima ou use “Adicionar ao monitoramento” no resultado de “Buscar agora”.'}
 				</p>{/each}
 			{#if data.monitoramentos.total > data.monitoramentos.per_page}<Paginacao
 					total={data.monitoramentos.total}

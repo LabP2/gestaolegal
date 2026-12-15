@@ -14,6 +14,8 @@ from gestaolegal.database.tables import (
 )
 from gestaolegal.repositories.repository import BaseRepository
 from gestaolegal.exceptions import ValidationException
+from gestaolegal.utils.cpf import so_digitos
+from gestaolegal.utils.texto import normalizar_chave
 from gestaolegal.utils.tempo import agora_utc, intervalo_utc_do_dia
 
 
@@ -192,9 +194,13 @@ class DjenMonitoramentoRepository(BaseRepository):
         ).all()
 
     def monitores_visiveis(
-        self, unidades, tipo=None, ativo=None, page=1, per_page=20, valor=None
+        self, unidades, tipo=None, ativo=None, page=1, per_page=20, valor=None,
+        busca="", sem_parte=False, automatico=False,
     ):
         """Página de monitores das `unidades`, total filtrado e contagem por tipo/ativo.
+
+        A contagem ignora os filtros (é a dos contadores das abas de tipo).
+        `busca` procura no `valor`: sem caixa e, no número CNJ, sem pontuação.
 
         `unidades` vem de `RequestContext.get_unidades_visiveis()`: a ativa, ou
         todas as do usuário no modo "Todas as unidades".
@@ -230,6 +236,17 @@ class DjenMonitoramentoRepository(BaseRepository):
             stmt = stmt.where(m.c.ativo.is_(ativo))
         if valor is not None:
             stmt = stmt.where(m.c.valor == valor)
+        if busca:
+            # Acento: a collation _ai_ci do MySQL ignora o do `valor` gravado; o do
+            # termo sai aqui. No SQLite dos testes, "JOSÉ" gravado não casa com "jose".
+            termos = [m.c.valor.contains(normalizar_chave(busca), autoescape=True)]
+            if digitos := so_digitos(busca):
+                termos.append(m.c.valor.contains(digitos, autoescape=True))
+            stmt = stmt.where(or_(*termos))
+        if sem_parte:
+            stmt = stmt.where(m.c.tipo == "parte", m.c.id_parte.is_(None))
+        if automatico:
+            stmt = stmt.where(m.c.automatico.is_(True))
         total = self.session.execute(
             select(func.count()).select_from(stmt.subquery())
         ).scalar()
