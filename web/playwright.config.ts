@@ -10,6 +10,8 @@ export default defineConfig({
 	testDir: '../tests/browser',
 	testMatch: 'frontend.spec.cjs',
 	workers: 1,
+	// Um spec só: sem isto o --shard do CI divide por arquivo e a parte 2 sai vazia.
+	fullyParallel: true,
 	// Só no CI: teste que passa na 2ª tentativa sai como "flaky" no relatório.
 	retries: process.env.CI ? 1 : 0,
 	timeout: 45_000,
