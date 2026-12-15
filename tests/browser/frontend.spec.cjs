@@ -907,6 +907,21 @@ test('DJEN: descarte operacional marca irrelevante', async ({ page }) => {
   expect(state.errors).toEqual([]);
 });
 
+test('DJEN: atalho no acesso rápido abre Publicações e só aparece com o DJEN ligado', async ({ page }) => {
+  const { errors } = await setup(page);
+  await page.goto('/');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('link', { name: 'Casos', exact: true })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'DJEN', exact: true })).toHaveCount(0);
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  const ligado = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  await page.goto('/');
+  await expect(main.getByRole('link', { name: 'DJEN', exact: true })).toHaveAttribute('href', '/djen');
+  expect(errors).toEqual([]);
+  expect(ligado.errors).toEqual([]);
+});
+
 test('DJEN: filtro Não analisado não derruba a página de publicações', async ({ page }) => {
   const state = await acervoSetup(page);
   // Como na API real: djen/publicacoes só conhece vinculada, pendente e descartada.
