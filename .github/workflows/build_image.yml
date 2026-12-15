@@ -89,12 +89,71 @@ jobs:
           npm run lint
           npm test -- --grep 'antivirus:'
 
+  # Suíte Playwright inteira (tests/browser/frontend.spec.cjs), em duas partes
+  # paralelas. Pula com `[ci-local]`, como o `test`: quem marca rodou o
+  # Playwright inteiro na própria máquina (CLAUDE.md). O `antivirus-interface`
+  # acima continua rodando sempre.
+  frontend:
+    needs: ci-local
+    if: ${{ needs.ci-local.outputs.pular != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Rodar a parte ${{ matrix.parte }}/2 da suíte Playwright
+        working-directory: web
+        run: |
+          npm ci
+          npx svelte-kit sync
+          npx playwright test --list | grep -oP '^Total: \K\d+' > total
+          PLAYWRIGHT_JSON_OUTPUT_NAME=resultado.json npm test -- --shard=${{ matrix.parte }}/2 --reporter=list,json
+      - name: Reprovar parte vazia ou com teste pulado
+        working-directory: web
+        # Grava "executados total" para o frontend-inventario somar as duas partes.
+        run: |
+          node -e '
+            const s = require("./resultado.json").stats;
+            const n = s.expected + s.unexpected + s.flaky;
+            console.log(`executados ${n}, pulados ${s.skipped}`);
+            if (n === 0) throw new Error("parte sem testes executados");
+            if (s.skipped > 0) throw new Error(`${s.skipped} teste(s) skipped/fixme`);
+            require("fs").writeFileSync("contagem", `${n} ${require("fs").readFileSync("total", "utf8").trim()}\n`);
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contagem-${{ matrix.parte }}
+          path: web/contagem
+
+  # A soma dos executados nas duas partes tem de bater com o --list inteiro.
+  frontend-inventario:
+    needs: frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: contagem-*
+      - run: |
+          cat contagem-*/contagem
+          read -r a total1 < contagem-1/contagem
+          read -r b total2 < contagem-2/contagem
+          echo "executados $a + $b = $((a + b)); --list: $total1"
+          [ "$total1" = "$total2" ] && [ $((a + b)) -eq "$total1" ]
+
   build:
-    needs: [ci-local, test, antivirus, antivirus-interface]
+    needs: [ci-local, test, antivirus, antivirus-interface, frontend, frontend-inventario]
     # `needs` sozinho barraria o build com o `test` pulado (skipped não é
     # sucesso). Exigir o `ci-local` verde impede que uma falha ao ler a
     # mensagem pule os testes e ainda assim publique a imagem.
-    if: ${{ !cancelled() && needs.ci-local.result == 'success' && needs.antivirus.result == 'success' && needs.antivirus-interface.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.ci-local.result == 'success' && needs.antivirus.result == 'success' && needs.antivirus-interface.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') && (needs.frontend.result == 'success' || needs.frontend.result == 'skipped') && (needs.frontend-inventario.result == 'success' || needs.frontend.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       packages: write

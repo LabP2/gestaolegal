@@ -175,9 +175,9 @@
 
 	const meId = $derived((page.data as { me?: { id?: number } }).me?.id ?? null);
 	const bloqueado = $derived(Boolean($soConsulta.disabled));
-	const podeEnviar = $derived(
-		podeAnexar && !bloqueado && noAtual === null && (donoAtual.pode_enviar ?? true)
-	);
+	// Em "Todas as unidades" os botões aparecem desativados, com o motivo; o envio fica barrado.
+	const mostraEnviar = $derived(podeAnexar && noAtual === null && (donoAtual.pode_enviar ?? true));
+	const podeEnviar = $derived(mostraEnviar && !bloqueado);
 	const editavel = $derived(noAtual === null);
 	const pastasOrdenadas = $derived(
 		[...pastas].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }))
@@ -1014,7 +1014,7 @@
 						<LayoutGrid class="h-4 w-4" />
 					</Button>
 				</div>
-				{#if podeEnviar && permiteGerirPastas && caminho.filter((s) => s.tipo === 'pasta').length < 5}
+				{#if mostraEnviar && permiteGerirPastas && caminho.filter((s) => s.tipo === 'pasta').length < 5}
 					<Button
 						size="sm"
 						variant="outline"
@@ -1024,7 +1024,7 @@
 						<FolderPlus class="mr-2 h-4 w-4" /> Nova pasta
 					</Button>
 				{/if}
-				{#if podeEnviar && editavel}
+				{#if mostraEnviar && editavel}
 					<Button size="sm" onclick={() => fileInput?.click()} {...$soConsulta}>
 						<Upload class="mr-2 h-4 w-4" /> Enviar
 					</Button>

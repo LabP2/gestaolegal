@@ -42,6 +42,8 @@ não são removidos, embora seus registros sejam apagados.
 
 ```bash
 make verify   # o mesmo portão de testes do CI: uv run --locked --extra extra pytest tests/
+make verify-djen        # durante o trabalho: lint/typecheck + testes só do módulo
+make verify-alterados   # módulos do diff contra a master; cai no completo se tocar código compartilhado
 uv run pytest tests/scripts/test_seed_database.py tests/scripts/test_reset_demo_database.py -q
 cd web && npm run check && npm run lint
 ```
@@ -57,11 +59,26 @@ O marcador `[ci-local]` no **título** (primeira linha) do commit do topo faz o
 GitHub Actions pular o job `test` (7 a 10 minutos); `ci-local` e os builds das
 imagens rodam sempre. Mecânica em `.github/workflows/build_image.yml`.
 
-- **Regra fixa:** `make verify` (o mesmo `pytest tests/` do CI, com
-  `uv.lock` travado, sem alterar arquivo) roda **sempre**, inteiro, antes do
-  push, com ou sem marcador. O relatório do PR diz o comando e o resultado
-  (por exemplo, `make verify` → `1838 passed, 11 skipped`). Sem `make verify` verde naquela
-  máquina, não há marcador. `make test` (só `tests/api/`) não basta.
+- **Regra fixa** (o relatório do PR diz os comandos e os resultados, por
+  exemplo `make verify` → `1838 passed, 11 skipped`):
+  - durante o trabalho: `make verify-<módulo>` ou `make verify-alterados`;
+  - push **sem** marcador: `make verify-alterados` verde na sua máquina e,
+    no head final do PR, o CI verde, com os jobs `test` (pytest inteiro) e
+    `frontend` (Playwright inteiro);
+  - push **com** `[ci-local]` (o GitHub pula `test` e `frontend`): `make
+    verify` completo (o mesmo `pytest tests/` do CI, com `uv.lock` travado) e
+    o Playwright inteiro (`cd web && npm test`), verdes naquela máquina, no
+    mesmo head. `make test` e `verify-<módulo>` não bastam;
+  - antes de deploy em produção: a suíte inteira no GitHub sobre a master
+    (rede de segurança, abaixo).
+- **Fica de fora dessas suítes:** os testes MySQL de `tests/database/`
+  (`test_multitenant_mysql`, `test_variacao_monitorada_mysql` e
+  `test_endereco_triagem_mysql`) só rodam com `MULTITENANT_MYSQL_TEST`,
+  `VARIACAO_MYSQL_TEST` e `ENDERECO_MYSQL_TEST` e um MySQL descartável, que o
+  CI não tem: no `pytest` aparecem como *skipped*. O ClamAV real tem job
+  próprio (`antivirus`, ou `make verify-antivirus`). `tests/browser/front-check.cjs`
+  e `audit-regressions.cjs` são ensaios avulsos (`tests/browser/README.md`),
+  fora do `npm test`.
 - **Quem decide é o agente**, por estes critérios. Commit **sem** marcador (os
   testes rodam também no GitHub) quando o PR tiver qualquer um destes:
   1. migrations;
