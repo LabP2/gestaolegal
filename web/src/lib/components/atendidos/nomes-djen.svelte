@@ -121,11 +121,15 @@
 		}
 		ocupado = true;
 		try {
-			await api.post('djen/monitoramentos', {
-				tipo: 'parte',
-				valor: monitorando.nome,
-				tribunais
-			});
+			// Pausado: retoma o mesmo monitor; incluir de novo seria recusado pela API.
+			const monitor = monitorando.monitor;
+			if (monitor) await api.patch(`djen/monitoramentos/${monitor.id}`, { ativo: true, tribunais });
+			else
+				await api.post('djen/monitoramentos', {
+					tipo: 'parte',
+					valor: monitorando.nome,
+					tribunais
+				});
 			toast.success(`${monitorando.nome} passa a ser monitorado no DJEN`);
 			monitorando = null;
 			await carregar();

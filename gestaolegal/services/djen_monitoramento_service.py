@@ -12,6 +12,7 @@ from gestaolegal.exceptions import (
     ValidationException,
     NotFoundException,
     BusinessLogicException,
+    ConflictException,
 )
 from gestaolegal.utils.cnj import normalizar_cnj
 from gestaolegal.utils.request_context import RequestContext
@@ -82,9 +83,13 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             per_page = min(100, max(1, int(filtros.get("per_page", 20))))
         except (ValueError, TypeError):
             raise ValidationException("Página inválida")
+        # `valor`: o item exato, com a normalização do cadastro (reconhecer o já monitorado).
+        valor = filtros.get("valor") or None
+        if valor is not None:
+            tipo, valor = self.normalizar(dict(tipo=tipo, valor=valor))
         self.reconciliar_processos()
         rows, total, contagem = self.monitores_visiveis(
-            RequestContext.get_unidades_visiveis(), tipo, ativo, page, per_page
+            RequestContext.get_unidades_visiveis(), tipo, ativo, page, per_page, valor
         )
         resultado = []
         tipos = ("oab", "parte", "processo")
@@ -146,16 +151,24 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
         if tipo != "parte":
             tribunais = []
         self.travar_monitores()
-        self._inserir(
-            dict(
-                tipo=tipo,
-                valor=valor,
-                unidade_id=unidade,
-                tribunais=tribunais,
-                criado_em=agora_utc(),
+        existente = self.monitor_da_unidade(tipo, valor, unidade)
+        # Incluir não altera um item existente: pausa e tribunais mudam pelas ações dele.
+        if existente and not existente["removido"]:
+            raise ConflictException(
+                "Já monitorado nesta unidade", details=dict(id=existente["id"])
             )
-        )
-        self.reativar(tipo, valor, unidade, tribunais)
+        if existente:
+            self.reativar(tipo, valor, unidade, tribunais)
+        else:
+            self._inserir(
+                dict(
+                    tipo=tipo,
+                    valor=valor,
+                    unidade_id=unidade,
+                    tribunais=tribunais,
+                    criado_em=agora_utc(),
+                )
+            )
         self.session.commit()
         return self.listar(user, dict(tipo=tipo))
 
@@ -166,9 +179,17 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
             raise NotFoundException(resource="Monitoramento", resource_id=id)
         if not remover and not isinstance(corpo.get("ativo"), bool):
             raise ValidationException("Informe se o monitoramento está ativo")
-        self.mudar_monitor(
-            id, ativo=False if remover else corpo["ativo"], removido=remover
-        )
+        valores = dict(ativo=False if remover else corpo["ativo"], removido=remover)
+        # Retomar um nome pode trocar os tribunais (página da parte).
+        if not remover and row["tipo"] == "parte" and "tribunais" in corpo:
+            valores["tribunais"] = self.djen._parametros_busca(
+                ["validar"], hoje_brasilia(), hoje_brasilia(), corpo["tribunais"]
+            )[3]
+            if not valores["tribunais"]:
+                raise ValidationException(
+                    "Selecione ao menos um tribunal para monitorar o nome"
+                )
+        self.mudar_monitor(id, **valores)
         self.session.commit()
 
     def _preparar(

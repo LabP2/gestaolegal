@@ -21,6 +21,7 @@
 	import AjudaBotao from '#lib/components/djen/ajuda-botao.svelte';
 	import { MAX_TRIBUNAIS } from '#lib/utils/tribunais-djen.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
+	import { ApiException } from '#lib/types/api-response.ts';
 	import {
 		buscarPorJanelas,
 		erroPeriodoBusca,
@@ -98,7 +99,8 @@
 		de?: string;
 		ate?: string;
 	};
-	type Resumo = ResumoBusca & Pedido & { repeticao: boolean; monitorado?: 'ja' | 'adicionado' };
+	type Resumo = ResumoBusca &
+		Pedido & { repeticao: boolean; monitorado?: 'ja' | 'adicionado' | 'incerto' };
 	let resumo = $state<Resumo | null>(null);
 	// "Buscar agora" de um item monitorado chega pela URL, já preenchido.
 	// Só uma navegação nova (outra URL) refaz o formulário: o refresh de dados,
@@ -111,19 +113,10 @@
 		tribunais = p.getAll('tribunal');
 		resumo = null;
 		tentouMonitorar = false;
+		erroValor = '';
 	});
 	const historico = $derived(tipo === 'processo' && modoProcesso === 'historico');
 	const erroPeriodo = $derived(historico ? '' : erroPeriodoBusca(de, ate));
-	// Aproxima a normalização da API para reconhecer na lista o item buscado.
-	function chaveItem(t: Tipo, v: string) {
-		if (t === 'processo') return v.replace(/\D/g, '');
-		if (t === 'oab')
-			return v
-				.toUpperCase()
-				.replace(/[\s.-]/g, '')
-				.replace(/^0+/, '');
-		return v.split(/\s+/).filter(Boolean).join(' ').toUpperCase();
-	}
 
 	// `repetir`: só as janelas que falharam na busca anterior, com o pedido dela.
 	async function buscar(event?: SubmitEvent, repetir?: [string, string][]) {
@@ -181,10 +174,7 @@
 				);
 			}
 			resumo = { ...total, ...p, repeticao: !!repetir };
-			const chave = chaveItem(p.tipo, p.valor);
-			const lista = await monitoresDoTipo(p.tipo).catch(() => []);
-			if (lista.some((m) => m.unidade_id === p.unidade_id && chaveItem(m.tipo, m.valor) === chave))
-				resumo.monitorado = 'ja';
+			void conferirMonitorado(resumo);
 			if (total.erro && total.encontradas === 0)
 				toast.error(
 					'Não foi possível consultar o DJEN. Tente novamente; o motivo está em Logs de varredura.'
@@ -203,8 +193,26 @@
 	let monitorando = $state(false);
 	let tribunaisMonitor = $state<string[]>([]);
 	let tentouMonitorar = $state(false);
+	// A API normaliza e procura o item na unidade da busca, não na ativa agora.
+	// Falha não é ausência: "incerto" mantém a inclusão, que a API recusa se já existir.
+	async function conferirMonitorado(r: Resumo) {
+		if (r.unidade_id === undefined) return;
+		const q = new URLSearchParams({ tipo: r.tipo, valor: r.valor, per_page: '1' });
+		try {
+			const pagina = await api.get<PaginaMonitoramentos>(`djen/monitoramentos?${q}`, {
+				headers: { 'X-Unidade-Id': String(r.unidade_id) }
+			});
+			if (pagina.total) r.monitorado ??= 'ja';
+		} catch {
+			r.monitorado ??= 'incerto';
+		}
+	}
 	async function monitorarResumo(r: Resumo, lista: string[]) {
-		if (await monitorar(r, lista)) r.monitorado = 'adicionado';
+		const res = await monitorar(r, lista);
+		if (res === 'ok' || res === 'ja') {
+			r.monitorado = res === 'ok' ? 'adicionado' : 'ja';
+			monitorando = false;
+		}
 	}
 	function pedirMonitoramento(r: Resumo) {
 		if (r.tipo !== 'parte') return monitorarResumo(r, []);
@@ -212,27 +220,37 @@
 		tentouMonitorar = false;
 		monitorando = true;
 	}
-	async function monitorar(r: Pick<Pedido, 'tipo' | 'valor' | 'unidade_id'>, lista: string[]) {
+	// 'ja': a API recusou porque o item já existe na unidade (ativo ou pausado).
+	let erroInclusao = '';
+	async function monitorar(
+		r: Pick<Pedido, 'tipo' | 'valor' | 'unidade_id'>,
+		lista: string[]
+	): Promise<'ok' | 'ja' | 'erro'> {
 		if (r.tipo === 'parte' && !lista.length) {
 			tentouMonitorar = true;
-			return false;
+			return 'erro';
 		}
 		ocupado = true;
 		try {
-			await api.post('djen/monitoramentos', {
-				tipo: r.tipo,
-				valor: r.valor,
-				tribunais: lista,
-				...(r.unidade_id === undefined ? {} : { unidade_id: r.unidade_id })
-			});
+			try {
+				await api.post('djen/monitoramentos', {
+					tipo: r.tipo,
+					valor: r.valor,
+					tribunais: lista,
+					...(r.unidade_id === undefined ? {} : { unidade_id: r.unidade_id })
+				});
+			} catch (e) {
+				erroInclusao = mensagemDeErro(e, 'Não foi possível monitorar');
+				toast.error(erroInclusao);
+				return e instanceof ApiException && e.statusCode === 409 ? 'ja' : 'erro';
+			}
 			toast.success(`${formatarCnj(r.valor)} passa a ser monitorado no DJEN`);
-			monitorando = false;
 			tentouMonitorar = false;
-			await refreshAll();
-			return true;
-		} catch (e) {
-			toast.error(mensagemDeErro(e, 'Não foi possível monitorar'));
-			return false;
+			// A gravação já valeu: falha aqui é só da lista na tela.
+			await refreshAll().catch(() =>
+				toast.error('Incluído, mas a lista não foi atualizada. Recarregue a página.')
+			);
+			return 'ok';
 		} finally {
 			ocupado = false;
 		}
@@ -240,23 +258,32 @@
 
 	// --- Monitorados ---------------------------------------------------------
 	// Inclusão avulsa (sem parte vinculada) na unidade ativa, com o formulário da busca.
+	let adicionando = $state(false);
+	let erroValor = $state('');
 	async function adicionar(event: SubmitEvent) {
 		event.preventDefault();
-		const ativa = $unidadeAtiva;
-		if (ocupado || !valor.trim() || typeof ativa !== 'number') return;
-		const lista = tipo === 'parte' ? tribunais : [];
-		if (await monitorar({ tipo, valor: valor.trim(), unidade_id: ativa }, lista)) valor = '';
+		const [ativa, bruto, t] = [$unidadeAtiva, valor, tipo];
+		if (ocupado || !bruto.trim() || typeof ativa !== 'number') return;
+		erroValor = '';
+		adicionando = true;
+		const lista = t === 'parte' ? [...tribunais] : [];
+		const res = await monitorar({ tipo: t, valor: bruto.trim(), unidade_id: ativa }, lista);
+		adicionando = false;
+		// O que foi digitado durante o envio, ou em outro tipo, fica onde está.
+		if (valor !== bruto || tipo !== t) return;
+		if (res === 'ok') valor = '';
+		else if (t !== 'parte' || lista.length) erroValor = erroInclusao;
 	}
 	const itens = $derived(data.monitoramentos.items);
 	const totalAtivos = $derived(data.monitoramentos.ativos[tipo] ?? 0);
 	let loteDe = $state(new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA'));
 	let loteAte = $state(new Date().toLocaleDateString('en-CA'));
-	// Cobre todos os itens do tipo (ativos e pausados, ou só ativos), não só a página exibida.
-	async function monitoresDoTipo(t: Tipo, soAtivos = false) {
+	// Cobre todos os itens ativos do tipo, não só a página exibida.
+	async function ativosDoTipo() {
 		const lista: Monitoramento[] = [];
 		for (let pagina = 1; ; pagina++) {
 			const r = await api.get<PaginaMonitoramentos>(
-				`djen/monitoramentos?tipo=${t}${soAtivos ? '&ativo=true' : ''}&per_page=100&page=${pagina}`
+				`djen/monitoramentos?tipo=${tipo}&ativo=true&per_page=100&page=${pagina}`
 			);
 			lista.push(...r.items);
 			if (!r.items.length || pagina * r.per_page >= r.total) return lista;
@@ -275,7 +302,7 @@
 		const [de, ate] = [loteDe, loteAte];
 		let fila: Monitoramento[];
 		try {
-			fila = await monitoresDoTipo(tipo, true);
+			fila = await ativosDoTipo();
 		} catch (e) {
 			toast.error(mensagemDeErro(e, 'Não foi possível carregar os itens ativos'));
 			ocupado = false;
@@ -580,14 +607,16 @@
 							>
 								Ver no acervo
 							</a>{/if}
-						{#if r.monitorado}<a
+						{#if r.monitorado === 'ja' || r.monitorado === 'adicionado'}<a
 								class={buttonVariants({ variant: 'outline', size: 'sm' })}
 								href={urlCom({ aba: 'monitorados', tipo: r.tipo })}
 								data-sveltekit-preload-data="off"
 								onclick={() => r.unidade_id !== undefined && definirUnidadeAtiva(r.unidade_id)}
 							>
 								{r.monitorado === 'ja' ? 'Já monitorado' : 'Adicionado ao monitoramento'} · ver em Monitorados
-							</a>{:else}<Button
+							</a>{:else}{#if r.monitorado === 'incerto'}<span class="text-muted-foreground">
+									Não foi possível conferir se já é monitorado.
+								</span>{/if}<Button
 								type="button"
 								size="sm"
 								variant="outline"
@@ -611,6 +640,7 @@
 		<form
 			class="space-y-3 rounded-lg border bg-card p-6"
 			aria-label="Adicionar ao monitoramento"
+			aria-busy={adicionando}
 			onsubmit={adicionar}
 		>
 			<div class="flex flex-wrap items-end gap-3">
@@ -621,8 +651,14 @@
 					<Input
 						id="novo-valor"
 						maxlength={tipo === 'parte' ? 150 : undefined}
+						aria-invalid={!!erroValor || undefined}
+						aria-describedby={erroValor ? 'novo-valor-erro' : undefined}
 						bind:value={
-							() => valor, (v: string) => (valor = tipo === 'processo' ? mascararCnjParcial(v) : v)
+							() => valor,
+							(v: string) => {
+								valor = tipo === 'processo' ? mascararCnjParcial(v) : v;
+								erroValor = '';
+							}
 						}
 						placeholder={tipo === 'oab'
 							? '123456/MG'
@@ -643,9 +679,13 @@
 					erroTribunais={tentouMonitorar && !tribunais.length}
 				/>
 				<Button type="submit" disabled={ocupado || !valor.trim()} {...$soConsulta}>
-					Adicionar ao monitoramento
+					{adicionando ? 'Adicionando…' : 'Adicionar ao monitoramento'}
 				</Button>
 			</div>
+			{#if erroValor}<p id="novo-valor-erro" role="alert" class="text-sm text-destructive">
+					{erroValor}
+				</p>{/if}
+			<p class="sr-only" role="status">{adicionando ? 'Adicionando ao monitoramento' : ''}</p>
 			<p class="text-xs text-muted-foreground">
 				{$unidadeAtiva === TODAS
 					? 'Escolha uma unidade em “Unidade ativa” para adicionar.'
@@ -744,8 +784,8 @@
 						</Button>
 					</div>
 				</div>{:else}<p class="text-muted-foreground">
-					Nada monitorado deste tipo. Adicione acima ou use “Monitorar” no resultado de “Buscar
-					agora”.
+					Nada monitorado deste tipo. Adicione acima ou use “Adicionar ao monitoramento” no
+					resultado de “Buscar agora”.
 				</p>{/each}
 			{#if data.monitoramentos.total > data.monitoramentos.per_page}<Paginacao
 					total={data.monitoramentos.total}

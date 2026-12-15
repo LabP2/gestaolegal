@@ -734,3 +734,85 @@ def test_captura_real_substitui_origem_estimada(client, auth_headers, transporte
     assert client.post(BASE + "/buscar", headers=auth_headers, json=buscar).status_code == 200
     [linha] = _linhas(o)
     assert (linha["estimada"], linha["automatica"]) == (False, False)
+
+
+def _monitor(client, h, tipo, valor, unidade):
+    """O monitor pelo filtro `valor` (normalização do servidor), na unidade dada."""
+    res = client.get(
+        BASE,
+        headers={**h, "X-Unidade-Id": str(unidade)},
+        query_string={"tipo": tipo, "valor": valor},
+    )
+    assert res.status_code == 200, res.json
+    return res.json["data"]["items"]
+
+
+@pytest.mark.parametrize("ativo", [True, False])
+def test_incluir_existente_recusa_sem_alterar_pausa_nem_tribunais(
+    client, auth_headers, ativo
+):
+    """Incluir de novo (grafia equivalente) não reativa nem troca tribunais em silêncio."""
+    from .conftest import UNIDADE_BH
+
+    valor = f"Maria Inclusao {'Ativa' if ativo else 'Pausada'}"
+    item = cadastrar(
+        client, auth_headers, "parte", valor.upper(),
+        tribunais=["TJMG", "TRF6"], unidade_id=UNIDADE_BH,
+    )
+    if not ativo:
+        client.patch(f"{BASE}/{item['id']}", headers=auth_headers, json={"ativo": False})
+    res = client.post(
+        BASE,
+        headers=auth_headers,
+        json={"tipo": "parte", "valor": f"  {valor.lower()}  ", "tribunais": ["TJMG"],
+              "unidade_id": UNIDADE_BH},
+    )
+    assert res.status_code == 409, res.json
+    assert res.json["error"]["message"] == "Já monitorado nesta unidade"
+    [depois] = _monitor(client, auth_headers, "parte", valor, UNIDADE_BH)
+    assert depois["id"] == item["id"]
+    assert depois["ativo"] is ativo
+    assert depois["tribunais"] == ["TJMG", "TRF6"]
+
+
+def test_incluir_removido_reativa_e_outra_unidade_inclui(client, auth_headers):
+    from .conftest import UNIDADE_BH, UNIDADE_NL
+
+    item = cadastrar(client, auth_headers, "oab", "765432/MG", unidade_id=UNIDADE_BH)
+    client.delete(f"{BASE}/{item['id']}", headers=auth_headers)
+    assert _monitor(client, auth_headers, "oab", "765432/MG", UNIDADE_BH) == []
+    novo = cadastrar(client, auth_headers, "oab", "765432/MG", unidade_id=UNIDADE_BH)
+    assert novo["id"] == item["id"] and novo["ativo"] is True
+    # O mesmo item em outra unidade é outro monitor.
+    outro = cadastrar(client, auth_headers, "oab", "765432/MG", unidade_id=UNIDADE_NL)
+    assert outro["id"] != item["id"]
+
+
+def test_listagem_por_valor_usa_normalizacao_do_servidor(client, auth_headers):
+    from .conftest import UNIDADE_BH, UNIDADE_NL
+
+    numero = numero_cnj_novo()
+    cadastrar(client, auth_headers, "processo", numero, unidade_id=UNIDADE_BH)
+    cadastrar(client, auth_headers, "oab", "4321/MG", unidade_id=UNIDADE_BH)
+    mascarado = f"{numero[:7]}-{numero[7:9]}.{numero[9:13]}.{numero[13]}.{numero[14:16]}.{numero[16:]}"
+    for entrada in (numero, mascarado):
+        assert [i["valor"] for i in _monitor(client, auth_headers, "processo", entrada, UNIDADE_BH)] == [numero]
+    assert _monitor(client, auth_headers, "processo", numero, UNIDADE_NL) == []
+    for entrada in ("0004321/MG", "4.321/mg", " 4321 / MG "):
+        assert [i["valor"] for i in _monitor(client, auth_headers, "oab", entrada, UNIDADE_BH)] == ["4321/MG"]
+    # Entrada que o cadastro recusa não é reconhecida como monitorada.
+    for tipo, entrada in (("oab", "4321/M.G"), ("oab", "4321/XX"), ("processo", numero[:-1])):
+        res = client.get(BASE, headers=auth_headers, query_string={"tipo": tipo, "valor": entrada})
+        assert res.status_code == 400, (tipo, entrada)
+
+
+def test_retomar_nome_pode_trocar_tribunais(client, auth_headers):
+    item = cadastrar(client, auth_headers, "parte", "NOME RETOMADO", tribunais=["TJMG"])
+    url = f"{BASE}/{item['id']}"
+    client.patch(url, headers=auth_headers, json={"ativo": False})
+    res = client.patch(url, headers=auth_headers, json={"ativo": True, "tribunais": []})
+    assert res.status_code == 400
+    res = client.patch(url, headers=auth_headers, json={"ativo": True, "tribunais": ["trf6"]})
+    assert res.status_code == 200, res.json
+    [depois] = _monitor(client, auth_headers, "parte", "nome retomado", 1)
+    assert depois["ativo"] is True and depois["tribunais"] == ["TRF6"]

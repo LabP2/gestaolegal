@@ -47,9 +47,10 @@ function cabecalhosDaApi(headers: Headers): Headers {
 
 	// A API exige a unidade ativa em quase toda rota; as poucas que não exigem
 	// (auth/*, user/me, user/opcoes, unidades do seletor) ignoram o header.
+	// Quem passa o header fixa a unidade (ex.: a da busca), mesmo após trocar a ativa.
 	const unidadeId = unidadeAtivaId();
 
-	if (unidadeId !== null) {
+	if (unidadeId !== null && !headers.has('X-Unidade-Id')) {
 		headers.set('X-Unidade-Id', String(unidadeId));
 	}
 	return headers;
