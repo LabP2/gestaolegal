@@ -191,7 +191,9 @@ class DjenMonitoramentoRepository(BaseRepository):
             )
         ).all()
 
-    def monitores_visiveis(self, unidades, tipo=None, ativo=None, page=1, per_page=20):
+    def monitores_visiveis(
+        self, unidades, tipo=None, ativo=None, page=1, per_page=20, valor=None
+    ):
         """Página de monitores das `unidades`, total filtrado e contagem por tipo/ativo.
 
         `unidades` vem de `RequestContext.get_unidades_visiveis()`: a ativa, ou
@@ -226,6 +228,8 @@ class DjenMonitoramentoRepository(BaseRepository):
             stmt = stmt.where(m.c.tipo == tipo)
         if ativo is not None:
             stmt = stmt.where(m.c.ativo.is_(ativo))
+        if valor is not None:
+            stmt = stmt.where(m.c.valor == valor)
         total = self.session.execute(
             select(func.count()).select_from(stmt.subquery())
         ).scalar()
@@ -293,6 +297,16 @@ class DjenMonitoramentoRepository(BaseRepository):
         self.session.execute(
             self.escopo(select(u.c.id).order_by(u.c.id), u).with_for_update()
         ).all()
+
+    def monitor_da_unidade(self, tipo, valor, unidade):
+        """O monitor deste item na unidade, inclusive removido. Pede `travar_monitores` antes."""
+        stmt = self.escopo(
+            select(m.c.id, m.c.removido).where(
+                m.c.tipo == tipo, m.c.valor == valor, m.c.unidade_id == unidade
+            ),
+            m,
+        )
+        return self.session.execute(stmt.with_for_update()).mappings().first()
 
     def monitores_do_nome(self, valor):
         """Monitores por nome não removidos (ativos ou pausados) com esta
