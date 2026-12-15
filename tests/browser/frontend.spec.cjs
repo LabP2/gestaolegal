@@ -930,6 +930,24 @@ test('DJEN: filtro Não analisado não derruba a página de publicações', asyn
   expect(state.errors).toEqual([]);
 });
 
+test('DJEN: etiqueta de origem longa quebra linha e não invade a coluna vizinha', async ({ page }) => {
+  const state = await acervoSetup(page);
+  const nome = 'MAGNÍFICO REITOR DA UNIVERSIDADE FEDERAL DE MINAS GERAIS';
+  state.items[0].origens = [{ tipo: 'nome', valor: nome, automatica: true }];
+  state.items[0].partes = [`${nome} - UNIVERSIDADE FEDERAL DE MINAS GERAIS`];
+  for (const width of [1280, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/djen');
+    const etiqueta = page.getByLabel('Origem da publicação').first().getByText(`Nome: ${nome}`);
+    await expect(etiqueta).toBeVisible();
+    // A etiqueta cabe na própria célula, nas duas bordas, em desktop e no card estreito.
+    const [caixa, celula] = await etiqueta.evaluate(el => [el.getBoundingClientRect(), el.closest('td').getBoundingClientRect()].map(r => ({ left: r.left, right: r.right })));
+    expect(caixa.left, `largura ${width}`).toBeGreaterThanOrEqual(celula.left);
+    expect(caixa.right, `largura ${width}`).toBeLessThanOrEqual(celula.right);
+  }
+  expect(state.errors).toEqual([]);
+});
+
 test('DJEN: busca e monitoramento busca, monitora, pausa e navega pelas abas', async ({ page }) => {
   await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   let items = [];

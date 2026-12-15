@@ -21,7 +21,7 @@
 		{#each origens as origem}
 			<Badge
 				variant="outline"
-				class={`rounded-full px-3 py-1 ${origem.estimada ? 'border-dashed text-muted-foreground' : ''}`}
+				class={`max-w-full rounded-2xl px-3 py-1 text-left break-words whitespace-normal ${origem.estimada ? 'border-dashed text-muted-foreground' : ''}`}
 				title={origem.estimada
 					? 'Origem estimada: deduzida das partes, advogados e número do processo, para publicação anterior ao registro da origem'
 					: origem.automatica
