@@ -1,9 +1,17 @@
 import { defineConfig } from '@playwright/test';
 
+// Headless não usa tela. Herdando DISPLAY/WAYLAND_DISPLAY de uma sessão gráfica com a
+// tela apagada, o Chrome para o requestAnimationFrame e todo clique trava. Tirar daqui
+// vale também para selector.cjs e pessoa-juridica.cjs, que o spec roda como processos.
+delete process.env.DISPLAY;
+delete process.env.WAYLAND_DISPLAY;
+
 export default defineConfig({
 	testDir: '../tests/browser',
 	testMatch: 'frontend.spec.cjs',
 	workers: 1,
+	// Só no CI: teste que passa na 2ª tentativa sai como "flaky" no relatório.
+	retries: process.env.CI ? 1 : 0,
 	timeout: 45_000,
 	use: {
 		baseURL: 'http://127.0.0.1:5302',

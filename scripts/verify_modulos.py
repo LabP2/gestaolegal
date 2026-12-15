@@ -73,7 +73,7 @@ MODULOS = {
     "nucleo": {
         "caminhos": (
             r"tenant|jwt|request_context|transaction|static_block|ambiente|tempo|mail|search|referencias|"
-            r"todas_unidades|tests/config/|fk_composta|seed|reset_demo|producao"
+            r"todas_unidades|tests/config/|fk_composta|seed|reset_demo|producao|verify_modulos"
         ),
         "navegador": (
             r"API:|valor legado|navegação SPA|403 preserva|#326 (descartar|sair|rascunho|F4)|helper voltar|"
@@ -85,9 +85,9 @@ MODULOS = {
 # Alteração aqui roda a verificação completa (vence o mapa dos módulos).
 COMPARTILHADO = [
     r"^gestaolegal/database/",  # tables, sessão, guarda de tenant
-    r"^gestaolegal/models/(base_model|__init__)\.py$",
+    r"^gestaolegal/models/(base_model|__init__|user|endereco)\.py$",  # user/endereco compõem os demais
     r"^migrations/",
-    r"^gestaolegal/utils/(api_decorators|jwt_auth|request_context|api_response|error_handlers|dataclass_utils|json_encoder)\.py$",
+    r"^gestaolegal/utils/",  # decorators, JWT, request_context, tempo, cpf...
     r"^gestaolegal/controllers/auth_controller\.py$",
     r"^gestaolegal/repositories/(repository|tenant_repository)\.py$",
     r"^gestaolegal/(__init__|config|handlers|exceptions|cli)\.py$",
@@ -95,11 +95,13 @@ COMPARTILHADO = [
     r"^(pyproject\.toml|uv\.lock|Makefile)$",
     r"^web/package(-lock)?\.json$",
     r"^\.github/|Dockerfile|^docker-compose|^scripts/verify_modulos\.py$",
-    r"^tests/(__init__|office_fixtures)\.py$|conftest\.py$",
+    r"^tests/(.*/)?(?!test_)[^/]+\.py$|^tests/fixtures/",  # conftest e helpers de teste
+    r"^(?!tests/)(.*/)?test_[^/]*\.py$",  # pytest só coleta tests/: teste fora dali não roda
     r"^web/src/lib/[^/]+\.ts$",  # api-client, navegacao, utils...
+    r"^web/src/lib/components/[^/]+\.svelte$",  # componentes do topo: layout, menus, seletores reusados
     r"^web/src/lib/(stores|hooks|server|components/(ui|forms)|forms/[^/]+$)",
-    r"^web/src/lib/utils/(index|permissoes|rascunho|erros|rotas|object|date)\.ts$",
-    r"^web/src/lib/types/(index|api-response|paginated)\.ts$",
+    r"^web/src/lib/(utils|constants)/",
+    r"^web/src/lib/types/(index|api-response|paginated|user|unidade|endereco|tenant|ambiente)\.ts$",
     r"^web/src/(app\.|routes/(\(dashboard\)/)?\+layout)",
     r"^web/(svelte|vite|playwright)\.config|^web/tsconfig",
 ]
@@ -121,10 +123,21 @@ def testes_pytest() -> list[str]:
 
 
 def testes_navegador() -> list[tuple[int, str]]:
-    """(linha, título) de cada teste do spec, na ordem do arquivo."""
-    lista = json.loads(sh(["npx", "playwright", "test", "--list", "--reporter=json"], RAIZ / "web", saida=True))
-    specs = [s for suite in lista["suites"] for s in suite["specs"]]
-    return sorted((s["line"], s["title"]) for s in specs)
+    """(linha, título) de cada teste do spec, na ordem do arquivo.
+
+    O título inclui os `describe` (separados por espaço), como no `--grep`.
+    """
+    return titulos_do_json(json.loads(sh(["npx", "playwright", "test", "--list", "--reporter=json"], RAIZ / "web", saida=True)))
+
+
+def titulos_do_json(lista: dict) -> list[tuple[int, str]]:
+    def percorrer(suite: dict, prefixo: list[str]) -> list[tuple[int, str]]:
+        return [(s["line"], " ".join([*prefixo, s["title"]])) for s in suite.get("specs", [])] + [
+            t for filha in suite.get("suites", []) for t in percorrer(filha, [*prefixo, filha["title"]])
+        ]
+
+    # A suíte de topo é o arquivo; o título dela não entra (o grep já o fixa).
+    return sorted(t for arquivo in lista["suites"] for t in percorrer(arquivo, []))
 
 
 def casa_navegador(modulo: str, titulo: str) -> bool:
@@ -161,25 +174,48 @@ def base_master() -> str:
     return sh(["git", "merge-base", ref, "HEAD"], saida=True).strip()
 
 
+def corpos_dos_testes(linhas: list[str], testes: list[tuple[int, str]]) -> dict[int, int]:
+    """Início -> fim de cada teste: o primeiro `});` com o recuo da linha de abertura."""
+    corpos = {}
+    for inicio in sorted({n for n, _ in testes}):
+        recuo = re.escape(re.match(r"\s*", linhas[inicio - 1]).group(0))
+        fim = next((j for j in range(inicio, len(linhas) + 1) if re.match(recuo + r"\}\)\)?;?\s*$", linhas[j - 1])), None)
+        if fim is None:
+            return {}
+        corpos[inicio] = fim
+    return corpos
+
+
 def modulos_do_spec(base: str, testes: list[tuple[int, str]]) -> set[str] | None:
-    """Módulos dos testes do spec tocados pelo diff; None se tocou o topo (helpers comuns)."""
-    diff = sh(["git", "diff", "-U0", base, "--", SPEC], saida=True)
-    linhas = [int(m.group(1)) for m in re.finditer(r"^@@ -\S+ \+(\d+)", diff, re.M)]
-    if not testes or any(n < testes[0][0] for n in linhas):
+    diff = sh(["git", "diff", "-U0", "--no-renames", base, "--", SPEC], saida=True)
+    return modulos_do_diff(diff, (RAIZ / SPEC).read_text(), testes)
+
+
+def modulos_do_diff(diff: str, texto: str, testes: list[tuple[int, str]]) -> set[str] | None:
+    """Módulos dos testes do spec tocados pelo diff (`git diff -U0`).
+
+    None (verificação completa) se alguma linha alterada cair fora do corpo de um
+    teste: helpers e dados podem servir a qualquer teste do arquivo.
+    """
+    if not testes:
+        return None
+    corpos = corpos_dos_testes(texto.split("\n"), testes)
+    if not corpos:
         return None
     titulos = set()
-    for n in linhas:
-        antes = [t for t in testes if t[0] <= n]
-        depois = [t for t in testes if t[0] > n]
-        # Linha entre testes pode ser de helper do teste seguinte: leva os dois.
-        titulos |= {antes[-1][1]} | ({depois[0][1]} if depois else set())
+    for m in re.finditer(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", diff, re.M):
+        inicio, qtd = int(m.group(1)), int(m.group(2) or 1)
+        # Remoção pura (qtd 0) acontece entre as linhas `inicio` e `inicio + 1`.
+        for n in range(inicio, inicio + max(qtd, 1)):
+            dono = [i for i, f in corpos.items() if i <= n <= f]
+            if not dono:
+                return None
+            titulos |= {t for i, t in testes if i == dono[0]}  # parametrizados dividem a linha
     return {m for t in titulos for m in MODULOS if casa_navegador(m, t)}
 
 
-def alterados(testes: list[tuple[int, str]]) -> None:
-    base = base_master()
-    arquivos = set(sh(["git", "diff", "--name-only", base], saida=True).split())
-    arquivos |= set(sh(["git", "ls-files", "--others", "--exclude-standard"], saida=True).split())
+def classificar(arquivos: set[str], modulos_spec) -> tuple[set[str], list[str]]:
+    """Módulos dos arquivos alterados e, se houver, os motivos para o completo."""
     modulos: set[str] = set()
     completo = []
     for arq in sorted(arquivos):
@@ -189,15 +225,25 @@ def alterados(testes: list[tuple[int, str]]) -> None:
             completo.append(f"{arq} (compartilhado)")
             continue
         if arq == SPEC:
-            do_spec = modulos_do_spec(base, testes)
+            do_spec = modulos_spec()
             if do_spec is None:
-                completo.append(f"{arq} (helpers do topo)")
+                completo.append(f"{arq} (fora do corpo de um teste)")
             modulos |= do_spec or set()
             continue
         deste = {m for m, d in MODULOS.items() if re.search(d["caminhos"], arq)}
         if not deste:
             completo.append(f"{arq} (sem módulo)")
         modulos |= deste
+    return modulos, completo
+
+
+def alterados(testes: list[tuple[int, str]]) -> None:
+    base = base_master()
+    # --no-renames: renomeação vira remoção + criação, e os dois caminhos contam.
+    arquivos = set(sh(["git", "diff", "--name-only", "-z", "--no-renames", base], saida=True).split("\0"))
+    arquivos |= set(sh(["git", "ls-files", "-z", "--others", "--exclude-standard"], saida=True).split("\0"))
+    arquivos.discard("")
+    modulos, completo = classificar(arquivos, lambda: modulos_do_spec(base, testes))
 
     lint_typecheck()
     if completo:

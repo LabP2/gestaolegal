@@ -386,8 +386,10 @@ a entrar antes da release.
    Como commits com `[ci-local]` pulam a suíte no GitHub, rode-a inteira sobre
    a master antes de cada deploy: `gh workflow run build_image.yml --ref master`
    e espere o verde (`gh run watch`). Ver CLAUDE.md, "CI e `[ci-local]`".
-   Rode também, na sua máquina, o `make verify` completo e o Playwright inteiro
-   (`cd web && npm test`); os alvos `make verify-<módulo>` são para o dia a dia.
+   Essa execução cobre o pytest inteiro e o Playwright inteiro (jobs `test` e
+   `frontend`). Não cobre os testes MySQL de `tests/database/`, que exigem as
+   variáveis `*_MYSQL_TEST` e saem como *skipped*. Os alvos `make verify-<módulo>` e
+   `make verify-alterados` são para o dia a dia (ver CLAUDE.md, "Verificação").
 3. Crie a release `v3.5.<PR>` no commit desse merge, com as mudanças desde a
    release anterior e, se houver, as migrations e os cuidados para atualizar.
 4. Confira as imagens `3.5.<PR>` da API e do front no GHCR.
