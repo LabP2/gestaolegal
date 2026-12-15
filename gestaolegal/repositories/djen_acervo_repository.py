@@ -19,6 +19,7 @@ from gestaolegal.repositories.repository import BaseRepository
 from gestaolegal.repositories.djen_filtros import filtrar_identificacao
 from gestaolegal.utils.cnj import normalizar_cnj
 from gestaolegal.utils.tempo import agora_utc
+from gestaolegal.utils.texto import normalizar_chave
 
 
 class DjenAcervoRepository(BaseRepository):
@@ -358,6 +359,13 @@ class DjenAcervoRepository(BaseRepository):
 
         nomes = [d.get("nome", "") for item in itens for d in (item["destinatarios"] or [])]
         sugestoes = AtendidoRepository().sugerir_por_nomes(nomes, unidade)
+        from gestaolegal.repositories.parte_repository import PartesRepository
+
+        # Parte pela grafia monitorada que trouxe a publicação (variação da parte).
+        por_grafia = PartesRepository().por_variacao(
+            [x["valor"] for lista in origens.values() for x in lista if x["tipo"] == "nome"],
+            unidade,
+        )
         # Mesma regra do importar: um único processo ativo da unidade com o número.
         # Publicação capturada antes do cadastro do processo entra sem parte.
         cadastrados = set(
@@ -388,6 +396,15 @@ class DjenAcervoRepository(BaseRepository):
                 r for r in relacoes if r["id_publicacao"] == item["id"]
             ]
             item["origens"] = origens[item["id"]]
+            pela_origem = {}
+            for x in item["origens"]:
+                if x["tipo"] != "nome":
+                    continue
+                for parte in por_grafia.get(normalizar_chave(x["valor"]), []):
+                    # Uma origem registrada vence a estimada para a mesma parte.
+                    if parte["id_parte"] not in pela_origem or not x["estimada"]:
+                        pela_origem[parte["id_parte"]] = {**parte, "estimada": x["estimada"]}
+            item["partes_sugeridas"] = list(pela_origem.values())
             if contexto and item["contextos"]:
                 item["rotulo"] = item["contextos"][0]["rotulo"]
             operacional = operacoes.get(item["id"], {})

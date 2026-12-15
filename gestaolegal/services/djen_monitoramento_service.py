@@ -112,6 +112,20 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
                 row["ultimo_sucesso"].isoformat() if row["ultimo_sucesso"] else None
             )
             resultado.append(item)
+        # Monitor por nome: as partes que têm a grafia como variação.
+        from gestaolegal.repositories.parte_repository import PartesRepository
+        from gestaolegal.utils.texto import normalizar_chave
+
+        por_grafia = PartesRepository().por_variacao(
+            [i["valor"] for i in resultado if i["tipo"] == "parte"],
+            RequestContext.get_unidades_visiveis(),
+        )
+        for item in resultado:
+            if item["tipo"] == "parte":
+                item["partes"] = [
+                    {"id_parte": x["id_parte"], "nome": x["nome"]}
+                    for x in por_grafia.get(normalizar_chave(item["valor"]), [])
+                ]
         return dict(
             items=resultado,
             total=total,

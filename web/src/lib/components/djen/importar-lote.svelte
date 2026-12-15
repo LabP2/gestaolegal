@@ -12,6 +12,8 @@
 	import SeletorParte, {
 		chaveEscolha,
 		corpoParte,
+		faltaLado,
+		sugestoesParte,
 		type EscolhaParte
 	} from './seletor-parte.svelte';
 
@@ -54,13 +56,18 @@
 	let importando = $state(false);
 	const prontas = $derived(
 		linhas.filter(
-			(l) => !feitas.has(l.item.id_djen) && (existente(l.item) || l.escolha !== undefined)
+			(l) =>
+				!feitas.has(l.item.id_djen) &&
+				(existente(l.item) || (l.escolha !== undefined && !faltaLado(l.escolha)))
 		)
 	);
 	const pendentes = $derived(prontas.length);
 	const aguardando = $derived(
 		linhas.filter(
-			(l) => !feitas.has(l.item.id_djen) && !existente(l.item) && l.escolha === undefined
+			(l) =>
+				!feitas.has(l.item.id_djen) &&
+				!existente(l.item) &&
+				(l.escolha === undefined || faltaLado(l.escolha))
 		).length
 	);
 
@@ -135,24 +142,18 @@
 			}
 			lista = [...new Map(lista.map((item) => [item.id_djen, item])).values()];
 			// Sugestão só quando todas as publicações do processo apontam a mesma parte.
-			const porProcesso = new Map<string, Map<number, string>>();
-			for (const item of lista) {
-				const sugestoes = porProcesso.get(item.numero_processo) ?? new Map<number, string>();
-				for (const a of item.atendidos_sugeridos ?? []) sugestoes.set(a.id, a.nome);
-				porProcesso.set(item.numero_processo, sugestoes);
-			}
+			const porProcesso = new Map<string, AcervoItem[]>();
+			for (const item of lista)
+				porProcesso.set(item.numero_processo, [
+					...(porProcesso.get(item.numero_processo) ?? []),
+					item
+				]);
 			const abertas = lista.filter((item) => item.situacao !== 'vinculada');
 			ignoradas = lista.length - abertas.length;
-			linhas = abertas.map((item) => {
-				const sugestoes = [...(porProcesso.get(item.numero_processo) ?? [])];
-				return {
-					item,
-					escolha:
-						sugestoes.length === 1
-							? { id_parte: null, id_atendido: sugestoes[0][0], nome: sugestoes[0][1] }
-							: undefined
-				};
-			});
+			linhas = abertas.map((item) => ({
+				item,
+				escolha: sugestoesParte(porProcesso.get(item.numero_processo) ?? [item]).escolha
+			}));
 			quantidade = linhas.length;
 		} catch (e) {
 			erro = mensagemDeErro(
@@ -178,7 +179,9 @@
 				{ escolha: EscolhaParte | null; existente: boolean; ids: number[] }
 			>();
 			for (const l of prontas) {
-				const chave = existente(l.item) ? 'existente' : chaveEscolha(l.escolha);
+				const chave = existente(l.item)
+					? 'existente'
+					: `${chaveEscolha(l.escolha)}:${l.escolha?.lado ?? ''}`;
 				const grupo = grupos.get(chave) ?? {
 					escolha: l.escolha ?? null,
 					existente: existente(l.item),
@@ -327,7 +330,7 @@
 								valor={linha.escolha}
 								escolher={(e) => escolher(linha.item.numero_processo, e)}
 								rotulo={`Parte da publicação ${linha.item.id_djen}`}
-								sugeridos={linha.item.atendidos_sugeridos}
+								sugeridos={sugestoesParte([linha.item]).opcoes}
 								destinatarios={destinatarios(linha.item)}
 								{outras}
 								disabled={importando}

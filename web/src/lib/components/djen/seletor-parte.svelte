@@ -1,5 +1,6 @@
 <script lang="ts" module>
-	import type { ParteNovaInput } from '#lib/types/index.ts';
+	import type { LadoParte, ParteNovaInput } from '#lib/types/index.ts';
+	import type { AcervoItem } from '#lib/types/djen.ts';
 
 	/** Parte para importar uma publicação; `null` é "importar sem parte". */
 	export type EscolhaParte = {
@@ -12,7 +13,52 @@
 		temp?: number;
 		/** Nomes do destinatário no DJEN, gravados como variações da parte nova. */
 		variacoes?: string[];
+		/** Sugerida por uma origem deduzida, não registrada na captura. */
+		estimada?: boolean;
+		/** Parte sem atendido sugerida pela origem: o usuário escolhe o lado. */
+		escolherLado?: boolean;
+		lado?: LadoParte;
 	};
+
+	/** Parte escolhida, mas ainda sem o lado que precisa ser escolhido. */
+	export const faltaLado = (e: EscolhaParte | null | undefined) => !!e?.escolherLado && !e.lado;
+
+	/**
+	 * Sugestões para as publicações de um mesmo processo. Primeiro as partes cuja
+	 * variação é o nome monitorado que trouxe a publicação (inclusive sem atendido);
+	 * os atendidos pelos destinatários completam. Escolhe sozinho só com uma parte
+	 * pela origem ou, sem nenhuma, com um único atendido: homônimos ficam para o usuário.
+	 */
+	export function sugestoesParte(itens: AcervoItem[]) {
+		const origem = new Map<number, EscolhaParte>();
+		const atendidosDasPartes = new Set<number>();
+		for (const p of itens.flatMap((i) => i.partes_sugeridas ?? [])) {
+			const estimada = (origem.get(p.id_parte)?.estimada ?? true) && p.estimada;
+			// Adversária ou órgão público também chegam por aqui: o lado não é presumido.
+			const escolherLado = p.id_atendido === null;
+			origem.set(p.id_parte, {
+				id_parte: p.id_parte,
+				id_atendido: null,
+				nome: p.nome,
+				estimada,
+				escolherLado
+			});
+			if (p.id_atendido !== null) atendidosDasPartes.add(p.id_atendido);
+		}
+		const atendidos = new Map<number, EscolhaParte>();
+		for (const a of itens.flatMap((i) => i.atendidos_sugeridos ?? []))
+			if (!atendidosDasPartes.has(a.id))
+				atendidos.set(a.id, { id_parte: null, id_atendido: a.id, nome: a.nome });
+		const pelaOrigem = [...origem.values()];
+		const opcoes = [...pelaOrigem, ...atendidos.values()];
+		const escolha =
+			pelaOrigem.length === 1
+				? pelaOrigem[0]
+				: !pelaOrigem.length && opcoes.length === 1
+					? opcoes[0]
+					: undefined;
+		return { opcoes, escolha, pelaOrigem };
+	}
 
 	let ultimaTemp = 0;
 
@@ -31,8 +77,8 @@
 			: e.id_parte !== null
 				? { id_parte: e.id_parte }
 				: { id_atendido: e.id_atendido };
-		// shortcut: lado fixo até decidirem se a importação deixa escolher.
-		return { ...parte, lado: 'representado', sem_parte: false };
+		// shortcut: lado fixo, salvo na parte sem atendido sugerida pela origem.
+		return { ...parte, lado: e.lado ?? 'representado', sem_parte: false };
 	}
 </script>
 
@@ -42,7 +88,12 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
-	import { TIPO_PARTE_LABEL, type ParteCandidata, type TipoParte } from '#lib/types/index.ts';
+	import {
+		LADO_PARTE_LABEL,
+		TIPO_PARTE_LABEL,
+		type ParteCandidata,
+		type TipoParte
+	} from '#lib/types/index.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 
 	let {
@@ -58,7 +109,7 @@
 		valor: EscolhaParte | null | undefined;
 		escolher: (e: EscolhaParte | null) => void;
 		rotulo: string;
-		sugeridos?: { id: number; nome: string }[];
+		sugeridos?: EscolhaParte[];
 		destinatarios?: string[];
 		/** Partes escolhidas em outras publicações do mesmo lote. */
 		outras?: EscolhaParte[];
@@ -67,11 +118,7 @@
 
 	const TIPOS = Object.entries(TIPO_PARTE_LABEL) as [TipoParte, string][];
 	const opcoes = $derived.by(() => {
-		const todas: EscolhaParte[] = [
-			...sugeridos.map((a) => ({ id_parte: null, id_atendido: a.id, nome: a.nome })),
-			...outras,
-			...(valor ? [valor] : [])
-		];
+		const todas: EscolhaParte[] = [...sugeridos, ...outras, ...(valor ? [valor] : [])];
 		return [...new Map(todas.map((o) => [chaveEscolha(o), o])).values()];
 	});
 
@@ -165,7 +212,9 @@
 			<Select.Content>
 				<Select.Item value="sem_parte">Sem parte</Select.Item>
 				{#each opcoes as o (chaveEscolha(o))}
-					<Select.Item value={chaveEscolha(o)}>{o.nome}{o.nova ? ' (nova)' : ''}</Select.Item>
+					<Select.Item value={chaveEscolha(o)}>
+						{o.nome}{o.nova ? ' (nova)' : ''}{o.estimada ? ' (origem estimada)' : ''}
+					</Select.Item>
 				{/each}
 			</Select.Content>
 		</Select.Root>
@@ -295,6 +344,26 @@
 				</Button>
 			</div>
 		</form>
+	{/if}
+	{#if valor?.escolherLado}
+		<Select.Root
+			type="single"
+			value={valor.lado ?? ''}
+			onValueChange={(v) => escolher({ ...valor, lado: v as LadoParte })}
+			{disabled}
+		>
+			<Select.Trigger
+				class="w-full sm:w-72 {valor.lado ? '' : 'border-destructive'}"
+				aria-label={rotulo.replace(/^Parte da/, 'Lado na')}
+			>
+				{valor.lado ? LADO_PARTE_LABEL[valor.lado] : 'Escolha o lado'}
+			</Select.Trigger>
+			<Select.Content>
+				{#each Object.entries(LADO_PARTE_LABEL) as [v, r] (v)}
+					<Select.Item value={v}>{r}</Select.Item>
+				{/each}
+			</Select.Content>
+		</Select.Root>
 	{/if}
 	{#if erro}<p role="alert" class="text-sm text-destructive">{erro}</p>{/if}
 </div>

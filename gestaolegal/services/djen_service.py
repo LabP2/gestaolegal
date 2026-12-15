@@ -1108,7 +1108,8 @@ class DJENService:
             isinstance(id_parte, bool)
             or not isinstance(id_parte, int)
             or id_atendido is not None
-            or not PartesRepository().ids_existentes({id_parte})
+            # Parte com atendido de outra unidade não é oferecida nem aceita aqui.
+            or not PartesRepository().sugerivel(id_parte, unidade_id)
         ):
             raise ValidationException("Parte não encontrada", field="id_parte")
         # Parte cadastrada no modal: só nasce se a importação criar processo,
