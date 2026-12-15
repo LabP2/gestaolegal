@@ -14,6 +14,8 @@ export default defineConfig({
 	fullyParallel: true,
 	// Só no CI: teste que passa na 2ª tentativa sai como "flaky" no relatório.
 	retries: process.env.CI ? 1 : 0,
+	// test.only esquecido no CI reprova, em vez de rodar só o teste focado.
+	forbidOnly: !!process.env.CI,
 	timeout: 45_000,
 	use: {
 		baseURL: 'http://127.0.0.1:5302',

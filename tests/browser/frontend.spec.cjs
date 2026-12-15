@@ -796,14 +796,11 @@ for (const message of [
   });
 }
 
-// Resposta de POST djen/busca-parte/importar (ImportacaoBuscaParte em web/src/lib/types/djen.ts).
-let proximaParte = 900;
-function importacao(body) {
-  return { novas: body.ids.length, atualizadas: 0, vinculadas: body.ids.length, processos_criados: [],
-    nao_encontradas: [], id_parte: body.parte_nova ? proximaParte++ : null };
-}
-
 async function acervoSetup(page) {
+  // Resposta de POST djen/busca-parte/importar (ImportacaoBuscaParte em web/src/lib/types/djen.ts).
+  let proximaParte = 900;
+  const importacao = body => ({ novas: body.ids.length, atualizadas: 0, vinculadas: body.ids.length, processos_criados: [],
+    nao_encontradas: [], id_parte: body.parte_nova ? proximaParte++ : null });
   const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const items = [1, 2].map(id => ({ id, id_djen: 98000 + id, numero_processo: '00000000020268130001', data_disponibilizacao: '2026-11-05', sigla_tribunal: 'TJMG', nome_orgao: 'Vara fictícia', resumo: 'Prazo de quinze dias.', rotulo: 'nao_classificado', origem: 'captura', situacao: 'nao_importada', comunicacao_id: null, id_processo: null, id_caso: null }));
   const actions = [];
@@ -843,7 +840,7 @@ async function acervoSetup(page) {
     else data = { items: [], total: 0, page: 1, per_page: 20 };
     await route.fulfill({ json: { success: true, data } });
   });
-  return { ...state, actions, items };
+  return { ...state, actions, items, importacao };
 }
 
 test('DJEN: treino altera apenas rótulo e mantém decisão ao reabrir', async ({ page }) => {
@@ -2428,7 +2425,7 @@ test('DJEN lote sugerido: todo filtro pagina, divide lotes e retoma falha', asyn
       falhar=false;
       return route.fulfill({status:500,json:{success:false,error:{message:'Falha simulada'}}});
     }
-    return route.fulfill({json:{success:true,data:importacao(body)}});
+    return route.fulfill({json:{success:true,data:state.importacao(body)}});
   });
   await page.goto('/djen?nome_parte=UFMG&tribunal=TRT3&situacao=nao_importada');
   await page.getByRole('button',{name:'Importar',exact:true}).click();
@@ -2565,7 +2562,7 @@ test('DJEN lote: parte nova em mais de 100 publicações nasce uma vez e a retom
     const body=route.request().postDataJSON(); chamadas.push(body);
     if(chamadas.length===1||chamadas.length===3)
       return route.fulfill({status:500,json:{success:false,error:{message:'Falha simulada'}}});
-    return route.fulfill({json:{success:true,data:{...importacao(body),id_parte:body.parte_nova?901:null}}});
+    return route.fulfill({json:{success:true,data:{...state.importacao(body),id_parte:body.parte_nova?901:null}}});
   });
   await page.goto('/djen');
   await page.getByRole('button',{name:'Importar',exact:true}).click();
