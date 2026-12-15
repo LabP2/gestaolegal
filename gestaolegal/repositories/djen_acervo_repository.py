@@ -363,7 +363,8 @@ class DjenAcervoRepository(BaseRepository):
 
         # Parte pela grafia monitorada que trouxe a publicação (variação da parte).
         por_grafia = PartesRepository().por_variacao(
-            [x["valor"] for lista in origens.values() for x in lista if x["tipo"] == "nome"]
+            [x["valor"] for lista in origens.values() for x in lista if x["tipo"] == "nome"],
+            unidade,
         )
         # Mesma regra do importar: um único processo ativo da unidade com o número.
         # Publicação capturada antes do cadastro do processo entra sem parte.

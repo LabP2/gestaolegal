@@ -80,6 +80,21 @@ class PartesRepository(BaseRepository):
     def ids_existentes(self, ids: set[int]) -> set[int]:
         return self.ids_do_tenant(partes, ids)
 
+    @staticmethod
+    def _sugerivel(unidades: int | list[int]):
+        """Parte sem atendido ou com atendido das unidades: o que a busca e a
+        sugestão oferecem. Exige a junção de `_junta_atendido`."""
+        return partes.c.id_atendido.is_(None) | filtro_unidade(atendidos.c.unidade_id, unidades)
+
+    def sugerivel(self, id_parte: int, unidades: int | list[int]) -> bool:
+        stmt = self.escopo(
+            select(partes.c.id)
+            .select_from(self._junta_atendido())
+            .where(partes.c.id == id_parte, self._sugerivel(unidades)),
+            partes,
+        )
+        return self.session.execute(stmt).first() is not None
+
     def bloquear_atendido(self, id_atendido: int) -> dict[str, Any] | None:
         stmt = self.escopo(
             select(atendidos.c.id, atendidos.c.cnpj, atendidos.c.pj_constituida)
@@ -132,8 +147,8 @@ class PartesRepository(BaseRepository):
     def buscar(
         self, termo: str, unidades_visiveis: list[int], limite: int = 20
     ) -> list[dict[str, Any]]:
-        """Candidatas pelo nome ou variação (§3.5): partes do tenant inteiro e
-        atendidos ainda sem parte das unidades visíveis. Deduplica pela
+        """Candidatas pelo nome ou variação (§3.5): partes sem atendido ou com
+        atendido das unidades visíveis, e atendidos ainda sem parte delas. Deduplica pela
         identidade, nunca pelo nome."""
         padrao = f"%{termo}%"
         chave = f"%{normalizar_chave(termo)}%"
@@ -156,7 +171,11 @@ class PartesRepository(BaseRepository):
                 unidades.c.nome.label("unidade"),  # distingue homônimos de unidades diferentes
             )
             .select_from(self._junta_atendido().outerjoin(unidades, self._da_unidade()))
-            .where(partes.c.ativo.is_(True), or_(nome_projetado.ilike(padrao), variacao)),
+            .where(
+                partes.c.ativo.is_(True),
+                self._sugerivel(unidades_visiveis),
+                or_(nome_projetado.ilike(padrao), variacao),
+            ),
             partes,
         )
         sem_parte = self.escopo(
@@ -501,10 +520,12 @@ class PartesRepository(BaseRepository):
 
     # --- variações do nome ---------------------------------------------------
 
-    def por_variacao(self, grafias: list[str]) -> dict[str, list[dict[str, Any]]]:
-        """Partes ativas do tenant cuja variação ou nome principal é igual a cada
-        grafia, pela chave sem acento nem caixa (`normalizar_chave`). Homônimos
-        ficam todos."""
+    def por_variacao(
+        self, grafias: list[str], unidades: int | list[int]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Partes ativas sugeríveis nas unidades (`_sugerivel`) cuja variação ou
+        nome principal é igual a cada grafia, pela chave sem acento nem caixa
+        (`normalizar_chave`). Homônimos ficam todos."""
         chaves = {normalizar_chave(g) for g in grafias} - {""}
         resultado: dict[str, dict[int, dict[str, Any]]] = {c: {} for c in chaves}
         if not chaves:
@@ -520,7 +541,11 @@ class PartesRepository(BaseRepository):
                     )
                 )
             )
-            .where(parte_nomes.c.nome_normalizado.in_(chaves), partes.c.ativo.is_(True)),
+            .where(
+                parte_nomes.c.nome_normalizado.in_(chaves),
+                partes.c.ativo.is_(True),
+                self._sugerivel(unidades),
+            ),
             parte_nomes,
         )
         # O nome principal não tem coluna normalizada: o LIKE troca por "_" as
@@ -530,7 +555,11 @@ class PartesRepository(BaseRepository):
         pelo_nome = self.escopo(
             select(*colunas)
             .select_from(self._junta_atendido())
-            .where(partes.c.ativo.is_(True), or_(*(nome_projetado.like(x) for x in padroes))),
+            .where(
+                partes.c.ativo.is_(True),
+                self._sugerivel(unidades),
+                or_(*(nome_projetado.like(x) for x in padroes)),
+            ),
             partes,
         )
         linhas = [dict(r) for r in self.session.execute(pelas_variacoes).mappings()]

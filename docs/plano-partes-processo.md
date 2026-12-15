@@ -192,7 +192,11 @@ antes de criar:
 
 - busca em `UNION ALL` de dois ramos, filtrando na origem e paginando depois: (a) partes ligadas + atendidos do tenant ainda sem parte, pelo nome do atendido; (b) partes sem atendido, pelo nome local; mais `EXISTS` em `parte_nomes` para variações, sem multiplicar linhas;
 - deduplicação pela identidade (`id_parte` ou `id_atendido`), nunca pelo nome;
-- escolher um atendido sem parte cria a parte sob demanda (§3.1), sem recadastro.
+- escolher um atendido sem parte cria a parte sob demanda (§3.1), sem recadastro;
+- só partes sem atendido ou com atendido das unidades visíveis (unidade ativa; em
+  "Todas", as do usuário). A mesma regra vale para a sugestão de parte do DJEN
+  (acervo, Monitorados) e para o `id_parte` da importação, que recusa parte com
+  atendido de outra unidade. O catálogo continua único no tenant.
 
 A busca "contém" (`ilike %x%`) não usa índice comum; com o volume atual
 basta. Se ficar lento, prefixo ou índice FULLTEXT depois.

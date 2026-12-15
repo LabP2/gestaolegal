@@ -11,6 +11,7 @@ from gestaolegal.database.tables import (
     djen_publicacao_origens,
     parte_nomes,
     partes,
+    processo_partes,
 )
 from gestaolegal.utils.request_context import contexto_tenant, sem_tenant
 from gestaolegal.utils.tempo import agora_utc
@@ -161,3 +162,45 @@ def test_associar_pelos_dois_caminhos_respeita_papel_e_todas(client, auth_header
         [registro] = _linhas(auditoria_cadastro, entidade="parte_nome", id_entidade=variacao["id"])
         assert registro["acao"] == "criar" and registro["origem"] == f"tela_{'partes' if nome == 'parte' else 'atendido'}"
         assert registro["id_usuario"] == papeis["orient"]["id"]
+
+
+def test_parte_com_atendido_de_outra_unidade_fica_fora_da_sugestao_e_da_busca(
+    client, auth_headers, auth_headers_nl, djen, transporte
+):
+    """Sugestão e busca: parte sem atendido ou com atendido da unidade ativa
+    ("Todas": as unidades do usuário). O catálogo continua único no tenant."""
+    grafia = _unico("GRAFIA ENTRE UNIDADES").upper()
+    pessoa_nl = atendido(client, auth_headers_nl, nome=_unico("Atendida Nova Lima"))
+    processo_sem_caso(client, auth_headers_nl, [{"id_atendido": pessoa_nl["id"], "lado": "representado"}])
+    [parte_nl] = _linhas(partes, id_atendido=pessoa_nl["id"])
+    _variacao(client, auth_headers_nl, parte_nl["id"], grafia)
+    avulsa = criar_parte(client, auth_headers, nome=_unico("Avulsa Fictícia"))["parte"]
+    _variacao(client, auth_headers, avulsa["id"], grafia)
+    todas = {**auth_headers, "X-Unidade-Id": "todas"}
+
+    def busca(h):
+        return {c["id_parte"] for c in get_success_data(client.get("/api/partes", headers=h, query_string={"q": grafia}))}
+
+    assert busca(auth_headers) == {avulsa["id"]}
+    assert busca(auth_headers_nl) == busca(todas) == {avulsa["id"], parte_nl["id"]}
+
+    _monitor(client, auth_headers, grafia)
+
+    def partes_do_monitor(h):
+        dados = get_success_data(client.get(BASE, headers=h, query_string={"tipo": "parte", "per_page": 100}))
+        return {p["id_parte"] for m in dados["items"] if m["valor"] == grafia for p in m["partes"]}
+
+    assert partes_do_monitor(auth_headers) == {avulsa["id"]}
+    assert partes_do_monitor(todas) == {avulsa["id"], parte_nl["id"]}
+
+    _capturar(client, auth_headers, transporte, grafia, 991010)
+    assert [p["id_parte"] for p in _item(client, auth_headers, 991010)["partes_sugeridas"]] == [avulsa["id"]]
+
+    # Id forjado da parte de Nova Lima: recusado em BH, nada vinculado.
+    importar = "/api/djen/busca-parte/importar"
+    corpo = {"ids": [991010], "contexto_ids": [], "lado": "representado"}
+    r = client.post(importar, headers=auth_headers, json={**corpo, "id_parte": parte_nl["id"]})
+    assert r.status_code == 400 and r.json["error"]["details"]["field"] == "id_parte", r.json
+    assert len(_linhas(processo_partes, id_parte=parte_nl["id"])) == 1
+    r = client.post(importar, headers=auth_headers, json={**corpo, "id_parte": avulsa["id"]})
+    assert r.status_code == 200, r.json

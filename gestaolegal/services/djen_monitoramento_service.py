@@ -117,7 +117,8 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
         from gestaolegal.utils.texto import normalizar_chave
 
         por_grafia = PartesRepository().por_variacao(
-            [i["valor"] for i in resultado if i["tipo"] == "parte"]
+            [i["valor"] for i in resultado if i["tipo"] == "parte"],
+            RequestContext.get_unidades_visiveis(),
         )
         for item in resultado:
             if item["tipo"] == "parte":
