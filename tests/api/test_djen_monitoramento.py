@@ -868,3 +868,68 @@ def test_alterar_so_monitor_da_unidade_ativa(client, auth_headers, metodo):
         f"{BASE}/{item['id']}", headers={**auth_headers, "X-Unidade-Id": str(UNIDADE_BH)}, **corpo
     )
     assert res.status_code == 200, res.json
+
+
+def test_editar_nome_normaliza_e_preserva_estado(client, auth_headers):
+    """Editar a grafia mantém id, pausa e tribunais; normaliza como a criação."""
+    item = cadastrar(client, auth_headers, "parte", "NOME EDITADO ANTES", tribunais=["TJMG"])
+    url = f"{BASE}/{item['id']}"
+    client.patch(url, headers=auth_headers, json={"ativo": False})
+    res = client.patch(url, headers=auth_headers, json={"valor": "  nome   editado depois "})
+    assert res.status_code == 200, res.json
+    [depois] = _monitor(client, auth_headers, "parte", "Nome Editado Depois", 1)
+    assert depois["id"] == item["id"] and depois["valor"] == "NOME EDITADO DEPOIS"
+    assert depois["ativo"] is False and depois["tribunais"] == ["TJMG"]
+    assert _monitor(client, auth_headers, "parte", "Nome Editado Antes", 1) == []
+    for valor in ("ab", 1, "x" * 151):
+        assert client.patch(url, headers=auth_headers, json={"valor": valor}).status_code == 400
+    oab = cadastrar(client, auth_headers, "oab", "556677/MG")
+    res = client.patch(f"{BASE}/{oab['id']}", headers=auth_headers, json={"valor": "1/MG"})
+    assert res.status_code == 400, res.json
+
+
+def test_editar_nome_duplicado_recusa_e_removido_da_lugar(client, auth_headers):
+    a = cadastrar(client, auth_headers, "parte", "NOME DUPLICADO A", tribunais=["TJMG"])
+    b = cadastrar(client, auth_headers, "parte", "NOME DUPLICADO B", tribunais=["TJMG"])
+    res = client.patch(f"{BASE}/{a['id']}", headers=auth_headers, json={"valor": "nome duplicado b"})
+    assert res.status_code == 409, res.json
+    assert res.json["error"]["message"] == "Já monitorado nesta unidade"
+    assert _monitor(client, auth_headers, "parte", "NOME DUPLICADO A", 1)[0]["id"] == a["id"]
+    # Removido com a grafia nova não impede: só ocupava a UNIQUE.
+    client.delete(f"{BASE}/{b['id']}", headers=auth_headers)
+    res = client.patch(f"{BASE}/{a['id']}", headers=auth_headers, json={"valor": "NOME DUPLICADO B"})
+    assert res.status_code == 200, res.json
+    [depois] = _monitor(client, auth_headers, "parte", "NOME DUPLICADO B", 1)
+    assert depois["id"] == a["id"]
+
+
+def test_editar_nome_so_na_unidade_ativa(client, auth_headers):
+    from .conftest import UNIDADE_BH, UNIDADE_NL
+
+    item = cadastrar(client, auth_headers, "parte", "NOME EDITAR UNIDADE",
+                     tribunais=["TJMG"], unidade_id=UNIDADE_BH)
+    for unidade, status in ((UNIDADE_NL, 409), ("todas", 400)):
+        for corpo in ({"valor": "NOME EDITAR OUTRA"}, {"id_parte": None}):
+            res = client.patch(f"{BASE}/{item['id']}", json=corpo,
+                               headers={**auth_headers, "X-Unidade-Id": str(unidade)})
+            assert res.status_code == status, res.json
+    [depois] = _monitor(client, auth_headers, "parte", "NOME EDITAR UNIDADE", UNIDADE_BH)
+    assert depois["id"] == item["id"]
+
+
+def test_origem_manual_so_e_do_monitor_no_tribunal_dele(client, auth_headers, transporte):
+    """Busca manual sem tribunal pelo nome monitorado só no TRF6: a publicação do
+    TRT3 fica como busca manual sem monitor; a do TRF6, com o monitor."""
+    item = cadastrar(client, auth_headers, "parte", "NOME ORIGEM TRIBUNAL", tribunais=["TRF6"])
+    transporte.por_parte["NOME ORIGEM TRIBUNAL"] = [
+        item_djen(990301, numero_cnj_novo(), tribunal="TRT3"),
+        item_djen(990302, numero_cnj_novo(), tribunal="TRF6"),
+    ]
+    res = client.post(BASE + "/buscar", headers=auth_headers, json=dict(
+        tipo="parte", valor="Nome Origem Tribunal", de="2026-11-01", ate="2026-11-20"))
+    assert res.status_code == 200, res.json
+    pubs = {r["id_djen"]: r["id"] for r in _linhas(p) if r["id_djen"] in (990301, 990302)}
+    origens = {r["id_publicacao"]: r for r in _linhas(o) if r["id_publicacao"] in pubs.values()}
+    assert origens[pubs[990301]]["id_monitor"] is None
+    assert origens[pubs[990302]]["id_monitor"] == item["id"]
+    assert not origens[pubs[990301]]["automatica"]

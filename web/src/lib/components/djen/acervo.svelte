@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DicaAcao, { DICA_DESCARTAR } from '#lib/components/djen/dica-acao.svelte';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import Contextos from './contextos.svelte';
 	import ClassificarBotao from './classificar-botao.svelte';
@@ -989,13 +990,16 @@
 					contextoIds={contextoId ? [Number(contextoId)] : contextosAvaliados}
 					bind:ocupado
 				/>
-				<Button
-					variant="outline"
-					disabled={ocupado || !quantidadeSelecionada}
-					onclick={() => agir('descartar')}
-				>
-					Descartar
-				</Button>
+				<DicaAcao texto={DICA_DESCARTAR}>
+					{#snippet children(props)}<Button
+							{...props}
+							variant="outline"
+							disabled={ocupado || !quantidadeSelecionada}
+							onclick={() => agir('descartar')}
+						>
+							Descartar
+						</Button>{/snippet}
+				</DicaAcao>
 				{#if !contextoId && dados.contextos?.length}
 					<details class="w-full text-sm">
 						<summary class="cursor-pointer text-muted-foreground">

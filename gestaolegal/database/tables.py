@@ -956,9 +956,14 @@ djen_monitoramentos = Table(
     Column("automatico", Boolean, nullable=False, server_default="0"),
     Column("criado_em", DateTime, nullable=False),
     Column("ultimo_sucesso", Date, nullable=True),
+    # Só no monitor por nome: a parte a quem o nome pertence (n nomes para 1 parte).
+    # Sem ondelete: a FK composta não admite SET NULL (tenant_id é NOT NULL), e a
+    # parte nunca é apagada, só desativada; um DELETE manual é recusado.
+    Column("id_parte", Integer, nullable=True),
     coluna_unidade(), coluna_tenant(),
     UniqueConstraint("tenant_id", "unidade_id", "tipo", "valor", name="uq_djen_monitor_unidade_item"),
     fk_tenant("djen_monitoramentos", "unidade_id", "unidades"),
+    fk_tenant("djen_monitoramentos", "id_parte", "partes"),
     CheckConstraint("tipo IN ('oab', 'parte', 'processo')", name="ck_djen_monitor_tipo"),
 )
 

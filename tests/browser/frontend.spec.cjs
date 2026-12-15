@@ -2344,7 +2344,7 @@ test('DJEN: incluir item que já existe com outra grafia é recusado e não alte
   await expect(page.getByText('Pausado: fica fora da varredura automática')).toBeVisible();
   await expect(page.getByText(/· TJMG$/)).toBeVisible();
   const form = page.getByRole('form', { name: 'Adicionar ao monitoramento' });
-  const campo = form.getByLabel('Nome da parte', { exact: true });
+  const campo = form.getByLabel('Nome', { exact: true });
   await campo.fill('lidia sintetica');
   await form.getByRole('combobox', { name: 'Tribunais', exact: true }).click();
   await page.getByRole('option', { name: 'TJMG', exact: true }).click();
@@ -2428,7 +2428,7 @@ test('DJEN: Monitorados inclui nome avulso na unidade ativa e recusa sem tribuna
   });
   await page.goto('/djen/monitoramento?tipo=parte&aba=monitorados');
   const form = page.getByRole('form', { name: 'Adicionar ao monitoramento' });
-  await form.getByLabel('Nome da parte', { exact: true }).fill('Fulano Avulso');
+  await form.getByLabel('Nome', { exact: true }).fill('Fulano Avulso');
   await form.getByRole('button', { name: 'Adicionar ao monitoramento', exact: true }).click();
   const tribunais = form.getByRole('combobox', { name: 'Tribunais', exact: true });
   await expect(tribunais).toHaveAttribute('aria-invalid', 'true');
@@ -2442,7 +2442,7 @@ test('DJEN: Monitorados inclui nome avulso na unidade ativa e recusa sem tribuna
   // Sem parte: só tipo, valor, tribunais e a unidade ativa.
   expect(actions[0]).toEqual({ tipo: 'parte', valor: 'Fulano Avulso', tribunais: ['TJMG'], unidade_id: 1 });
   await expect(page.getByText('FULANO AVULSO', { exact: true })).toBeVisible();
-  await expect(form.getByLabel('Nome da parte', { exact: true })).toHaveValue('');
+  await expect(form.getByLabel('Nome', { exact: true })).toHaveValue('');
   expect(errors).toEqual([]);
 });
 
@@ -2706,36 +2706,98 @@ test('DJEN: parte sugerida pelo nome monitorado, estimada e com homônimos', asy
   expect(state.errors).toEqual([]);
 });
 
-test('DJEN: monitorados mostram a parte do nome e associam pela variação', async ({ page }) => {
+test('DJEN: monitorados mostram a parte, vinculam, trocam e desvinculam', async ({ page }) => {
   const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const base = { tipo: 'parte', tribunais: ['TJMG'], ativo: true, automatico: false, ultimo_sucesso: null, unidade_id: 1 };
-  const items = [{ ...base, id: 1, valor: 'BANCO FICTICIO SA', partes: [{ id_parte: 7, nome: 'Banco Fictício S.A.' }] },
-    { ...base, id: 2, valor: 'MUNICIPIO FICTICIO', partes: [] }];
+  const items = [{ ...base, id: 1, valor: 'BANCO FICTICIO SA', parte: { id_parte: 7, nome: 'Banco Fictício S.A.', ativo: true } },
+    { ...base, id: 2, valor: 'MUNICIPIO FICTICIO', parte: null },
+    { ...base, id: 3, valor: 'NOME DA INATIVA', parte: { id_parte: 8, nome: 'Parte Inativa', ativo: false } },
+    { ...base, id: 4, valor: 'NOME DE OUTRA UNIDADE', parte: { id_parte: 9, nome: null, ativo: true } }];
   const gravados = [];
   await page.route('**/api/djen/monitoramentos**', async route => {
     const url = route.request().url();
     if (url.includes('/logs'))
       return route.fulfill({ json: { success: true, data: { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } } });
+    if (route.request().method() === 'PATCH') {
+      const corpo = route.request().postDataJSON();
+      const id = Number(new URL(url).pathname.split('/').pop());
+      gravados.push({ id, ...corpo });
+      const item = items.find(i => i.id === id);
+      item.parte = corpo.id_parte === 901 ? { id_parte: 901, nome: 'Prefeitura Fictícia', ativo: true }
+        : corpo.id_atendido === 55 ? { id_parte: 902, nome: 'Atendida Fictícia', ativo: true } : null;
+      return route.fulfill({ json: { success: true, message: 'Monitoramento atualizado' } });
+    }
     await route.fulfill({ json: { success: true, data: paginaMonitor(items, url) } });
   });
-  await page.route('**/api/partes?q=**', route => route.fulfill({ json: { success: true,
-    data: [{ id_parte: 901, id_atendido: null, nome: 'Prefeitura Fictícia', tipo: 'orgao_publico', sem_triagem: false }] } }));
-  await page.route('**/api/partes/901/nomes', async route => {
-    gravados.push(route.request().postDataJSON());
-    items[1].partes = [{ id_parte: 901, nome: 'Prefeitura Fictícia' }];
-    await route.fulfill({ status: 201, json: { success: true, data: [] } });
-  });
+  await page.route('**/api/partes?q=**', route => route.fulfill({ json: { success: true, data: [
+    { id_parte: 901, id_atendido: null, nome: 'Prefeitura Fictícia', tipo: 'orgao_publico', sem_triagem: false },
+    { id_parte: null, id_atendido: 55, nome: 'Atendida Fictícia', tipo: 'fisica', sem_triagem: false }] } }));
   await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte');
+  await expect(page.getByLabel('Nome', { exact: true })).toBeVisible();
   const lista = page.locator('section').filter({ hasText: 'Cada item usa a própria unidade' });
   await expect(lista.getByRole('link', { name: 'Banco Fictício S.A.' })).toHaveAttribute('href', '/processos/partes/7');
   await expect(lista.getByText('sem parte', { exact: true })).toBeVisible();
-  await expect(lista.getByRole('button', { name: 'Associar a uma parte' })).toHaveCount(1);
-  await lista.getByRole('button', { name: 'Associar a uma parte' }).click();
-  await lista.getByLabel('Parte para associar a MUNICIPIO FICTICIO').fill('Munic');
+  // Parte inativa e parte de atendido de outra unidade continuam vinculadas.
+  await expect(lista.getByText('(parte inativa)')).toBeVisible();
+  await expect(lista.getByText('parte de outra unidade', { exact: true })).toBeVisible();
+  // A ação aparece em toda linha, com ou sem parte.
+  await expect(lista.getByRole('button', { name: 'Vincular à parte' })).toHaveCount(4);
+  await lista.getByRole('button', { name: 'Vincular à parte' }).nth(2).click();
+  await expect(lista.getByText('Vinculado a')).toContainText('Parte Inativa (inativa)');
+  await lista.getByRole('button', { name: 'Desvincular' }).click();
+  await expect(lista.getByText('(parte inativa)')).toHaveCount(0);
+  await lista.getByRole('button', { name: 'Vincular à parte' }).nth(1).click();
+  await lista.getByLabel('Parte para vincular a MUNICIPIO FICTICIO').fill('Fict');
   await lista.getByRole('button', { name: /Prefeitura Fictícia/ }).click();
   await expect(lista.getByRole('link', { name: 'Prefeitura Fictícia' })).toHaveAttribute('href', '/processos/partes/901');
-  expect(gravados).toEqual([{ nome: 'MUNICIPIO FICTICIO' }]);
-  await expect(lista.getByRole('button', { name: 'Associar a uma parte' })).toHaveCount(0);
+  // Trocar: atendido sem parte vai como id_atendido.
+  await lista.getByRole('button', { name: 'Vincular à parte' }).nth(1).click();
+  await expect(lista.getByText('Vinculado a')).toContainText('Prefeitura Fictícia');
+  await lista.getByLabel('Parte para vincular a MUNICIPIO FICTICIO').fill('Fict');
+  await expect(lista.getByRole('button', { name: /Prefeitura Fictícia/ })).toBeDisabled();
+  await lista.getByRole('button', { name: /Atendida Fictícia/ }).click();
+  await expect(lista.getByRole('link', { name: 'Atendida Fictícia' })).toBeVisible();
+  // Desvincular.
+  await lista.getByRole('button', { name: 'Vincular à parte' }).nth(1).click();
+  await lista.getByRole('button', { name: 'Desvincular' }).click();
+  await expect(lista.getByText('sem parte', { exact: true })).toHaveCount(2);
+  expect(gravados).toEqual([{ id: 3, id_parte: null }, { id: 2, id_parte: 901 }, { id: 2, id_atendido: 55 }, { id: 2, id_parte: null }]);
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN: editar o nome monitorado mantém a parte e mostra o 409', async ({ page }) => {
+  const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const items = [{ tipo: 'parte', tribunais: ['TJMG'], ativo: true, automatico: false, ultimo_sucesso: null,
+    unidade_id: 1, id: 3, valor: 'UNIV FICTICIA', parte: { id_parte: 7, nome: 'Universidade Fictícia', ativo: true } }];
+  const gravados = [];
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const url = route.request().url();
+    if (url.includes('/logs'))
+      return route.fulfill({ json: { success: true, data: { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } } });
+    if (route.request().method() === 'PATCH') {
+      const corpo = route.request().postDataJSON();
+      gravados.push(corpo);
+      if (corpo.valor.includes('DUPLICADO'))
+        return route.fulfill({ status: 409, json: { success: false, error: { message: 'Já monitorado nesta unidade' } } });
+      items[0].valor = corpo.valor.toUpperCase();
+      return route.fulfill({ json: { success: true, message: 'Monitoramento atualizado' } });
+    }
+    await route.fulfill({ json: { success: true, data: paginaMonitor(items, url) } });
+  });
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte');
+  const lista = page.locator('section').filter({ hasText: 'Cada item usa a própria unidade' });
+  await lista.getByRole('button', { name: 'Editar nome' }).click();
+  const campo = lista.getByLabel('Novo nome para UNIV FICTICIA');
+  await expect(campo).toHaveValue('UNIV FICTICIA');
+  await campo.fill('Nome DUPLICADO');
+  await lista.getByRole('button', { name: 'Salvar' }).click();
+  await expect(page.getByText('Já monitorado nesta unidade')).toBeVisible();
+  await expect(campo).toBeVisible();
+  await campo.fill('Univ Fictícia UF');
+  await lista.getByRole('button', { name: 'Salvar' }).click();
+  await expect(lista.getByText('UNIV FICTÍCIA UF', { exact: true })).toBeVisible();
+  await expect(lista.getByRole('link', { name: 'Universidade Fictícia' })).toBeVisible();
+  expect(gravados).toEqual([{ valor: 'Nome DUPLICADO' }, { valor: 'Univ Fictícia UF' }]);
   expect(state.errors).toEqual([]);
 });
 
@@ -2757,10 +2819,10 @@ test('DJEN: parte sem atendido sugerida pela origem pede o lado', async ({ page 
   expect(state.errors).toEqual([]);
 });
 
-test('DJEN: associar descarta busca antiga e não oferece o mesmo nome principal', async ({ page }) => {
+test('DJEN: vincular à parte descarta busca antiga', async ({ page }) => {
   const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const items = [{ tipo: 'parte', tribunais: [], ativo: true, automatico: false, ultimo_sucesso: null, unidade_id: 1,
-    id: 1, valor: 'JOSE FICTICIO', partes: [] }];
+    id: 1, valor: 'JOSE FICTICIO', parte: null }];
   await page.route('**/api/djen/monitoramentos**', route => route.request().url().includes('/logs')
     ? route.fulfill({ json: { success: true, data: { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } } })
     : route.fulfill({ json: { success: true, data: paginaMonitor(items, route.request().url()) } }));
@@ -2772,8 +2834,8 @@ test('DJEN: associar descarta busca antiga e não oferece o mesmo nome principal
       ? [candidata(1, 'Maria Fictícia')] : [candidata(2, 'Joana Fictícia'), candidata(3, 'José Fictício')] } });
   });
   await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte');
-  await page.getByRole('button', { name: 'Associar a uma parte' }).click();
-  const campo = page.getByLabel('Parte para associar a JOSE FICTICIO');
+  await page.getByRole('button', { name: 'Vincular à parte' }).click();
+  const campo = page.getByLabel('Parte para vincular a JOSE FICTICIO');
   await campo.fill('Maria');
   await expect.poll(() => !!pendentes.Maria).toBe(true);
   await campo.fill('Joana');
@@ -2784,16 +2846,13 @@ test('DJEN: associar descarta busca antiga e não oferece o mesmo nome principal
   await pendentes.Maria();
   await page.waitForTimeout(300);
   await expect(page.getByRole('button', { name: /Maria Fictícia/ })).toHaveCount(0);
-  // Mesmo nome do cadastro (sem acento e caixa): a API recusaria, então não é oferecido.
-  await expect(page.getByRole('button', { name: /José Fictício/ })).toBeDisabled();
-  await expect(page.getByText('mesmo nome do cadastro; não precisa de variação')).toBeVisible();
   // Fechar invalida a busca em andamento.
   delete pendentes.Joana;
   await campo.fill('Joana ');
   await campo.fill('Joana');
   await expect.poll(() => !!pendentes.Joana).toBe(true);
-  await page.getByRole('button', { name: 'Associar a uma parte' }).click();
-  await page.getByRole('button', { name: 'Associar a uma parte' }).click();
+  await page.getByRole('button', { name: 'Vincular à parte' }).click();
+  await page.getByRole('button', { name: 'Vincular à parte' }).click();
   await pendentes.Joana();
   await page.waitForTimeout(300);
   await expect(page.getByRole('button', { name: /Joana Fictícia/ })).toHaveCount(0);
@@ -7363,4 +7422,54 @@ test("edição: CPF já informado pode ser apagado (decisão de 14/12)", async (
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0].body.cpf).toBe("");
   expect(errors).toEqual([]);
+});
+
+test('DJEN: Importar e Descartar explicam a ação no tooltip, também pelo teclado', async ({ page }) => {
+  const state = await acervoSetup(page);
+  await page.goto('/djen');
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
+  const importar = page.getByRole('button', { name: 'Importar', exact: true });
+  const descartar = page.getByRole('button', { name: 'Descartar', exact: true });
+  await expect(importar).toHaveAccessibleDescription(/mesmo número CNJ da unidade ativa.*processo sem caso.*evento e notificação.*pertinente.*monitorado pelo número/);
+  await expect(descartar).toHaveAccessibleDescription(/descartada.*não pertinente.*continua no acervo.*pode ser importada depois/);
+  await importar.focus();
+  await expect(page.getByRole('tooltip', { name: /^Vincula cada publicação ao processo de mesmo número CNJ/ })).toBeVisible();
+  await descartar.hover();
+  await expect(page.getByRole('tooltip', { name: /^Marca a publicação como descartada/ })).toBeVisible();
+  // A importação sem parte também está no texto.
+  await expect(importar).toHaveAccessibleDescription(/com a parte escolhida ou sem parte/);
+  // Ícone de importação da tabela: mesmo texto, sem o title nativo, também pelo teclado.
+  const icone = page.getByRole('button', { name: 'Importar publicação', exact: true }).first();
+  await expect(icone).toHaveAccessibleDescription(/mesmo número CNJ da unidade ativa/);
+  await expect(icone).not.toHaveAttribute('title');
+  await icone.focus();
+  // O tooltip do botão anterior ainda pode estar saindo: confere o do ícone (o último aberto).
+  await expect(page.getByRole('tooltip', { name: /^Vincula cada publicação/ }).last()).toBeVisible();
+  // Confirmação do lote.
+  await importar.click();
+  const confirmar = page.getByRole('dialog').getByRole('button', { name: /^Confirmar importação/ });
+  await expect(confirmar).toHaveAccessibleDescription(/mesmo número CNJ da unidade ativa/);
+  await page.getByRole('dialog').getByRole('button', { name: 'Fechar', exact: true }).click();
+  // Importar de uma publicação só (Revisar) usa o mesmo texto.
+  await page.getByRole('button', { name: 'Revisar', exact: true }).first().click();
+  await expect(page.getByRole('button', { name: /^(Escolha a parte|Escolha o lado da parte|Importar sem parte|Confirmar parte e importar)$/ }).first())
+    .toHaveAccessibleDescription(/mesmo número CNJ da unidade ativa/);
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN: Descartar no detalhe da publicação explica a ação no botão e na confirmação', async ({ page }) => {
+  const state = await acervoSetup(page);
+  await page.route('**/api/djen/publicacoes/5', r => r.fulfill({ json: { success: true, data: {
+    ...state.items[0], id: 5, ativo: true, situacao: 'pendente', tipo_comunicacao: 'Intimação',
+    destinatarios: [], advogados: [], texto_html_seguro: '<p>Texto.</p>', pode_vincular: true
+  } } }));
+  await page.goto('/djen/publicacoes/5');
+  const descartar = page.getByRole('button', { name: 'Descartar', exact: true });
+  await expect(descartar).toHaveAccessibleDescription(/descartada.*continua no acervo.*pode ser importada depois/);
+  await descartar.focus();
+  await expect(page.getByRole('tooltip', { name: /^Marca a publicação como descartada/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  const confirmar = page.getByRole('alertdialog').getByRole('button', { name: 'Descartar', exact: true });
+  await expect(confirmar).toHaveAccessibleDescription(/descartada.*continua no acervo/);
+  expect(state.errors).toEqual([]);
 });

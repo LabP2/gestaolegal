@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DicaAcao, { DICA_DESCARTAR, DICA_IMPORTAR } from '#lib/components/djen/dica-acao.svelte';
 	import { siglaNpj } from '#lib/utils/npj.ts';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import ProgressoBusca from '#lib/components/djen/progresso-busca.svelte';
@@ -413,23 +414,29 @@
 									</Select.Content>
 								</Select.Root>
 							</div>
-							<Button
-								type="button"
-								disabled={ocupado || marcados.length === 0 || (precisaParte && !parteId)}
-								onclick={importar}
-							>
-								{importando ? 'Importando…' : `Importar selecionadas (${marcados.length})`}
-							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								disabled={ocupado || marcados.length === 0}
-								onclick={marcarNaoPertinentes}
-							>
-								{marcandoNaoPertinentes
-									? 'Marcando…'
-									: `Descartar publicações (${marcados.length})`}
-							</Button>
+							<DicaAcao texto={DICA_IMPORTAR}>
+								{#snippet children(props)}<Button
+										{...props}
+										type="button"
+										disabled={ocupado || marcados.length === 0 || (precisaParte && !parteId)}
+										onclick={importar}
+									>
+										{importando ? 'Importando…' : `Importar selecionadas (${marcados.length})`}
+									</Button>{/snippet}
+							</DicaAcao>
+							<DicaAcao texto={DICA_DESCARTAR}>
+								{#snippet children(props)}<Button
+										{...props}
+										type="button"
+										variant="outline"
+										disabled={ocupado || marcados.length === 0}
+										onclick={marcarNaoPertinentes}
+									>
+										{marcandoNaoPertinentes
+											? 'Marcando…'
+											: `Descartar publicações (${marcados.length})`}
+									</Button>{/snippet}
+							</DicaAcao>
 						</div>
 						<p class="text-xs text-muted-foreground">
 							Importar marca como relevante. As demais publicações continuam salvas para trabalhar

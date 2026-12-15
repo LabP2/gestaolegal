@@ -354,18 +354,38 @@ class DjenAcervoRepository(BaseRepository):
             x["id_publicacao"]: dict(x) for x in self.session.execute(ops).mappings()
         }
         relacoes = contextos.relacoes([x["id"] for x in itens], unidade, contexto)
-        origens = self.origens([x["id"] for x in itens], unidade)
+        origens = self.origens([x["id"] for x in itens], unidade, com_monitor=True)
         from gestaolegal.repositories.atendido_repository import AtendidoRepository
 
         nomes = [d.get("nome", "") for item in itens for d in (item["destinatarios"] or [])]
         sugestoes = AtendidoRepository().sugerir_por_nomes(nomes, unidade)
         from gestaolegal.repositories.parte_repository import PartesRepository
 
-        # Parte pela grafia monitorada que trouxe a publicação (variação da parte).
-        por_grafia = PartesRepository().por_variacao(
-            [x["valor"] for lista in origens.values() for x in lista if x["tipo"] == "nome"],
-            unidade,
+        # Parte do nome monitorado que trouxe a publicação. Pelo monitor gravado na
+        # origem (id_monitor), não pela grafia: editar o nome não muda o vínculo.
+        # Origem sem monitor (busca manual, monitor apagado) ou monitor sem
+        # vínculo: as partes que têm a grafia como variação.
+        from gestaolegal.repositories.djen_monitoramento_repository import (
+            DjenMonitoramentoRepository,
         )
+
+        de_nome = [x for lista in origens.values() for x in lista if x["tipo"] == "nome"]
+        vinculos = DjenMonitoramentoRepository().partes_dos_monitores(
+            unidade, {x["id_monitor"] for x in de_nome if x["id_monitor"]}
+        )
+        vinculadas = PartesRepository().sugeriveis_por_id(
+            {v for v in vinculos.values() if v}, unidade
+        )
+        por_grafia = PartesRepository().por_variacao(
+            [x["valor"] for x in de_nome if not vinculos.get(x["id_monitor"])], unidade
+        )
+
+        def partes_da_origem(x):
+            id_parte = vinculos.get(x.pop("id_monitor"))
+            if id_parte:
+                return [vinculadas[id_parte]] if id_parte in vinculadas else []
+            return por_grafia.get(normalizar_chave(x["valor"]), [])
+
         # Mesma regra do importar: um único processo ativo da unidade com o número.
         # Publicação capturada antes do cadastro do processo entra sem parte.
         cadastrados = set(
@@ -398,9 +418,10 @@ class DjenAcervoRepository(BaseRepository):
             item["origens"] = origens[item["id"]]
             pela_origem = {}
             for x in item["origens"]:
-                if x["tipo"] != "nome":
+                if x.get("tipo") != "nome":
+                    x.pop("id_monitor", None)
                     continue
-                for parte in por_grafia.get(normalizar_chave(x["valor"]), []):
+                for parte in partes_da_origem(x):
                     # Uma origem registrada vence a estimada para a mesma parte.
                     if parte["id_parte"] not in pela_origem or not x["estimada"]:
                         pela_origem[parte["id_parte"]] = {**parte, "estimada": x["estimada"]}
@@ -558,16 +579,24 @@ class DjenAcervoRepository(BaseRepository):
             valor = normalizar_cnj(valor) or valor
         monitor = self.session.execute(
             self.escopo(
-                select(monitores.c.id).where(
+                select(monitores.c.id, monitores.c.tribunais).where(
                     monitores.c.unidade_id == consulta["unidade_id"],
                     monitores.c.tipo == ("parte" if tipo == "nome" else tipo),
                     monitores.c.valor == valor,
                 ),
                 monitores,
             )
-        ).scalar()
+        ).first()
+        # Só é do monitor a publicação de um tribunal que ele consulta: a busca
+        # manual sem tribunal pelo mesmo nome traz também os outros tribunais.
+        if monitor and monitor.tribunais:
+            tribunal = self.session.execute(
+                self.escopo(select(p.c.sigla_tribunal).where(p.c.id == pid), p)
+            ).scalar()
+            if tribunal not in monitor.tribunais:
+                monitor = None
         dados = dict(
-            id_monitor=monitor,
+            id_monitor=monitor and monitor.id,
             automatica=consulta["modo"] == "automatico" or consulta["id_executor"] is None,
             estimada=False,
             registrada_em=agora_utc(),
@@ -593,13 +622,16 @@ class DjenAcervoRepository(BaseRepository):
             ).values(**dados)
         )
 
-    def origens(self, ids, unidade):
+    def origens(self, ids, unidade, com_monitor=False):
         """Origens das publicações na unidade, por id da publicação."""
         resultado = {pid: [] for pid in ids}
         if not ids:
             return resultado
+        colunas = [origem.c.id_publicacao, origem.c.tipo, origem.c.valor, origem.c.automatica, origem.c.estimada]
+        if com_monitor:
+            colunas.append(origem.c.id_monitor)
         stmt = self.escopo(
-            select(origem.c.id_publicacao, origem.c.tipo, origem.c.valor, origem.c.automatica, origem.c.estimada)
+            select(*colunas)
             .where(origem.c.id_publicacao.in_(ids), origem.c.unidade_id == unidade)
             .order_by(origem.c.tipo, origem.c.valor),
             origem,

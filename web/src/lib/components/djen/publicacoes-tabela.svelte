@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DicaAcao, { DICA_IMPORTAR } from '#lib/components/djen/dica-acao.svelte';
 	import { formatarCnj } from '#lib/utils/cnj.ts';
 	import { page } from '$app/state';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
@@ -151,17 +152,19 @@
 								<Eye class="size-4" />
 							</Button>
 							{#if item.situacao !== 'vinculada'}
-								<Button
-									variant="ghost"
-									size="icon"
-									class="size-8"
-									title="Confirmar parte e importar publicação"
-									aria-label="Importar publicação"
-									disabled={ocupado}
-									onclick={() => (confirmacao = item)}
-								>
-									<FileCheck2 class="size-4" />
-								</Button>
+								<DicaAcao texto={DICA_IMPORTAR}>
+									{#snippet children(props)}<Button
+											{...props}
+											variant="ghost"
+											size="icon"
+											class="size-8"
+											aria-label="Importar publicação"
+											disabled={ocupado}
+											onclick={() => (confirmacao = item)}
+										>
+											<FileCheck2 class="size-4" />
+										</Button>{/snippet}
+								</DicaAcao>
 							{/if}
 							<Button
 								variant="ghost"

@@ -3,6 +3,7 @@
 	import VincularPublicacao from '#lib/components/djen/vincular-publicacao.svelte';
 	import { refreshAll } from '$app/navigation';
 	import ConfirmAction from '#lib/components/confirm-action.svelte';
+	import { DICA_DESCARTAR } from '#lib/components/djen/dica-acao.svelte';
 	import { api } from '#lib/api-client.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { toast } from 'svelte-sonner';
@@ -40,6 +41,7 @@
 				confirmText="Descartar"
 				cancelText="Voltar"
 				triggerText="Descartar"
+				dica={DICA_DESCARTAR}
 				buttonSize="default"
 				onConfirm={descartar}
 				bloqueio={$soConsulta}

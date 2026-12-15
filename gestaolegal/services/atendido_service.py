@@ -401,7 +401,7 @@ class AtendidoService:
         self._da_unidade(atendido_id)
         servico = ParteService()
         id_parte = servico.repo.por_atendido(atendido_id)
-        return servico.com_monitor(servico.repo.nomes(id_parte)) if id_parte else []
+        return servico.com_monitor(servico.repo.nomes(id_parte), id_parte) if id_parte else []
 
     def adicionar_nome(self, atendido_id: int, nome: Any) -> list[dict[str, Any]]:
         from gestaolegal.services.parte_service import ParteService

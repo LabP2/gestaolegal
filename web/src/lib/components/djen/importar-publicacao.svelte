@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DicaAcao, { DICA_IMPORTAR } from '#lib/components/djen/dica-acao.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import type { AcervoItem } from '#lib/types/djen.ts';
 	import SeletorParte, {
@@ -52,18 +53,21 @@
 			disabled={ocupado}
 		/>
 	{/if}
-	<Button
-		disabled={ocupado || (!existente && (escolha === undefined || faltaLado(escolha)))}
-		onclick={() => importar(existente ? null : (escolha ?? null))}
-	>
-		{existente
-			? 'Importar publicação'
-			: escolha === undefined
-				? 'Escolha a parte'
-				: faltaLado(escolha)
-					? 'Escolha o lado da parte'
-					: escolha
-						? 'Confirmar parte e importar'
-						: 'Importar sem parte'}
-	</Button>
+	<DicaAcao texto={DICA_IMPORTAR}>
+		{#snippet children(props)}<Button
+				{...props}
+				disabled={ocupado || (!existente && (escolha === undefined || faltaLado(escolha)))}
+				onclick={() => importar(existente ? null : (escolha ?? null))}
+			>
+				{existente
+					? 'Importar publicação'
+					: escolha === undefined
+						? 'Escolha a parte'
+						: faltaLado(escolha)
+							? 'Escolha o lado da parte'
+							: escolha
+								? 'Confirmar parte e importar'
+								: 'Importar sem parte'}
+			</Button>{/snippet}
+	</DicaAcao>
 </div>

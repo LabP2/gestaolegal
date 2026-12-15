@@ -2,6 +2,7 @@
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import type { Snippet } from 'svelte';
+	import DicaAcao from './djen/dica-acao.svelte';
 	import { buttonVariants, type ButtonSize, type ButtonVariant } from './ui/button';
 
 	let {
@@ -15,7 +16,8 @@
 		buttonSize = 'sm',
 		trigger,
 		triggerClass,
-		bloqueio = {}
+		bloqueio = {},
+		dica
 	}: {
 		title?: string;
 		description?: string;
@@ -29,6 +31,8 @@
 		triggerClass?: string;
 		// Desativa o botão que abre a confirmação e diz por quê (`$soConsulta`).
 		bloqueio?: { disabled?: boolean; title?: string };
+		/** Explicação da ação: tooltip acessível no botão que abre e no que confirma. */
+		dica?: string;
 	} = $props();
 
 	let open = $state(false);
@@ -39,8 +43,9 @@
 	}
 </script>
 
-<AlertDialog.Root bind:open>
+{#snippet gatilho(extra: Record<string, unknown>)}
 	<AlertDialog.Trigger
+		{...extra}
 		type="button"
 		class={triggerClass || buttonVariants({ variant: buttonVariant, size: buttonSize })}
 		{...bloqueio}
@@ -51,6 +56,21 @@
 			{triggerText}
 		{/if}
 	</AlertDialog.Trigger>
+{/snippet}
+{#snippet confirmar(extra: Record<string, unknown>)}
+	<Button
+		{...extra}
+		type="button"
+		variant={buttonVariant}
+		size={buttonSize}
+		onclick={handleConfirm}
+	>
+		{confirmText}
+	</Button>
+{/snippet}
+
+<AlertDialog.Root bind:open>
+	{#if dica}<DicaAcao texto={dica} children={gatilho} />{:else}{@render gatilho({})}{/if}
 	<AlertDialog.Content>
 		<AlertDialog.Header>
 			<AlertDialog.Title>{title}</AlertDialog.Title>
@@ -60,9 +80,7 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{cancelText}</AlertDialog.Cancel>
-			<Button type="button" variant={buttonVariant} size={buttonSize} onclick={handleConfirm}>
-				{confirmText}
-			</Button>
+			{#if dica}<DicaAcao texto={dica} children={confirmar} />{:else}{@render confirmar({})}{/if}
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

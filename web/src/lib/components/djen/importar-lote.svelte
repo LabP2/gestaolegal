@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DicaAcao, { DICA_IMPORTAR } from '#lib/components/djen/dica-acao.svelte';
 	import { beforeNavigate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '#lib/api-client.ts';
@@ -245,7 +246,11 @@
 	}}
 />
 
-<Button disabled={ocupado || !total} onclick={abrir}>Importar</Button>
+<DicaAcao texto={DICA_IMPORTAR}>
+	{#snippet children(props)}<Button {...props} disabled={ocupado || !total} onclick={abrir}>
+			Importar
+		</Button>{/snippet}
+</DicaAcao>
 <Dialog.Root
 	open={aberto}
 	onOpenChange={(valor) => {
@@ -352,9 +357,12 @@
 			>
 				Fechar
 			</Button>
-			<Button disabled={preparando || importando || !pendentes} onclick={confirmar}>
-				{processadas ? 'Continuar importação' : `Confirmar importação (${pendentes})`}
-			</Button>
+			<DicaAcao texto={DICA_IMPORTAR}>
+				{#snippet children(props)}
+					<Button {...props} disabled={preparando || importando || !pendentes} onclick={confirmar}>
+						{processadas ? 'Continuar importação' : `Confirmar importação (${pendentes})`}
+					</Button>{/snippet}
+			</DicaAcao>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

@@ -19,7 +19,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { BUSCA_PARTE_MAX_DIAS } from '#lib/types/index.ts';
 	import AjudaBotao from '#lib/components/djen/ajuda-botao.svelte';
-	import AssociarParte from '#lib/components/djen/associar-parte.svelte';
+	import VincularParte from '#lib/components/djen/vincular-parte.svelte';
 	import { MAX_TRIBUNAIS } from '#lib/utils/tribunais-djen.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
 	import { ApiException } from '#lib/types/api-response.ts';
@@ -348,6 +348,22 @@
 			buscaEmAndamento = null;
 		}
 	}
+	// Editar a grafia mantém a parte vinculada (o vínculo não depende do nome).
+	let editando = $state<number | null>(null);
+	let novoNome = $state('');
+	async function salvarNome(item: Monitoramento) {
+		ocupado = true;
+		try {
+			await api.patch(`djen/monitoramentos/${item.id}`, { valor: novoNome });
+			toast.success('Nome atualizado. As publicações já capturadas ficam como estão.');
+			editando = null;
+			await refreshAll();
+		} catch (e) {
+			toast.error(mensagemDeErro(e, 'Não foi possível editar o nome'));
+		} finally {
+			ocupado = false;
+		}
+	}
 	async function alterar(item: Monitoramento, remover = false) {
 		ocupado = true;
 		try {
@@ -474,7 +490,8 @@
 		/>
 		<form class="space-y-4 rounded-lg border bg-card p-6" onsubmit={buscar}>
 			<p class="text-sm text-muted-foreground">
-				Consulta o DJEN uma vez, sem cadastrar nada. O que vier vai para o acervo da unidade ativa.
+				Realiza uma consulta única ao DJEN, sem criar monitoramento. As publicações encontradas são
+				incluídas no acervo da unidade ativa.
 			</p>
 			<div class="flex flex-wrap items-end gap-3">
 				<div class="w-full min-w-0 flex-1 sm:min-w-72">
@@ -647,7 +664,7 @@
 			<div class="flex flex-wrap items-end gap-3">
 				<div class="w-full min-w-0 flex-1 sm:min-w-72">
 					<label for="novo-valor" class="mb-1 block text-sm font-medium">
-						{tipo === 'parte' ? 'Nome da parte' : tipo === 'oab' ? 'OAB (número/UF)' : 'Número CNJ'}
+						{tipo === 'parte' ? 'Nome' : tipo === 'oab' ? 'OAB (número/UF)' : 'Número CNJ'}
 					</label>
 					<Input
 						id="novo-valor"
@@ -690,9 +707,9 @@
 			<p class="text-xs text-muted-foreground">
 				{$unidadeAtiva === TODAS
 					? 'Escolha uma unidade em “Unidade ativa” para adicionar.'
-					: 'Entra na varredura automática da unidade ativa, sem vínculo com parte.'}
+					: 'Entra na varredura automática da unidade ativa.'}
 				{tipo === 'parte'
-					? 'O nome é consultado só nos tribunais escolhidos.'
+					? 'O nome é consultado só nos tribunais escolhidos. Se for o nome de uma única parte cadastrada, já entra vinculado a ela; senão, use “Vincular à parte” na lista.'
 					: 'Consultado em todos os tribunais.'}
 			</p>
 		</form>
@@ -749,6 +766,26 @@
 							>
 								{formatarCnj(item.valor)}
 							</a>
+						{:else if editando === item.id}<form
+								class="flex flex-wrap items-center gap-2"
+								onsubmit={(e) => {
+									e.preventDefault();
+									salvarNome(item);
+								}}
+							>
+								<Input
+									class="h-8 w-72 max-w-full"
+									aria-label={`Novo nome para ${item.valor}`}
+									maxlength={150}
+									bind:value={novoNome}
+								/>
+								<Button size="sm" type="submit" disabled={ocupado || !novoNome.trim()}>
+									Salvar
+								</Button>
+								<Button size="sm" variant="ghost" type="button" onclick={() => (editando = null)}>
+									Cancelar
+								</Button>
+							</form>
 						{:else}<strong>{formatarCnj(item.valor)}</strong>{/if}
 						<p class="text-sm text-muted-foreground">
 							{unidadeNome(item.unidade_id)} · {item.ativo ? 'Ativo' : 'Pausado'}{item.automatico
@@ -758,20 +795,36 @@
 						<p class="text-sm">{situacaoVarredura(item)}</p>
 						{#if item.tipo === 'parte'}<p class="text-sm">
 								Parte:
-								{#each item.partes ?? [] as p, i (p.id_parte)}{i ? ' · ' : ''}<a
+								{#if item.parte?.nome}<a
 										class="text-primary underline-offset-4 hover:underline"
-										href={`/processos/partes/${p.id_parte}`}
+										href={`/processos/partes/${item.parte.id_parte}`}
 									>
-										{p.nome}
-									</a>{:else}<span class="text-muted-foreground">sem parte</span>{/each}
+										{item.parte.nome}
+									</a>{#if !item.parte.ativo}<span class="text-muted-foreground">
+											(parte inativa)
+										</span>{/if}{:else if item.parte}<span class="text-muted-foreground">
+										parte de outra unidade
+									</span>{:else}<span class="text-muted-foreground">sem parte</span>{/if}
 							</p>{/if}
 					</div>
 					<div class="flex flex-wrap gap-2">
-						<!-- Edição da grafia do nome monitorado: entra aqui (tratada à parte). -->
-						{#if item.tipo === 'parte' && !item.partes?.length}<AssociarParte
-								grafia={item.valor}
+						{#if item.tipo === 'parte'}<Button
+								size="sm"
+								variant="outline"
 								disabled={ocupado}
-								associada={refreshAll}
+								{...$soConsulta}
+								onclick={() => {
+									editando = item.id;
+									novoNome = item.valor;
+								}}
+							>
+								Editar nome
+							</Button><VincularParte
+								id={item.id}
+								grafia={item.valor}
+								parte={item.parte}
+								disabled={ocupado}
+								alterada={refreshAll}
 							/>{/if}
 						<Button
 							size="sm"
