@@ -796,7 +796,7 @@ for (const message of [
   });
 }
 
-async function acervoSetup(page, { criados = [], buscaFalha = [] } = {}) {
+async function acervoSetup(page, { criados = [], buscaFalha = [], rotinaEmExecucao = false, atrasoBusca = 0 } = {}) {
   // Resposta de POST djen/busca-parte/importar (ImportacaoBuscaParte em web/src/lib/types/djen.ts).
   let proximaParte = 900;
   const importacao = body => ({ novas: body.ids.length, atualizadas: 0, vinculadas: body.ids.length, processos_criados: criados.splice(0),
@@ -845,6 +845,8 @@ async function acervoSetup(page, { criados = [], buscaFalha = [] } = {}) {
   await page.route(/\/api\/processos\/\d+\/djen\/buscar$/, async route => {
     const id = Number(new URL(route.request().url()).pathname.split('/')[3]);
     buscas.push(id);
+    if (atrasoBusca) await new Promise(r => setTimeout(r, atrasoBusca));
+    if (rotinaEmExecucao) return route.fulfill({ status: 422, json: { success: false, error: { message: 'Há uma consulta DJEN em execução. Tente novamente em alguns minutos.', code: 'DJEN_EM_EXECUCAO' } } });
     if (buscaFalha.includes(id)) return route.fulfill({ status: 422, json: { success: false, error: { message: 'O DJEN não respondeu.', code: 'DJEN_INDISPONIVEL' } } });
     await route.fulfill({ json: { success: true, data: { novas: 3, atualizadas: 0, vinculadas: 3, djen_consultado_em: '2026-12-15T10:00:00' } } });
   });
@@ -969,6 +971,54 @@ test('DJEN: sair do acervo durante o histórico interrompe a fila (lote)', async
   await expect(dialog.getByRole('button',{name:'Fechar',exact:true})).toBeFocused();
   await expect(dialog.getByRole('status').filter({ hasText: 'processo criado 1 de 2' })).toBeVisible();
   await saiDuranteOHistorico(page, state, segura);
+});
+
+test('DJEN: rotina em execução avisa e conta os processos que ficaram para ela', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72], rotinaEmExecucao: true });
+  await page.goto('/djen');
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
+  await importarSemParte(page);
+  const aviso = 'A rotina do DJEN está em execução agora: 2 processo(s) criado(s) ficaram para ela. Histórico completo buscado em 0 de 2 processo(s) criado(s).';
+  await expect(page.getByText(aviso).first()).toBeVisible();
+  // Parou no 1º: o 72 não é enviado com a trava ocupada.
+  expect(state.buscas).toEqual([71]);
+  expect(state.errors).toEqual([]);
+});
+
+// O leitor de tela descartava a 1ª etapa da importação unitária: a região é sempre o
+// mesmo nó, muda só o texto, cada etapa e o resultado chegam nela e nenhuma outra
+// região do histórico fala junto.
+test('DJEN: região de status do histórico anuncia cada etapa no mesmo nó (uma publicação)', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72], atrasoBusca: 1500 });
+  state.items[0].atendidos_sugeridos = [{ id: 42, nome: 'Parte Fictícia' }];
+  await page.goto('/djen');
+  await expect(page.getByRole('button', { name: 'Importar publicação', exact: true }).first()).toBeVisible();
+  expect(await page.locator('[data-historico-djen]').count()).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const regioes = [...document.querySelectorAll('[data-historico-djen]')];
+    window.__regioes = regioes;
+    window.__falas = [];
+    for (const [i, r] of regioes.entries())
+      new MutationObserver(() => { const t = r.textContent.trim(); if (t) window.__falas.push([i, t]); })
+        .observe(r, { childList: true, characterData: true, subtree: true });
+  });
+  await page.getByRole('button', { name: 'Importar publicação', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar parte e importar', exact: true }).click();
+  const resumo = 'Histórico completo buscado em 2 de 2 processo(s) criado(s).';
+  await expect(page.getByText(resumo).first()).toBeVisible();
+  const { falas, mesmos } = await page.evaluate(() => ({
+    falas: window.__falas,
+    mesmos: window.__regioes.every((r, i) => r === document.querySelectorAll('[data-historico-djen]')[i] && r.isConnected)
+  }));
+  expect(mesmos).toBe(true);
+  const quem = new Set(falas.map(([i]) => i));
+  expect(quem.size).toBe(1);
+  expect(falas.map(([, t]) => t)).toEqual([
+    'Buscando o histórico completo do processo criado 1 de 2.',
+    'Buscando o histórico completo do processo criado 2 de 2.',
+    resumo,
+  ]);
+  expect(state.errors).toEqual([]);
 });
 
 test('DJEN: sair do acervo durante o histórico interrompe a fila (uma publicação)', async ({ page }) => {
