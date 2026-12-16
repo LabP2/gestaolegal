@@ -39,9 +39,12 @@ def test_toda_tabela_de_tenant_tem_tenant_id_obrigatorio_indexado_e_com_fk():
     # + as etiquetas de processo (etiquetas, processo_etiquetas)
     # + o cadastro de partes (partes, parte_nomes, auditoria_cadastro)
     # + as pastas da aba Arquivos (pastasCaso)
-    # + a origem das publicações do DJEN (djen_publicacao_origens).
-    assert len(tabelas) == 51
-    assert "djen_treinos" in {tabela.name for tabela in tabelas}
+    # + a origem das publicações do DJEN (djen_publicacao_origens)
+    # - as cinco dos contextos + as três da sugestão de relevância.
+    assert len(tabelas) == 49
+    assert {"djen_sugestao_treinos", "djen_sugestao_modelos", "djen_sugestoes"} <= {
+        tabela.name for tabela in tabelas
+    }
     for tabela in tabelas:
         assert "tenant_id" in tabela.c, tabela.name
         coluna = tabela.c.tenant_id

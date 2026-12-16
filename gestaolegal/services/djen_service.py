@@ -555,7 +555,6 @@ class DJENService:
         if user.urole not in PAPEIS_GESTAO:
             raise ForbiddenException()
         comunicacao = self._visivel(id, user, unidade_id)
-        self.acervo.contextos_operacao = {}
         if comunicacao.situacao == "vinculada":
             raise ValidationException("A publicação já está vinculada a um processo")
         if isinstance(processo_id, bool) or not isinstance(processo_id, int):
@@ -581,7 +580,6 @@ class DJENService:
         if user.urole not in PAPEIS_GESTAO:
             raise ForbiddenException()
         comunicacao = self._visivel(id, user, unidade_id)
-        self.acervo.contextos_operacao = {}
         if comunicacao.situacao == "vinculada":
             raise ValidationException(
                 "Publicação vinculada a um caso não pode ser descartada"
@@ -1139,8 +1137,6 @@ class DJENService:
             raise ValidationException("Espécie inválida", field="especie")
 
         registros = self.acervo.selecionadas(ids, unidade_id)
-        from gestaolegal.services.djen_contexto_service import DjenContextoService
-        self.acervo.contextos_operacao = DjenContextoService().preparar_operacao(registros, corpo, unidade_id)
         itens = [self._comunicacao_salva(r) for r in registros]
         publicacoes_salvas = {r["id_djen"]: r["id"] for r in registros}
         escolhidos = itens
@@ -1274,18 +1270,6 @@ class DJENService:
             )
         return nomes, inicio, fim, tribunais, ids
 
-    def marcar_nao_pertinentes(
-        self, corpo: dict[str, Any], user: UserInfo
-    ) -> dict[str, Any]:
-        retorno = self.classificar_acervo(
-            {**corpo, "rotulo": "irrelevante"}, user, RequestContext.get_unidade_ativa()
-        )
-        return {
-            "marcadas": retorno["classificadas"],
-            "nao_revisadas": 0,
-            "nao_encontradas": [],
-        }
-
     @staticmethod
     def _ids_selecionados(corpo):
         ids = corpo.get("ids")
@@ -1299,37 +1283,12 @@ class DJENService:
             )
         return sorted(set(ids))
 
-    def classificar_acervo(self, corpo, user, unidade_id):
-        if user.urole not in PAPEIS_GESTAO:
-            raise ForbiddenException()
-        ids = self._ids_selecionados(corpo)
-        rotulo = corpo.get("rotulo")
-        if rotulo not in (*ROTULOS_EXPLICITOS, "nao_classificado"):
-            raise ValidationException("Classificação inválida", field="rotulo")
-        try:
-            registros = self.acervo.selecionadas(ids, unidade_id)
-            if len(registros) != len(ids):
-                raise ValidationException(
-                    "Publicação não encontrada na unidade", field="ids"
-                )
-            for registro in registros:
-                self.acervo.classificar(
-                    registro["id"], rotulo, "classificacao", user.id
-                )
-            self.session.commit()
-        except Exception:
-            self.session.rollback()
-            raise
-        return {"classificadas": len(registros)}
-
     def descartar_acervo(self, corpo, user, unidade_id):
         if user.urole not in PAPEIS_GESTAO:
             raise ForbiddenException()
         ids = self._ids_selecionados(corpo)
         try:
             registros = self.acervo.selecionadas(ids, unidade_id)
-            from gestaolegal.services.djen_contexto_service import DjenContextoService
-            self.acervo.contextos_operacao = DjenContextoService().preparar_operacao(registros, corpo, unidade_id)
             if len(registros) != len(ids):
                 raise ValidationException(
                     "Publicação não encontrada na unidade", field="ids"

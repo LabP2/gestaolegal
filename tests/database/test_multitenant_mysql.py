@@ -485,29 +485,49 @@ def test_monitoramento_migra_acesso_e_oabs(mysql_descartavel):
         assert conn.execute(text('SELECT COUNT(*) FROM djen_publicacoes WHERE tenant_id=1')).scalar()==1
 
 
-def test_contextos_migration_e_fk_de_tenant(mysql_descartavel):
+def test_sugestao_migration_e_fk_de_tenant(mysql_descartavel):
+    """Contextos saem, a sugestão entra; o downgrade devolve a estrutura exata."""
     from scripts.seed_database import seed_database
     engine, cfg = mysql_descartavel
-    command.upgrade(cfg, 'head')
+    command.upgrade(cfg, 'd6e7f8a9b0c1')
     seed_database(engine, senha='123456', tenants=('daj-ufmg', 'npj-demo'))
     with engine.begin() as conn:
         pid = conn.execute(text("INSERT INTO djen_publicacoes (tenant_id,id_djen,numero_processo,data_disponibilizacao,capturada_em) VALUES (1,880002,'00000000020268130001','2026-11-01',NOW())")).lastrowid
-        cid = conn.execute(text("INSERT INTO djen_contextos (tenant_id,unidade_id,nome,nomes,tribunais,criado_em) VALUES (1,1,'Teste','[\"Parte Teste\"]','[]',NOW())")).lastrowid
-        conn.execute(text("INSERT INTO djen_publicacao_contextos (tenant_id,id_publicacao,contexto_id,rotulo,origem) VALUES (1,:p,:c,'nao_classificado','captura')"), {'p':pid,'c':cid})
-    with pytest.raises(IntegrityError), engine.begin() as conn:
-        conn.execute(text("INSERT INTO djen_publicacao_contextos (tenant_id,id_publicacao,contexto_id,rotulo,origem) VALUES (2,:p,:c,'relevante','classificacao')"), {'p':pid,'c':cid})
-    command.downgrade(cfg, '19e72ac50bd8')
-    with engine.connect() as conn:
-        assert conn.execute(text('SELECT COUNT(*) FROM djen_publicacoes WHERE id=:p'), {'p':pid}).scalar_one() == 1
+        conn.execute(text("INSERT INTO djen_classificacoes (tenant_id,id_publicacao,rotulo,origem) VALUES (1,:p,'relevante','busca_parte')"), {'p': pid})
+        conn.execute(text("INSERT INTO djen_contextos (tenant_id,unidade_id,nome,nomes,tribunais,criado_em) VALUES (1,1,'Teste','[\"Parte Teste\"]','[]',NOW())"))
+    antes = _schema(engine)
     command.upgrade(cfg, 'head')
+    depois = _schema(engine)
+    assert {'djen_contextos', 'djen_modelos', 'djen_treinos', 'djen_publicacao_contextos', 'djen_contexto_historico'} & set(depois) == set()
+    assert {'djen_sugestao_treinos', 'djen_sugestao_modelos', 'djen_sugestoes'} <= set(depois)
+    with engine.begin() as conn:
+        tid = conn.execute(text("INSERT INTO djen_sugestao_treinos (tenant_id,unidade_id,token,ativo,motivo,status,etapa,solicitado_em,logs) VALUES (1,1,'a',1,'manual','na_fila','Na fila',NOW(),'[]')")).lastrowid
+        mid = conn.execute(text("INSERT INTO djen_sugestao_modelos (tenant_id,unidade_id,treino_id,criado_em,artefato,metricas) VALUES (1,1,:t,NOW(),'{}','{}')"), {'t': tid}).lastrowid
+    # Um treino ativo por unidade; NULL (finalizado) não conta.
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text("INSERT INTO djen_sugestao_treinos (tenant_id,unidade_id,token,ativo,motivo,status,etapa,solicitado_em,logs) VALUES (1,1,'b',1,'manual','na_fila','Na fila',NOW(),'[]')"))
+    with engine.begin() as conn:
+        for token in ('c', 'd'):
+            conn.execute(text("INSERT INTO djen_sugestao_treinos (tenant_id,unidade_id,token,ativo,motivo,status,etapa,solicitado_em,logs) VALUES (1,1,:k,NULL,'manual','erro','Falhou',NOW(),'[]')"), {'k': token})
+    # Sugestão de outro tenant apontando para publicação e modelo do primeiro.
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text("INSERT INTO djen_sugestoes (tenant_id,unidade_id,id_publicacao,modelo_id,score,calculada_em) VALUES (2,1,:p,:m,0.9,NOW())"), {'p': pid, 'm': mid})
+    command.upgrade(cfg, 'head')  # sem nada a fazer
+    command.downgrade(cfg, 'd6e7f8a9b0c1')
+    # As tabelas antigas nasceram de ALTERs sucessivos: só a ordem das colunas muda.
+    sem_ordem = lambda e: {t: dict(v, colunas=sorted(v["colunas"])) for t, v in e.items()}  # noqa: E731
+    assert sem_ordem(_schema(engine)) == sem_ordem(antes)
     with engine.connect() as conn:
         assert conn.execute(text('SELECT COUNT(*) FROM djen_contextos')).scalar_one() == 0
+        assert conn.execute(text('SELECT rotulo FROM djen_classificacoes WHERE id_publicacao=:p'), {'p': pid}).scalar_one() == 'relevante'
+    command.upgrade(cfg, 'head')
+    assert _schema(engine) == depois
 
 
-def test_contextos_funcional_e_concorrencia_mysql(mysql_descartavel, monkeypatch, tmp_path):
-    """API real: upsert, isolamento e duas transações concorrentes sobre rótulo."""
+def test_sugestao_funcional_e_concorrencia_mysql(mysql_descartavel, monkeypatch, tmp_path):
+    """API real: dois pedidos de treino concorrentes, treino, upsert e filtro."""
     from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
+    from threading import Barrier
     from sqlalchemy.orm import sessionmaker
     from scripts.seed_database import seed_database
     engine, cfg = mysql_descartavel
@@ -519,7 +539,7 @@ def test_contextos_funcional_e_concorrencia_mysql(mysql_descartavel, monkeypatch
     from gestaolegal.config import Config as AppConfig
     from gestaolegal.database import session as db
     from gestaolegal.database.guarda_tenant import instalar_guarda
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
+    from gestaolegal.services.djen_sugestao_service import DjenSugestaoService
     from gestaolegal.utils.request_context import contexto_tenant, sem_tenant
     monkeypatch.setattr(db, 'engine', engine)
     monkeypatch.setattr(db, 'SessionLocal', sessionmaker(bind=engine))
@@ -527,91 +547,58 @@ def test_contextos_funcional_e_concorrencia_mysql(mysql_descartavel, monkeypatch
         TESTING = True
         MAIL_SUPPRESS_SEND = True
         PRIVATE_FILES_ROOT = str(tmp_path)
-        JWT_SECRET_KEY = 'teste-descartavel-contextos-chave-com-mais-de-32-bytes'
+        JWT_SECRET_KEY = 'teste-descartavel-sugestao-chave-com-mais-de-32-bytes'
     app = create_app(TestConfig)
     with sem_tenant('fixture MySQL descartável'), engine.begin() as conn:
         conn.execute(text('UPDATE tenants SET djen_ativo=1'))
-        uid = conn.execute(text('SELECT id FROM unidades WHERE tenant_id=1 LIMIT 1')).scalar_one()
-        pid = conn.execute(text("INSERT INTO djen_publicacoes (tenant_id,id_djen,numero_processo,data_disponibilizacao,capturada_em,texto_plano,destinatarios) VALUES (1,999123,'00000000020268130001','2026-11-01',NOW(),'bolsa assistencia estudantil','[{\"nome\":\"Parte Sintetica\"}]')")).lastrowid
-        conn.execute(text("INSERT INTO djen_publicacao_unidades (tenant_id,id_publicacao,unidade_id,origem) VALUES (1,:p,:u,'parte')"), {'p':pid,'u':uid})
-        conn.execute(text("INSERT INTO djen_classificacoes (tenant_id,id_publicacao,rotulo,origem) VALUES (1,:p,'nao_classificado','captura')"), {'p':pid})
+        uid = conn.execute(text('SELECT id FROM unidades WHERE tenant_id=1 ORDER BY id LIMIT 1')).scalar_one()
+        def publicar(id_djen, processo, texto):
+            pub = conn.exec_driver_sql(
+                "INSERT INTO djen_publicacoes (tenant_id,id_djen,numero_processo,data_disponibilizacao,capturada_em,texto_plano,destinatarios) VALUES (1,%s,%s,DATE_ADD('2026-06-01', INTERVAL %s DAY),NOW(),%s,'[]')",
+                (id_djen, f"{processo:020d}", processo, texto)).lastrowid
+            conn.exec_driver_sql("INSERT INTO djen_publicacao_unidades (tenant_id,id_publicacao,unidade_id,origem) VALUES (1,%s,%s,'parte')", (pub, uid))
+            conn.exec_driver_sql("INSERT INTO djen_publicacao_origens (tenant_id,id_publicacao,unidade_id,tipo,valor,automatica,estimada,registrada_em) VALUES (1,%s,%s,'nome','Parte Sintetica',1,0,NOW())", (pub, uid))
+            return pub
+        for i in range(240):
+            positivo = (i // 6) % 2 == 0
+            texto = ('intimacao audiencia conciliacao prazo' if positivo else 'licitacao pregao fornecedor contrato') + f' ref{i}'
+            pub = publicar(900000 + i, 1 + i // 6, texto)
+            conn.exec_driver_sql("INSERT INTO djen_comunicacoes (tenant_id,id_publicacao,situacao,unidade_id) VALUES (1,%s,%s,%s)", (pub, 'vinculada' if positivo else 'descartada', uid))
+            conn.exec_driver_sql("INSERT INTO djen_classificacoes (tenant_id,id_publicacao,rotulo,origem,rotulado_em) VALUES (1,%s,%s,%s,NOW())", (pub, 'relevante' if positivo else 'irrelevante', 'busca_parte' if positivo else 'descarte'))
+        nova = publicar(990001, 900, 'intimacao audiencia conciliacao prazo nova')
+        conn.exec_driver_sql("INSERT INTO djen_classificacoes (tenant_id,id_publicacao,rotulo,origem) VALUES (1,%s,'nao_classificado','captura')", (nova,))
     instalar_guarda(engine)
     client = app.test_client()
     def login(email):
-        resp = client.post('/api/auth/login', json={'email':email,'password':'123456'})
+        resp = client.post('/api/auth/login', json={'email': email, 'password': '123456'})
         assert resp.status_code == 200, resp.json
-        h = {'Authorization':'Bearer '+resp.json['data']['token']}
-        me = client.get('/api/user/me',headers=h).json['data']
-        return {**h,'X-Unidade-Id':str(me['unidades'][0]['id'])}
-    h, outro = login('admin@ufmg.br'), login('admin@npjdemo.br')
-    response = client.post('/api/djen/contextos', headers=h, json={'nome':'Contexto MySQL','nomes':['Parte Sintetica'],'tribunais':[]})
-    assert response.status_code == 200, response.json
-    cid = response.json['data']['id']
-    assert client.post(f'/api/djen/contextos/{cid}/classificar',headers=outro,json={'ids':[999123],'rotulo':'relevante'}).status_code == 404
-    with app.test_request_context(), contexto_tenant(1):
-        s = DjenContextoService()
-        s.sincronizar(s.obter(cid,uid))  # executa ON DUPLICATE KEY UPDATE
-        s.session.commit()
-    manual_pronto, liberar = Event(), Event()
-    def manual():
-        with app.test_request_context(), contexto_tenant(1):
-            s = DjenContextoService()
-            s.rotular(pid,cid,'irrelevante','classificacao',None)
-            manual_pronto.set()
-            assert liberar.wait(10)
-            s.session.commit()
-    def automatico():
-        assert manual_pronto.wait(10)
-        with app.test_request_context(), contexto_tenant(1):
-            s = DjenContextoService()
-            s.rotular(pid,cid,'relevante','importacao',None)
-            s.session.commit()
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        a = pool.submit(manual)
-        assert manual_pronto.wait(10)
-        b = pool.submit(automatico)
-        try:
-            # O segundo escritor precisa aguardar o lock da transação manual.
-            from concurrent.futures import TimeoutError
-            with pytest.raises(TimeoutError):
-                b.result(timeout=.3)
-        finally:
-            liberar.set()
-        a.result(timeout=10)
-        b.result(timeout=10)
-    response = client.get('/api/djen/acervo',headers=h,query_string={'contexto_id':cid})
-    assert response.status_code == 200, response.json
-    assert response.json['data']['items'][0]['rotulo'] == 'irrelevante'
-    with sem_tenant('asserções MySQL descartável'), engine.connect() as conn:
-        assert conn.exec_driver_sql('SELECT COUNT(*) FROM djen_publicacao_contextos WHERE contexto_id=%s',(cid,)).scalar_one() == 1
-        assert conn.exec_driver_sql('SELECT COUNT(*) FROM djen_contexto_historico').scalar_one() == 1
-
-    # Dois pedidos concorrentes geram uma única execução persistida.
-    with engine.begin() as conn:
-        for i in range(240):
-            positivo = i % 2 == 0
-            pub = conn.exec_driver_sql(
-                "INSERT INTO djen_publicacoes (tenant_id,id_djen,numero_processo,data_disponibilizacao,capturada_em,texto_plano) VALUES (1,%s,%s,'2026-11-01',NOW(),%s)",
-                (900000+i, f"{i//4:020d}", 'bolsa assistencia estudantil' if positivo else 'licitacao contrato fornecedor')).lastrowid
-            conn.exec_driver_sql("INSERT INTO djen_publicacao_contextos (tenant_id,id_publicacao,contexto_id,rotulo,origem) VALUES (1,%s,%s,%s,'classificacao')", (pub,cid,'relevante' if positivo else 'irrelevante'))
-    from threading import Barrier
+        h = {'Authorization': 'Bearer ' + resp.json['data']['token']}
+        me = client.get('/api/user/me', headers=h).json['data']
+        return {**h, 'X-Unidade-Id': str(me['unidades'][0]['id'])}
+    h = login('admin@ufmg.br')
+    assert h['X-Unidade-Id'] == str(uid)
     barreira = Barrier(2)
     def pedir():
         with app.test_client() as paralelo:
             barreira.wait(timeout=10)
-            resposta = paralelo.post(f'/api/djen/contextos/{cid}/treinar', headers=h,json={})
-            assert resposta.status_code == 202, resposta.json
-            return resposta.json['data']['treino_token']
+            return paralelo.post('/api/djen/sugestao/treinar', headers=h, json={}).status_code
     with ThreadPoolExecutor(max_workers=2) as pool:
-        tokens = list(pool.map(lambda _: pedir(), range(2)))
-    assert tokens[0] == tokens[1]
+        assert sorted(pool.map(lambda _: pedir(), range(2))) == [202, 409]
     from scripts.processar_djen_modelos import executar_item
-    modelo = executar_item(app,1,cid,uid,tokens[0])
-    assert modelo['metricas']['total'] == 241
-    assert executar_item(app,1,cid,uid,tokens[0]) is None
-    listado = client.get('/api/djen/contextos',headers=h).json['data'][0]
-    assert listado['treino_status'] == 'concluido'
-    assert listado['modelo']['id'] == modelo['id']
+    with app.test_request_context(), contexto_tenant(1):
+        item = dict(DjenSugestaoService().proximo_na_fila())
+    resultado = executar_item(app, 1, uid, item['id'], item['token'])
+    assert resultado and resultado['metricas']['contagens']['exemplos'] == 240
+    assert executar_item(app, 1, uid, item['id'], item['token']) is None  # já executado
+    assert executar_item(app, 1, uid) == 1
+    # ON DUPLICATE KEY: só modelo mais novo troca a sugestão gravada.
+    with app.test_request_context(), contexto_tenant(1):
+        s = DjenSugestaoService()
+        assert s.gravar_sugestoes(uid, resultado['id'], [dict(id_publicacao=nova, score=0.0, texto_hash='x')]) == 1
+    acervo = client.get('/api/djen/acervo', headers=h, query_string={'sugestao': 'interessa'}).json['data']
+    assert [x['id'] for x in acervo['items']] == [nova] and acervo['items'][0]['sugestao'] == 'interessa'
+    dados = client.get('/api/djen/sugestao', headers=h).json['data']
+    assert dados['modelo']['id'] == resultado['id'] and dados['treinos'][0]['status'] == 'concluido'
 
 
 def test_filtro_polo_mysql_mesmo_destinatario(mysql_descartavel):
