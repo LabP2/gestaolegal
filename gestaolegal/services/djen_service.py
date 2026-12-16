@@ -829,22 +829,30 @@ class DJENService:
                 field="numero",
             )
         resultado = ResultadoCaptura()
-        try:
-            self._consultar_processo(processo, resultado, executor_id=user.id)
-            self._depois_da_fonte()
-            self.session.commit()
-        except DJENError as erro:
-            self.session.rollback()
-            self._descartar_pendencias()
-            logger.warning(f"DJEN: busca do processo {processo_id} falhou: {erro}")
-            raise BusinessLogicException(
-                "O DJEN não respondeu. As páginas já recebidas permanecem no acervo. Tente novamente.",
-                "DJEN_INDISPONIVEL",
-            ) from erro
-        except Exception:
-            self.session.rollback()
-            self._descartar_pendencias()
-            raise
+        # A mesma trava da rotina: com ela rodando (ou outra busca deste NPJ), o
+        # DJEN não é consultado em paralelo e o processo segue pendente.
+        with self.sincronizacoes.trava_da_rotina() as livre:
+            if not livre:
+                raise BusinessLogicException(
+                    "Há uma consulta DJEN em execução. Tente novamente em alguns minutos.",
+                    "DJEN_EM_EXECUCAO",
+                )
+            try:
+                self._consultar_processo(processo, resultado, executor_id=user.id)
+                self._depois_da_fonte()
+                self.session.commit()
+            except DJENError as erro:
+                self.session.rollback()
+                self._descartar_pendencias()
+                logger.warning(f"DJEN: busca do processo {processo_id} falhou: {erro}")
+                raise BusinessLogicException(
+                    "O DJEN não respondeu. As páginas já recebidas permanecem no acervo. Tente novamente.",
+                    "DJEN_INDISPONIVEL",
+                ) from erro
+            except Exception:
+                self.session.rollback()
+                self._descartar_pendencias()
+                raise
         atualizado = self.processos.find_by_id(processo_id)
         return {
             "novas": resultado.novas,

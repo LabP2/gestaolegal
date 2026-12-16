@@ -1,4 +1,5 @@
 import { api } from '#lib/api-client.ts';
+import { ApiException } from '#lib/types/index.ts';
 
 /** Resposta de POST djen/monitoramentos/buscar: uma por tribunal consultado. */
 export type ResultadoBusca = {
@@ -171,4 +172,62 @@ export function linkAcervoBusca(b: {
 	if (b.de) p.set('inicio', b.de);
 	if (b.ate) p.set('fim', b.ate);
 	return `/djen?${p}`;
+}
+
+export type ResumoHistorico = { texto: string; rotinaEmExecucao: boolean };
+
+/**
+ * Depois de importar: busca o histórico completo de cada processo criado, um por
+ * vez, sem esperar a rotina das 04h. Para na primeira falha; o que não foi
+ * buscado continua pendente e entra na rotina. Com a rotina do DJEN rodando
+ * (`DJEN_EM_EXECUCAO`), o resumo diz isso e conta o que ficou para ela.
+ * `signal` (a tela saiu) cancela a requisição em curso e não envia as seguintes;
+ * nesse caso não há resumo, porque a tela já não está lá.
+ */
+export async function buscarHistoricoDosCriados(
+	ids: number[],
+	progresso: (texto: string) => void,
+	signal: AbortSignal
+): Promise<ResumoHistorico | null> {
+	if (!ids.length) return null;
+	let buscados = 0;
+	let rotinaEmExecucao = false;
+	for (const id of ids) {
+		if (signal.aborted) return null;
+		progresso(`Buscando o histórico completo do processo criado ${buscados + 1} de ${ids.length}.`);
+		try {
+			await api.post(`processos/${id}/djen/buscar`, undefined, { signal });
+		} catch (erro) {
+			if (signal.aborted) return null;
+			rotinaEmExecucao = erro instanceof ApiException && erro.code === 'DJEN_EM_EXECUCAO';
+			break;
+		}
+		buscados++;
+	}
+	const pendentes = ids.length - buscados;
+	const buscadoEm = `Histórico completo buscado em ${buscados} de ${ids.length} processo(s) criado(s)`;
+	if (rotinaEmExecucao) {
+		return {
+			rotinaEmExecucao,
+			texto:
+				`A rotina do DJEN está em execução agora: ${pendentes} processo(s) criado(s) ` +
+				`${pendentes === 1 ? 'ficou' : 'ficaram'} para ela. ${buscadoEm}.`
+		};
+	}
+	return {
+		rotinaEmExecucao,
+		texto:
+			buscadoEm +
+			(pendentes
+				? `; ${pendentes} ${pendentes === 1 ? 'ficou' : 'ficaram'} para a rotina das 04h.`
+				: '.')
+	};
+}
+
+export const AVISO_HISTORICO =
+	'Se sair desta página, os processos que faltarem ficam para a rotina das 04h.';
+
+/** O botão que tinha o foco sumiu ou ficou desabilitado: leva o foco para `alvo`. */
+export function manterFoco(alvo: HTMLElement | undefined) {
+	if (alvo && (!document.activeElement || document.activeElement === document.body)) alvo.focus();
 }
