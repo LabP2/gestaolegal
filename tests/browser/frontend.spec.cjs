@@ -2028,7 +2028,7 @@ test('DJEN: filtros de monitorados somam mudanças rápidas, sobrevivem às aç�
     { tipo: 'processo', valor: '00000010020268130001', automatico: true },
   ].map((i, n) => ({ tribunais: [], ativo: true, automatico: false, unidade_id: 1, ultimo_sucesso: null, ...i, id: n + 1 }));
   const pedidos = [];
-  let atraso = 0;
+  let atraso = 0, tipoLento = null;
   await page.route('**/api/djen/monitoramentos**', async route => {
     const req = route.request(), url = req.url();
     if (req.method() !== 'GET') return route.fulfill({ json: { success: true, data: null } });
@@ -2036,7 +2036,8 @@ test('DJEN: filtros de monitorados somam mudanças rápidas, sobrevivem às aç�
       return route.fulfill({ json: { success: true, data: { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } } });
     const q = new URL(url).searchParams;
     pedidos.push(q);
-    if (atraso) await new Promise(r => setTimeout(r, atraso));
+    const espera = q.get('tipo') === tipoLento ? 1200 : atraso;
+    if (espera) await new Promise(r => setTimeout(r, espera));
     const filtrados = items.filter(i => i.tipo === q.get('tipo')
       && (!q.get('ativo') || String(i.ativo) === q.get('ativo'))
       && (!q.get('q') || i.valor.toLowerCase().includes(q.get('q').toLowerCase()))
@@ -2091,6 +2092,21 @@ test('DJEN: filtros de monitorados somam mudanças rápidas, sobrevivem às aç�
   await expect(page.getByLabel('Sem parte')).not.toBeChecked();
   await expect(procurar).toHaveValue('');
   await expect(lista.getByText('MARIA SOUZA', { exact: true })).toBeVisible();
+
+  // Busca digitada e troca de tipo antes do debounce, com o tipo novo lento: a troca
+  // vence, e a busca vencida no meio dela não a cancela.
+  atraso = 0;
+  tipoLento = 'processo';
+  const antes = pedidos.length;
+  await procurar.fill('omega');
+  await tipos.getByRole('link', { name: /^Número do processo/ }).click();
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  await expect(procurar).toHaveValue('');
+  await expect(lista.getByText('0000001-00.2026.8.13.0001', { exact: true })).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  expect(pedidos.slice(antes).some(q => q.has('q'))).toBe(false);
 });
 
 async function rotaMonitoramento(page, { items = [], logs = [], buscar } = {}) {

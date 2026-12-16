@@ -6,8 +6,8 @@
 	import Abas from '#lib/components/abas.svelte';
 	import { api } from '#lib/api-client.ts';
 	import { definirUnidadeAtiva, soConsulta, TODAS, unidadeAtiva } from '#lib/stores/unidade.ts';
-	import { afterNavigate, goto } from '$app/navigation';
-	import { page } from '$app/state';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+	import { navigating, page } from '$app/state';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
@@ -290,6 +290,13 @@
 		pendente = null;
 		if (nav.type !== 'goto') filtros = daUrl();
 	});
+	// Debounce da busca aqui, para poder cancelar: a busca que vence o prazo durante
+	// uma troca de tipo (link, voltar) não pode cancelar essa troca.
+	let espera: ReturnType<typeof setTimeout> | undefined;
+	beforeNavigate((nav) => {
+		if (nav.type !== 'goto') clearTimeout(espera);
+	});
+	const saindo = () => !!navigating.type && navigating.type !== 'goto';
 	function urlFiltrada() {
 		const url = new URL(pendente ?? page.url.href);
 		for (const c of FILTROS)
@@ -298,12 +305,15 @@
 		return url;
 	}
 	function filtrar() {
+		clearTimeout(espera);
+		if (saindo()) return;
 		pendente = urlFiltrada();
 		pendente.searchParams.delete('page');
 		goto(pendente.pathname + pendente.search, { replace: true, reset: false });
 	}
 	// Recarrega a lista depois de uma ação, sem perder filtro ainda não carregado.
 	function recarregar() {
+		if (saindo()) return Promise.resolve(); // a página nova já vem atualizada
 		const url = urlFiltrada();
 		return goto(url.pathname + url.search, { replace: true, reset: false, refreshAll: true });
 	}
@@ -752,8 +762,10 @@
 						id="filtro-busca"
 						type="search"
 						bind:value={filtros.q}
-						ondebounceinput={filtrar}
-						debounceMs={500}
+						oninput={() => {
+							clearTimeout(espera);
+							espera = setTimeout(filtrar, 500);
+						}}
 						placeholder={tipo === 'parte'
 							? 'Nome monitorado'
 							: tipo === 'oab'
