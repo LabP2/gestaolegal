@@ -80,7 +80,9 @@
 						</span>
 					</td>
 					<td class="col-span-2 lg:max-w-64 lg:p-3">
-						<span class="font-mono">{formatarCnj(item.numero_processo)}</span><span
+						<span class="font-mono whitespace-nowrap">
+							{formatarCnj(item.numero_processo)}
+						</span><span
 							class="block truncate text-xs text-muted-foreground"
 							title={item.nome_orgao}
 						>

@@ -3,6 +3,8 @@
 	import { beforeNavigate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '#lib/api-client.ts';
+	import HistoricoCriados from '#lib/components/djen/historico-criados.svelte';
+	import { tick } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { mensagemDeErro } from '#lib/utils/erros.ts';
@@ -52,6 +54,10 @@
 	let origem = '';
 	let preparando = $state(false);
 	let importando = $state(false);
+	let historico = $state<HistoricoCriados>();
+	let passo = $state('');
+	let anuncio = $state('');
+	let fechar = $state<HTMLElement | null>(null);
 	const prontas = $derived(
 		linhas.filter(
 			(l) =>
@@ -169,6 +175,7 @@
 		}
 		ocupado = importando = true;
 		erro = '';
+		const criados: number[] = [];
 		try {
 			// Agrupa por parte; publicação de processo existente vai sem parte.
 			const grupos = new Map<
@@ -212,6 +219,7 @@
 						outras = outras.map((o) => (chaveEscolha(o) === antiga ? gravada : o));
 						grupo.escolha = gravada;
 					}
+					criados.push(...resposta.processos_criados);
 					for (const id of ids) feitas.add(id);
 					concluidas += ids.length;
 					processadas += ids.length;
@@ -229,8 +237,15 @@
 				ocupado = importando = false;
 			}
 		}
+		// O confirmar fica desabilitado e perderia o foco; "Fechar" volta a valer.
+		await tick();
+		if (aberto) fechar?.focus();
+		// Gravação concluída: a tela e o diálogo ficam livres durante o histórico.
+		await historico?.buscar(criados);
 	}
 </script>
+
+<HistoricoCriados bind:this={historico} bind:passo bind:anuncio painel={!aberto} />
 
 <svelte:window
 	onbeforeunload={(evento) => {
@@ -298,9 +313,10 @@
 				/>Todas do filtro ({total})
 			</label>
 		</fieldset>
-		{#if preparando || importando}<p role="status" aria-live="polite">
-				{progresso || 'Preparando lote…'}
-			</p>{/if}
+		<!-- Sempre no DOM, para o leitor de tela anunciar cada etapa. -->
+		<p role="status" aria-live="polite">
+			{preparando || importando ? progresso || 'Preparando lote…' : anuncio}
+		</p>
 		{#if !preparando}
 			<p class="text-sm">
 				{quantidade} publicações para importar{aguardando
@@ -347,6 +363,7 @@
 		<Dialog.Footer>
 			<Button
 				variant="outline"
+				bind:ref={fechar}
 				disabled={preparando || importando}
 				onclick={() => (aberto = false)}
 			>

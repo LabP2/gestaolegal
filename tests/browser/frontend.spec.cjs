@@ -796,10 +796,10 @@ for (const message of [
   });
 }
 
-async function acervoSetup(page) {
+async function acervoSetup(page, { criados = [], buscaFalha = [], rotinaEmExecucao = false, atrasoBusca = 0 } = {}) {
   // Resposta de POST djen/busca-parte/importar (ImportacaoBuscaParte em web/src/lib/types/djen.ts).
   let proximaParte = 900;
-  const importacao = body => ({ novas: body.ids.length, atualizadas: 0, vinculadas: body.ids.length, processos_criados: [],
+  const importacao = body => ({ novas: body.ids.length, atualizadas: 0, vinculadas: body.ids.length, processos_criados: criados.splice(0),
     nao_encontradas: [], id_parte: body.parte_nova ? proximaParte++ : null });
   const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const items = [1, 2].map(id => ({ id, id_djen: 98000 + id, numero_processo: '00000000020268130001', data_disponibilizacao: '2026-11-05', sigla_tribunal: 'TJMG', nome_orgao: 'Vara fictícia', resumo: 'Prazo de quinze dias.', rotulo: 'nao_classificado', origem: 'captura', situacao: 'nao_importada', comunicacao_id: null, id_processo: null, id_caso: null }));
@@ -839,7 +839,17 @@ async function acervoSetup(page) {
     else data = { items: [], total: 0, page: 1, per_page: 20 };
     await route.fulfill({ json: { success: true, data } });
   });
-  return { ...state, actions, items, importacao };
+  // Busca do histórico completo de cada processo criado na importação.
+  const buscas = [];
+  await page.route(/\/api\/processos\/\d+\/djen\/buscar$/, async route => {
+    const id = Number(new URL(route.request().url()).pathname.split('/')[3]);
+    buscas.push(id);
+    if (atrasoBusca) await new Promise(r => setTimeout(r, atrasoBusca));
+    if (rotinaEmExecucao) return route.fulfill({ status: 422, json: { success: false, error: { message: 'Há uma consulta DJEN em execução. Tente novamente em alguns minutos.', code: 'DJEN_EM_EXECUCAO' } } });
+    if (buscaFalha.includes(id)) return route.fulfill({ status: 422, json: { success: false, error: { message: 'O DJEN não respondeu.', code: 'DJEN_INDISPONIVEL' } } });
+    await route.fulfill({ json: { success: true, data: { novas: 3, atualizadas: 0, vinculadas: 3, djen_consultado_em: '2026-12-15T10:00:00' } } });
+  });
+  return { ...state, actions, items, importacao, buscas };
 }
 
 // Sem caixa global: cada publicação que aguarda parte recebe "Sem parte" na própria linha.
@@ -868,7 +878,181 @@ test('DJEN: importar parte do acervo preserva o restante para depois', async ({ 
   await page.reload();
   await expect(page.getByRole('checkbox', { name: 'Selecionar publicação 98002' })).toBeVisible();
   expect(state.actions).toHaveLength(1);
+  expect(state.buscas).toEqual([]);
   expect(state.errors).toEqual([]);
+});
+
+test('DJEN: importação busca o histórico só dos processos criados; falha fica para a rotina', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72, 73], buscaFalha: [72] });
+  await page.goto('/djen');
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98002' }).check();
+  await importarSemParte(page);
+  const resumo = 'Histórico completo buscado em 1 de 3 processo(s) criado(s); 2 ficaram para a rotina das 04h.';
+  await expect(page.getByText(resumo).first()).toBeVisible();
+  // A região de status estável (fora do toast) também anuncia o resultado.
+  await expect(page.getByRole('status').filter({ hasText: resumo }).first()).toBeAttached();
+  // Um por vez, parando na primeira falha: o 73 nem é consultado.
+  expect(state.buscas).toEqual([71, 72]);
+  expect(state.errors).toEqual([]);
+});
+
+// Segura a 1ª busca de histórico até `soltar()`: dá tempo de sair da tela com ela em curso.
+async function seguraHistorico(page) {
+  let soltar;
+  const solta = new Promise(r => (soltar = r));
+  const enviadas = [];
+  await page.route(/\/api\/processos\/\d+\/djen\/buscar$/, async route => {
+    enviadas.push(Number(new URL(route.request().url()).pathname.split('/')[3]));
+    await solta;
+    await route.fallback().catch(() => {});
+  });
+  return { soltar: () => soltar(), enviadas };
+}
+
+// Durante a 1ª busca: o foco não se perde, sair pede confirmação (beforeunload) e a
+// navegação interna não trava; o 72 nunca é enviado e fica pendente para a rotina.
+async function saiDuranteOHistorico(page, state, { soltar, enviadas }) {
+  await expect.poll(() => enviadas).toEqual([71]);
+  await expect(page.getByRole('status').filter({ hasText: 'Buscando o histórico completo do processo criado 1 de 2.' }).first()).toBeAttached();
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  expect(await page.evaluate(() => {
+    const e = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  })).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Sobre', exact: true }).click();
+  await expect(page).toHaveURL(/\/sobre/);
+  soltar();
+  await page.waitForTimeout(500);
+  expect(enviadas).toEqual([71]);
+  await expect(page.getByText(/Histórico completo buscado/)).toHaveCount(0);
+  expect(state.errors).toEqual([]);
+}
+
+test('DJEN: sair do acervo durante o histórico interrompe a fila (lote)', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72] });
+  const segura = await seguraHistorico(page);
+  await page.goto('/djen');
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
+  await page.getByRole('button',{name:'Importar',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox',{name:/^Parte da publicação/}).click();
+  await page.getByRole('option',{name:'Sem parte',exact:true}).click();
+  await dialog.getByRole('button',{name:/^Confirmar importação/}).click();
+  // O confirmar fica desabilitado: o foco vai para "Fechar", e o diálogo já pode ser fechado.
+  await expect(dialog.getByRole('button',{name:'Fechar',exact:true})).toBeFocused();
+  await expect(dialog.getByRole('status').filter({ hasText: 'processo criado 1 de 2' })).toBeVisible();
+  await saiDuranteOHistorico(page, state, segura);
+});
+
+test('DJEN: rotina em execução avisa e conta os processos que ficaram para ela', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72], rotinaEmExecucao: true });
+  await page.goto('/djen');
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
+  await page.getByRole('button',{name:'Importar',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox',{name:/^Parte da publicação/}).click();
+  await page.getByRole('option',{name:'Sem parte',exact:true}).click();
+  await dialog.getByRole('button',{name:/^Confirmar importação/}).click();
+  const aviso = 'A rotina do DJEN está em execução agora: 2 processo(s) criado(s) ficaram para ela. Histórico completo buscado em 0 de 2 processo(s) criado(s).';
+  // Com o diálogo aberto, o aviso chega à região de status dele (a de fora fica calada).
+  await expect(dialog.getByRole('status').filter({ hasText: aviso })).toBeAttached();
+  // Parou no 1º: o 72 não é enviado com a trava ocupada.
+  expect(state.buscas).toEqual([71]);
+  expect(state.errors).toEqual([]);
+});
+
+// O leitor de tela descartava a 1ª etapa da importação unitária: a região é sempre o
+// mesmo nó, muda só o texto, cada etapa e o resultado chegam nela e nenhuma outra
+// região do histórico fala junto.
+test('DJEN: região de status do histórico anuncia cada etapa no mesmo nó (uma publicação)', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72], atrasoBusca: 1500 });
+  state.items[0].atendidos_sugeridos = [{ id: 42, nome: 'Parte Fictícia' }];
+  await page.goto('/djen');
+  await expect(page.getByRole('button', { name: 'Importar publicação', exact: true }).first()).toBeVisible();
+  expect(await page.locator('[data-historico-djen]').count()).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const regioes = [...document.querySelectorAll('[data-historico-djen]')];
+    window.__regioes = regioes;
+    window.__falas = [];
+    for (const [i, r] of regioes.entries())
+      new MutationObserver(() => { const t = r.textContent.trim(); if (t) window.__falas.push([i, t]); })
+        .observe(r, { childList: true, characterData: true, subtree: true });
+  });
+  await page.getByRole('button', { name: 'Importar publicação', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar parte e importar', exact: true }).click();
+  const resumo = 'Histórico completo buscado em 2 de 2 processo(s) criado(s).';
+  await expect(page.getByText(resumo).first()).toBeVisible();
+  // O resumo entra na região no ritmo da fala, depois do toast.
+  await expect.poll(() => page.evaluate(() => window.__falas.at(-1)?.[1])).toBe(resumo);
+  const { falas, mesmos } = await page.evaluate(() => ({
+    falas: window.__falas,
+    mesmos: window.__regioes.every((r, i) => r === document.querySelectorAll('[data-historico-djen]')[i] && r.isConnected)
+  }));
+  expect(mesmos).toBe(true);
+  const quem = new Set(falas.map(([i]) => i));
+  expect(quem.size).toBe(1);
+  expect(falas.map(([, t]) => t)).toEqual([
+    'Buscando o histórico completo do processo criado 1 de 2.',
+    'Buscando o histórico completo do processo criado 2 de 2.',
+    resumo,
+  ]);
+  expect(state.errors).toEqual([]);
+});
+
+// Respostas mais rápidas que a fala: as etapas podem nem ser escritas, mas o resumo
+// chega à região por último, depois da última etapa e com intervalo para ser lido.
+test('DJEN: com respostas rápidas o resumo do histórico chega por último à região', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72, 73] });
+  state.items[0].atendidos_sugeridos = [{ id: 42, nome: 'Parte Fictícia' }];
+  await page.goto('/djen');
+  await expect(page.getByRole('button', { name: 'Importar publicação', exact: true }).first()).toBeVisible();
+  await page.evaluate(() => {
+    window.__falas = [];
+    for (const r of document.querySelectorAll('[data-historico-djen]'))
+      new MutationObserver(() => { const t = r.textContent.trim(); if (t) window.__falas.push([t, performance.now()]); })
+        .observe(r, { childList: true, characterData: true, subtree: true });
+  });
+  await page.getByRole('button', { name: 'Importar publicação', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar parte e importar', exact: true }).click();
+  const resumo = 'Histórico completo buscado em 3 de 3 processo(s) criado(s).';
+  await expect(page.getByText(resumo).first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__falas.at(-1)?.[0])).toBe(resumo);
+  await page.waitForTimeout(1600);
+  const falas = await page.evaluate(() => window.__falas);
+  expect(state.buscas).toEqual([71, 72, 73]);
+  expect(falas.at(-1)[0]).toBe(resumo);
+  expect(falas.filter(([t]) => t === resumo)).toHaveLength(1);
+  for (let i = 1; i < falas.length; i++) expect(falas[i][1] - falas[i - 1][1]).toBeGreaterThanOrEqual(1400);
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN: sair do acervo durante o histórico interrompe a fila (uma publicação)', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72] });
+  state.items[0].atendidos_sugeridos = [{ id: 42, nome: 'Parte Fictícia' }];
+  const segura = await seguraHistorico(page);
+  await page.goto('/djen');
+  await page.getByRole('button', { name: 'Importar publicação', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar parte e importar', exact: true }).click();
+  await saiDuranteOHistorico(page, state, segura);
+});
+
+test('DJEN: sair da busca por parte durante o histórico interrompe a fila', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72] });
+  await page.route('**/api/djen/busca-parte?**', route => route.fulfill({ json: { success: true, data: {
+    items: [{ id_djen: 98001, data_disponibilizacao: '2026-11-05', numero_processo: '00000000020268130001', numero_processo_mascara: null,
+      sigla_tribunal: 'TJMG', nome_orgao: null, tipo_comunicacao: null, tipo_documento: null, nome_classe: null, destinatarios: [],
+      resumo: null, link: null, ativo: true, ja_no_banco: false, publicacao_id: null, processo_id: 5, processo_id_caso: null, rotulo: null }],
+    total: 1, truncado: false, nomes: ['Parte Fictícia'], de: '2026-11-01', ate: '2026-11-10', tribunais: [] } } }));
+  const segura = await seguraHistorico(page);
+  await page.goto('/djen/busca-parte');
+  await page.getByLabel('Nome da parte', { exact: true }).fill('Parte Fictícia');
+  await page.getByRole('button', { name: 'Buscar no DJEN', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
+  await page.getByRole('button', { name: 'Importar selecionadas (1)', exact: true }).click();
+  await saiDuranteOHistorico(page, state, segura);
 });
 
 test('DJEN: descarte operacional marca irrelevante', async ({ page }) => {
@@ -916,6 +1100,45 @@ test('DJEN: filtro Não analisado não derruba a página de publicações', asyn
   await expect(page.getByRole('checkbox', { name: 'Selecionar publicação 98001' })).toBeVisible();
   await expect(page.getByText('Situação inválida')).toHaveCount(0);
   expect(publicacoes).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
+test('DJEN: etiqueta de origem longa quebra linha e não invade a coluna vizinha', async ({ page }) => {
+  const state = await acervoSetup(page);
+  const nome = 'MAGNÍFICO REITOR DA UNIVERSIDADE FEDERAL DE MINAS GERAIS';
+  state.items[0].origens = [{ tipo: 'nome', valor: nome, automatica: true }, { tipo: 'processo', valor: '00000000020268130001', automatica: true }];
+  state.items[0].partes = [`${nome} - UNIVERSIDADE FEDERAL DE MINAS GERAIS`];
+  // Linhas de texto renderizadas, pela altura do nó de texto (não só a caixa da etiqueta).
+  // Linhas ocupadas por um trecho de texto dentro do elemento (todo o texto, se sem trecho).
+  const linhas = (el, trecho) => {
+    const r = document.createRange(), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    if (!trecho) r.selectNodeContents(el);
+    for (let n; trecho && (n = w.nextNode());) {
+      const i = n.data.indexOf(trecho);
+      if (i >= 0) { r.setStart(n, i); r.setEnd(n, i + trecho.length); break; }
+    }
+    return new Set([...r.getClientRects()].map(c => Math.round(c.top))).size;
+  };
+  const numero = '0000000-00.2026.8.13.0001';
+  for (const width of [1280, 1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/djen');
+    const origens = page.getByLabel('Origem da publicação').first();
+    const etiqueta = origens.getByText(`Nome: ${nome}`);
+    const processo = origens.locator('[data-slot=badge]', { hasText: `Processo ${numero}` });
+    await expect(etiqueta).toBeVisible();
+    await expect(processo).toBeVisible();
+    for (const el of [etiqueta, processo]) {
+      // A etiqueta cabe na própria célula, nas duas bordas, sem recortar texto por dentro.
+      const m = await el.evaluate(e => { const c = e.getBoundingClientRect(), td = e.closest('td').getBoundingClientRect(); return { left: c.left, right: c.right, tdLeft: td.left, tdRight: td.right, scroll: e.scrollWidth, client: e.clientWidth }; });
+      expect(m.left, `largura ${width}`).toBeGreaterThanOrEqual(m.tdLeft);
+      expect(m.right, `largura ${width}`).toBeLessThanOrEqual(m.tdRight);
+      expect(m.scroll, `largura ${width}`).toBeLessThanOrEqual(m.client);
+    }
+    // O nome longo quebra em mais de uma linha; o CNJ da etiqueta fica inteiro em uma.
+    expect(await etiqueta.evaluate(linhas), `largura ${width}`).toBeGreaterThan(1);
+    expect(await processo.evaluate(linhas, numero), `largura ${width}`).toBe(1);
+  }
   expect(state.errors).toEqual([]);
 });
 
@@ -1942,6 +2165,160 @@ test('DJEN: monitorados pagina os três tipos e mostra o contador', async ({ pag
     await expect(lista.getByRole('button', { name: 'Próxima página' })).toBeDisabled();
     expect(pedidos.at(-1)).toBe(`?page=2&tipo=${tipo}`);
   }
+});
+
+test('DJEN: monitorados filtra no servidor pela URL e volta à primeira página', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const items = [
+    { tipo: 'parte', valor: 'MARIA SOUZA', parte: null },
+    { tipo: 'parte', valor: 'JOAO LIMA', parte: { id_parte: 7, nome: 'João Lima', ativo: true }, ativo: false },
+    { tipo: 'processo', valor: '00000010020268130001', automatico: true },
+    { tipo: 'processo', valor: '00000020020268130001' },
+  ].map((i, n) => ({ tribunais: [], ativo: true, automatico: false, unidade_id: 1, ultimo_sucesso: null, ...i, id: n + 1 }));
+  const pedidos = [];
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const url = route.request().url();
+    if (!url.includes('/logs')) pedidos.push(new URL(url).searchParams);
+    // O servidor filtra; os totais das abas de tipo não mudam.
+    const q = new URL(url).searchParams;
+    const filtrados = items.filter(i => i.tipo === q.get('tipo')
+      && (!q.get('ativo') || String(i.ativo) === q.get('ativo'))
+      && (!q.get('q') || i.valor.toLowerCase().includes(q.get('q').toLowerCase()))
+      && (!q.get('sem_parte') || !i.parte) && (!q.get('automatico') || i.automatico));
+    const data = url.includes('/logs') ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 }
+      : { ...paginaMonitor(items, url), items: filtrados, total: filtrados.length };
+    await route.fulfill({ json: { success: true, data } });
+  });
+  const lista = page.locator('section').filter({ hasText: 'Cada item usa a própria unidade' });
+  const tipos = page.getByRole('navigation', { name: 'Tipos monitorados' });
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte&page=2');
+  // Repete se a digitação chegar antes da hidratação (campo ainda sem handler).
+  await expect(async () => {
+    await page.getByLabel('Procurar').fill('maria');
+    await expect(page).toHaveURL(/aba=monitorados&tipo=parte&q=maria$/, { timeout: 2000 });
+  }).toPass();
+  expect(Object.fromEntries(pedidos.at(-1))).toEqual({ page: '1', tipo: 'parte', q: 'maria' });
+  await expect(lista.getByText('MARIA SOUZA', { exact: true })).toBeVisible();
+  await expect(lista.getByText('JOAO LIMA', { exact: true })).toHaveCount(0);
+  await expect(lista.getByText('1 de 2 itens · 1 ativos')).toBeVisible();
+  await expect(tipos.getByRole('link', { name: /^Nome da parte/ })).toContainText('2');
+
+  await page.getByLabel('Procurar').fill('');
+  await expect(page).toHaveURL(/aba=monitorados&tipo=parte$/);
+  await page.getByRole('combobox', { name: 'Situação' }).click();
+  await page.getByRole('option', { name: 'Pausado' }).click();
+  await expect(page).toHaveURL(/tipo=parte&ativo=false$/);
+  await expect(lista.getByText('JOAO LIMA', { exact: true })).toBeVisible();
+  await page.getByLabel('Sem parte').check();
+  await expect(page).toHaveURL(/ativo=false&sem_parte=1$/);
+  await expect(lista.getByText('Nenhum item com estes filtros.', { exact: true })).toBeVisible();
+  // O resumo é região de anúncio: o leitor de tela ouve a contagem e o vazio.
+  await expect(lista.getByRole('status')).toContainText('0 de 2 itens');
+  await expect(lista.getByRole('status')).toContainText('Nenhum item com estes filtros.');
+
+  // Trocar de tipo limpa os filtros; processos filtram pelo cadastro automático.
+  await tipos.getByRole('link', { name: /^Número do processo/ }).click();
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  await expect(page.getByRole('combobox', { name: 'Situação' })).toHaveText('Todos');
+  await expect(page.getByLabel('Sem parte')).toHaveCount(0);
+  await page.getByLabel('Cadastro automático').check();
+  await expect(page).toHaveURL(/tipo=processo&automatico=1$/);
+  await expect(lista.getByText('0000001-00.2026.8.13.0001', { exact: true })).toBeVisible();
+  await expect(lista.getByText('0000002-00.2026.8.13.0001', { exact: true })).toHaveCount(0);
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=oab');
+  await expect(page.getByLabel('Procurar')).toBeVisible();
+  await expect(page.getByLabel('Cadastro automático')).toHaveCount(0);
+});
+
+test('DJEN: filtros de monitorados somam mudanças rápidas, sobrevivem às ações e cabem em 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const items = [
+    { tipo: 'parte', valor: 'MARIA SOUZA', parte: null },
+    { tipo: 'parte', valor: 'JOAO SILVA', parte: null, ativo: false },
+    { tipo: 'parte', valor: 'ANA SANTOS', parte: { id_parte: 7, nome: 'Ana Santos', ativo: true }, ativo: false },
+    { tipo: 'processo', valor: '00000010020268130001', automatico: true },
+  ].map((i, n) => ({ tribunais: [], ativo: true, automatico: false, unidade_id: 1, ultimo_sucesso: null, ...i, id: n + 1 }));
+  const pedidos = [];
+  let atraso = 0, tipoLento = null;
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const req = route.request(), url = req.url();
+    if (req.method() !== 'GET') return route.fulfill({ json: { success: true, data: null } });
+    if (url.includes('/logs'))
+      return route.fulfill({ json: { success: true, data: { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } } });
+    const q = new URL(url).searchParams;
+    pedidos.push(q);
+    const espera = q.get('tipo') === tipoLento ? 1200 : atraso;
+    if (espera) await new Promise(r => setTimeout(r, espera));
+    const filtrados = items.filter(i => i.tipo === q.get('tipo')
+      && (!q.get('ativo') || String(i.ativo) === q.get('ativo'))
+      && (!q.get('q') || i.valor.toLowerCase().includes(q.get('q').toLowerCase()))
+      && (!q.get('sem_parte') || !i.parte) && (!q.get('automatico') || i.automatico));
+    await route.fulfill({ json: { success: true, data: { ...paginaMonitor(items, url), items: filtrados, total: filtrados.length } } });
+  });
+  const lista = page.locator('section').filter({ hasText: 'Cada item usa a própria unidade' });
+  const tipos = page.getByRole('navigation', { name: 'Tipos monitorados' });
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte');
+  const procurar = page.getByLabel('Procurar');
+  await expect(async () => {
+    await procurar.fill('maria');
+    await expect(page).toHaveURL(/tipo=parte&q=maria$/, { timeout: 2000 });
+  }).toPass();
+  // Em 390 px o campo ocupa a linha e não se sobrepõe à Situação.
+  const [campo, situacao] = [await procurar.boundingBox(), await page.getByRole('combobox', { name: 'Situação' }).boundingBox()];
+  expect(campo.width).toBeGreaterThan(250);
+  expect(campo.y + campo.height).toBeLessThanOrEqual(situacao.y);
+
+  // Uma mudança feita com a anterior ainda carregando soma-se a ela.
+  atraso = 1200;
+  await procurar.fill('o');
+  await expect.poll(() => pedidos.at(-1).get('q')).toBe('o');
+  await page.getByRole('combobox', { name: 'Situação' }).click();
+  await page.getByRole('option', { name: 'Pausado' }).click();
+  await expect(page).toHaveURL(/tipo=parte&q=o&ativo=false$/);
+  await expect(lista.getByText('JOAO SILVA', { exact: true })).toBeVisible();
+  await expect(lista.getByText('ANA SANTOS', { exact: true })).toBeVisible();
+  await expect(lista.getByText('MARIA SOUZA', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Situação' })).toHaveText('Pausado');
+
+  // Ação na linha com filtro ainda carregando: a lista recarrega com todos os filtros.
+  const n = pedidos.length;
+  await page.getByLabel('Sem parte').check();
+  await expect.poll(() => pedidos.length).toBeGreaterThan(n);
+  await lista.getByRole('button', { name: 'Retomar' }).first().click();
+  await expect(page).toHaveURL(/tipo=parte&q=o&ativo=false&sem_parte=1$/);
+  await expect(page.getByLabel('Sem parte')).toBeChecked();
+  await expect(lista.getByText('ANA SANTOS', { exact: true })).toHaveCount(0);
+  await expect(lista.getByText('JOAO SILVA', { exact: true })).toBeVisible();
+  expect(Object.fromEntries(pedidos.at(-1))).toEqual({ page: '1', tipo: 'parte', q: 'o', ativo: 'false', sem_parte: '1' });
+
+  // Trocar de tipo com o filtro ainda carregando não deixa caixa marcada sem filtro.
+  atraso = 0;
+  await tipos.getByRole('link', { name: /^Número do processo/ }).click();
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  atraso = 1200;
+  await page.getByLabel('Cadastro automático').check();
+  await expect.poll(() => pedidos.at(-1).get('automatico')).toBe('1');
+  await tipos.getByRole('link', { name: /^Nome da parte/ }).click();
+  await expect(page).toHaveURL(/aba=monitorados&tipo=parte$/);
+  await expect(page.getByLabel('Sem parte')).not.toBeChecked();
+  await expect(procurar).toHaveValue('');
+  await expect(lista.getByText('MARIA SOUZA', { exact: true })).toBeVisible();
+
+  // Busca digitada e troca de tipo antes do debounce, com o tipo novo lento: a troca
+  // vence, e a busca vencida no meio dela não a cancela.
+  atraso = 0;
+  tipoLento = 'processo';
+  const antes = pedidos.length;
+  await procurar.fill('omega');
+  await tipos.getByRole('link', { name: /^Número do processo/ }).click();
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  await expect(procurar).toHaveValue('');
+  await expect(lista.getByText('0000001-00.2026.8.13.0001', { exact: true })).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  expect(pedidos.slice(antes).some(q => q.has('q'))).toBe(false);
 });
 
 async function rotaMonitoramento(page, { items = [], logs = [], buscar } = {}) {

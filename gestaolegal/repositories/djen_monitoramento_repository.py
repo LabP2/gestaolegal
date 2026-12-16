@@ -1,5 +1,6 @@
 """Persistência tenant-scoped do monitoramento e dos logs DJEN."""
 
+import re
 from datetime import date, timedelta
 from sqlalchemy import and_, or_, select, update, delete, func
 from gestaolegal.config import Config
@@ -14,6 +15,8 @@ from gestaolegal.database.tables import (
 )
 from gestaolegal.repositories.repository import BaseRepository
 from gestaolegal.exceptions import ValidationException
+from gestaolegal.utils.cpf import so_digitos
+from gestaolegal.utils.texto import normalizar_chave
 from gestaolegal.utils.tempo import agora_utc, intervalo_utc_do_dia
 
 
@@ -192,9 +195,13 @@ class DjenMonitoramentoRepository(BaseRepository):
         ).all()
 
     def monitores_visiveis(
-        self, unidades, tipo=None, ativo=None, page=1, per_page=20, valor=None
+        self, unidades, tipo=None, ativo=None, page=1, per_page=20, valor=None,
+        busca="", sem_parte=False, automatico=False,
     ):
         """Página de monitores das `unidades`, total filtrado e contagem por tipo/ativo.
+
+        A contagem ignora os filtros (é a dos contadores das abas de tipo).
+        `busca` procura no `valor`: sem caixa e, no número CNJ, sem pontuação.
 
         `unidades` vem de `RequestContext.get_unidades_visiveis()`: a ativa, ou
         todas as do usuário no modo "Todas as unidades".
@@ -230,6 +237,18 @@ class DjenMonitoramentoRepository(BaseRepository):
             stmt = stmt.where(m.c.ativo.is_(ativo))
         if valor is not None:
             stmt = stmt.where(m.c.valor == valor)
+        if busca:
+            # Só dígitos e pontuação do CNJ/OAB ("0001234-56.2024", "987.123"): compara
+            # os dígitos, como o CNJ é gravado. O resto (nome, OAB com UF) é texto.
+            # Acento: a collation utf8mb4_0900_ai_ci de `valor` ignora o gravado; o do
+            # termo sai aqui. No SQLite dos testes, "JOSÉ" gravado não casa com "jose".
+            numero = re.fullmatch(r"[\d.\-\s]+", busca) and so_digitos(busca)
+            termo = numero or normalizar_chave(busca)
+            stmt = stmt.where(m.c.valor.contains(termo, autoescape=True))
+        if sem_parte:
+            stmt = stmt.where(m.c.tipo == "parte", m.c.id_parte.is_(None))
+        if automatico:
+            stmt = stmt.where(m.c.automatico.is_(True))
         total = self.session.execute(
             select(func.count()).select_from(stmt.subquery())
         ).scalar()

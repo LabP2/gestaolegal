@@ -21,14 +21,19 @@
 		{#each origens as origem}
 			<Badge
 				variant="outline"
-				class={`rounded-full px-3 py-1 ${origem.estimada ? 'border-dashed text-muted-foreground' : ''}`}
+				class={`max-w-full rounded-2xl px-3 py-1 text-left break-words whitespace-normal ${origem.estimada ? 'border-dashed text-muted-foreground' : ''}`}
 				title={origem.estimada
 					? 'Origem estimada: deduzida das partes, advogados e número do processo, para publicação anterior ao registro da origem'
 					: origem.automatica
 						? 'Trazida pelo monitoramento automático'
 						: 'Trazida por busca manual'}
 			>
-				{rotuloOrigem(origem)}{#if origem.estimada}<span class="ml-1 italic">(estimada)</span>{/if}
+				{#if origem.tipo === 'processo'}
+					<!-- Um só item do flex do Badge, para a quebra cair entre o rótulo e o número, nunca no hífen do CNJ. -->
+					<span>Processo <span class="whitespace-nowrap">{formatarCnj(origem.valor)}</span></span>
+				{:else}{rotuloOrigem(origem)}{/if}{#if origem.estimada}<span class="ml-1 italic">
+						(estimada)
+					</span>{/if}
 			</Badge>
 		{/each}
 	</div>
