@@ -125,7 +125,7 @@
 		{#if s.faltam.length}
 			<div class="space-y-2">
 				<p class="text-sm">Para treinar, ainda faltam exemplos:</p>
-				<div class="overflow-x-auto">
+				<div class="relative overflow-x-auto [contain:inline-size]">
 					<table class="w-full max-w-xl text-sm">
 						<thead>
 							<tr class="border-b text-left">
@@ -272,7 +272,7 @@
 
 			<div class="space-y-2">
 				<h3 class="font-medium">Acertos e erros</h3>
-				<div class="overflow-x-auto">
+				<div class="relative overflow-x-auto [contain:inline-size]">
 					<table class="w-full max-w-2xl text-sm">
 						<thead>
 							<tr class="border-b text-left">
@@ -317,24 +317,24 @@
 
 			<div class="space-y-2">
 				<h3 class="font-medium">Detalhes por grupo</h3>
-				<div class="overflow-x-auto">
+				<div class="relative overflow-x-auto [contain:inline-size]">
 					<table class="w-full max-w-3xl text-sm">
 						<thead>
 							<tr class="border-b text-left">
-								<th class="py-1 font-medium">Grupo</th>
-								<th class="py-1 text-right font-medium">Exemplos</th>
-								<th class="py-1 text-right font-medium">Precisão</th>
-								<th class="py-1 text-right font-medium">Cobertura</th>
-								<th class="py-1 font-medium"><span class="sr-only">Observação</span></th>
+								<th class="py-1 pr-2 font-medium">Grupo</th>
+								<th class="py-1 pl-4 text-right font-medium whitespace-nowrap">Exemplos</th>
+								<th class="py-1 pl-4 text-right font-medium whitespace-nowrap">Precisão</th>
+								<th class="py-1 pl-4 text-right font-medium whitespace-nowrap">Cobertura</th>
+								<th class="py-1 pl-4 font-medium"><span class="sr-only">Observação</span></th>
 							</tr>
 						</thead>
 						<tbody>
 							{#each grupos.filter(([, g]) => g?.n) as [nome, g]}<tr class="border-b">
-									<td class="py-1">{nome}</td>
-									<td class="py-1 text-right">{g.n}</td>
-									<td class="py-1 text-right">{fracao(g.precisao)}</td>
-									<td class="py-1 text-right">{fracao(g.cobertura)}</td>
-									<td class="py-1 pl-2 text-xs text-muted-foreground">
+									<td class="py-1 pr-2">{nome}</td>
+									<td class="py-1 pl-4 text-right whitespace-nowrap">{g.n}</td>
+									<td class="py-1 pl-4 text-right whitespace-nowrap">{fracao(g.precisao)}</td>
+									<td class="py-1 pl-4 text-right whitespace-nowrap">{fracao(g.cobertura)}</td>
+									<td class="py-1 pl-4 text-xs text-muted-foreground">
 										{g.poucos ? 'poucos exemplos, só indicativo' : ''}
 									</td>
 								</tr>{/each}
@@ -378,7 +378,7 @@
 	<section class="space-y-3 rounded-lg border bg-card p-6" aria-labelledby="sugestao-historico">
 		<h2 id="sugestao-historico" class="text-xl font-semibold">Histórico</h2>
 		{#if s.treinos.length}
-			<div class="overflow-x-auto">
+			<div class="relative overflow-x-auto [contain:inline-size]">
 				<table class="w-full text-sm">
 					<thead>
 						<tr class="border-b text-left">

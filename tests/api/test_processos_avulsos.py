@@ -13,6 +13,7 @@ from sqlalchemy import select
 from gestaolegal.database import session as db_session_module
 from gestaolegal.database.tables import (
     assistidos,
+    auditoria_cadastro,
     casos,
     casos_atendidos,
     atendidos,
@@ -60,9 +61,10 @@ def _sem_sobras(app: Flask):
 
     Outros módulos limpam `atendidos` sem limpar `assistidos`; o SQLite reusa
     o id, e uma ficha que sobrasse daqui passaria a pertencer a um atendido
-    novo de outro teste.
+    novo de outro teste. A auditoria sai junto: sobraria apontando para uma
+    variação apagada, e a próxima variação, com o id reusado, teria duas.
     """
-    tabelas = (processo_partes, parte_nomes, assistidos)
+    tabelas = (processo_partes, parte_nomes, assistidos, auditoria_cadastro)
     session = db_session_module.get_session()
     try:
         with sem_tenant("teste: registros anteriores"):

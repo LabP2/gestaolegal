@@ -3861,6 +3861,17 @@ test('DJEN: sugestão de relevância com modelo explica resultados e histórico'
   // Celular: as tabelas rolam dentro do cartão, a página não ganha rolagem lateral.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // Colunas separadas: nenhum texto de célula a menos de 8 px do texto da célula vizinha.
+  const menorVao = await page.evaluate(() => {
+    const caixa = celula => { const r = document.createRange(); r.selectNodeContents(celula); return r.getBoundingClientRect(); };
+    let menor = Infinity;
+    for (const linha of document.querySelectorAll('main table tr')) {
+      const textos = [...linha.cells].filter(c => c.textContent.trim() && c.checkVisibility()).map(caixa);
+      for (let i = 1; i < textos.length; i++) menor = Math.min(menor, textos[i].left - textos[i - 1].right);
+    }
+    return menor;
+  });
+  expect(menorVao).toBeGreaterThanOrEqual(8);
   expect(state.errors).toEqual([]);
 });
 
