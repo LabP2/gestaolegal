@@ -67,6 +67,7 @@
 		processo_invalido: 'com número de processo inválido',
 		limite_por_processo: 'acima do limite de um processo (vínculos automáticos)'
 	};
+	const porcento = (v: number) => `${Math.round(v * 1000) / 10}%`.replace('.', ',');
 	const lista = (valores: Record<string, number> | undefined, nomes: Record<string, string>) =>
 		Object.entries(valores ?? {})
 			.filter(([, n]) => n)
@@ -75,6 +76,9 @@
 	const grupos = $derived(
 		m
 			? ([
+					['Importadas por pessoas', m.avaliacao.por_origem?.busca_parte],
+					['Vinculadas à mão', m.avaliacao.por_origem?.vinculo_manual],
+					['Descartadas por pessoas', m.avaliacao.por_origem?.descarte],
 					['Vínculo automático', m.avaliacao.automatico],
 					['Só pelo processo, citando nome', m.avaliacao.processo_cita_nome],
 					['Chegou por nome', m.avaliacao.por_via.nome],
@@ -199,7 +203,22 @@
 					<dd class="text-sm text-muted-foreground">
 						Publicações já decididas na unidade: {m.contagens.interessa} com rótulo
 						<em>interessa</em> e {m.contagens.nao_interessa} com <em>não interessa</em>, de {m
-							.contagens.processos} processos.
+							.contagens.processos} processos ({m.contagens.processos_interessa} com
+						<em>interessa</em>
+						e {m.contagens.processos_nao_interessa} com <em>não interessa</em>).
+					</dd>
+				</div>
+				<div>
+					<dt class="font-medium">Concentração por processo</dt>
+					<dd class="text-sm text-muted-foreground">
+						O processo com mais exemplos tinha {porcento(m.fatias.maior_processo_antes)} da base; depois
+						do limite de 10% por processo, {porcento(
+							m.fatias.maior_processo_depois
+						)}.{' '}{#if m.fatias.acima_do_teto_por_humanos}
+							{m.fatias.acima_do_teto_por_humanos === 1
+								? '1 processo continua acima do limite'
+								: `${m.fatias.acima_do_teto_por_humanos} processos continuam acima do limite`} só com
+							decisões de pessoas, que nunca são cortadas.{/if}
 					</dd>
 				</div>
 				<div>
@@ -208,7 +227,7 @@
 						Como o rótulo surgiu: {lista(m.origens, origens)}. Como a publicação chegou: {lista(
 							m.vias,
 							vias
-						)}{#if m.exatidao.estimada}
+						)}{' '}{#if m.exatidao.estimada}
 							(origem estimada em {m.exatidao.estimada}){/if}. As duas contagens descrevem os mesmos
 						exemplos; não se somam.
 					</dd>

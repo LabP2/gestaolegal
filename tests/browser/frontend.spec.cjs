@@ -3442,11 +3442,11 @@ test('DJEN: sugestão de relevância com modelo explica resultados e histórico'
   const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
   const metricas = {
     algoritmo: 'TF-IDF + regressão logística', contagens: { ...contagensSugestao, exemplos: 260, interessa: 160, nao_interessa: 100, processos: 45 },
-    excluidos: { processo_sem_nome_monitorado: 30, sem_texto: 10 }, fatias: { maior_processo_antes: 0.2, maior_processo_depois: 0.1 },
+    excluidos: { processo_sem_nome_monitorado: 30, sem_texto: 10 }, fatias: { maior_processo_antes: 0.2, maior_processo_depois: 0.1, acima_do_teto_por_humanos: 1 },
     origens: { busca_parte: 80, vinculo_automatico: 60, descarte: 100, vinculo_manual: 20 }, vias: { nome: 200, oab: 60 }, exatidao: { exata: 230, estimada: 30 },
     avaliacao: { principal: medidas(45, 5, 3, 45), referencia_sempre_interessa: { precisao: { acertos: 48, de: 98 }, cobertura: { acertos: 48, de: 48 } },
       automatico: medidas(50, 0, 10, 0), processo_cita_nome: medidas(0, 0, 0, 0), por_via: { nome: medidas(40, 4, 3, 40), oab: medidas(55, 1, 10, 5), 'nome+oab': medidas(0, 0, 0, 0) },
-      por_origem: {}, por_exatidao: { exata: medidas(90, 5, 10, 40), estimada: medidas(5, 0, 3, 5) }, todos: medidas(95, 5, 13, 45) },
+      por_origem: { busca_parte: medidas(30, 2, 1, 0), descarte: medidas(0, 3, 0, 40), vinculo_manual: medidas(0, 0, 0, 0) }, por_exatidao: { exata: medidas(90, 5, 10, 40), estimada: medidas(5, 0, 3, 5) }, todos: medidas(95, 5, 13, 45) },
     por_data: { disponivel: false, motivo: 'Depois de separar os processos, o teste ficou com 12 de interessa e 8 de não interessa; são necessários 20 de cada.', corte: '2026-10-01', ate: '2026-12-10', treino: 200, teste: 20, retirados_do_teste: 5 },
     concordancia: { decisoes: 0, coincidiram: 0 }, avisos: [] };
   const treino = { id: 3, motivo: 'automatico', status: 'concluido', etapa: 'Concluído', etapas_concluidas: 6, solicitado_em: '2026-12-14T12:00:00', iniciado_em: '2026-12-14T12:00:05',
@@ -3467,6 +3467,11 @@ test('DJEN: sugestão de relevância com modelo explica resultados e histórico'
   await expect(page.getByText('Cobertura (revocação): 45 de 48', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Resultados do modelo ativo' })).toContainText('marcar tudo como interessa acertaria 48 de 48 na cobertura e 48 de 98 na precisão');
   await expect(page.getByRole('row', { name: /^Vínculo automático 60/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^Importadas por pessoas 33 30 de 32 30 de 31/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^Descartadas por pessoas 43/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^Vinculadas à mão/ })).toHaveCount(0);
+  await expect(page.getByText(/de 45 processos \(9 com interessa e 3 com não interessa\)/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Resultados do modelo ativo' })).toContainText('tinha 20% da base; depois do limite de 10% por processo, 10%. 1 processo continua acima do limite só com decisões de pessoas');
   await expect(page.getByRole('row', { name: /^Origem estimada 13 .* poucos exemplos, só indicativo$/ })).toBeVisible();
   await expect(page.getByText(/^Indisponível: Depois de separar os processos/)).toBeVisible();
   const historico = page.getByRole('region', { name: 'Histórico' });

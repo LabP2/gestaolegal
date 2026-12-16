@@ -485,8 +485,12 @@ def test_monitoramento_migra_acesso_e_oabs(mysql_descartavel):
         assert conn.execute(text('SELECT COUNT(*) FROM djen_publicacoes WHERE tenant_id=1')).scalar()==1
 
 
-def test_sugestao_migration_e_fk_de_tenant(mysql_descartavel):
+def test_sugestao_migration_e_fk_de_tenant(mysql_descartavel, monkeypatch):
     """Contextos saem, a sugestão entra; o downgrade devolve a estrutura exata."""
+    # gestaolegal.database.tables importa a Config, que exige estas variáveis;
+    # o teste não usa a aplicação, só o banco descartável.
+    for nome in ('DB_USER', 'DB_PASSWORD', 'DB_HOST', 'DB_NAME', 'JWT_SECRET_KEY'):
+        monkeypatch.setenv(nome, 'teste-descartavel')
     from scripts.seed_database import seed_database
     engine, cfg = mysql_descartavel
     command.upgrade(cfg, 'd6e7f8a9b0c1')
