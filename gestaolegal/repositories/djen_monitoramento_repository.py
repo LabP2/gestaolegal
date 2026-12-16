@@ -1,5 +1,6 @@
 """Persistência tenant-scoped do monitoramento e dos logs DJEN."""
 
+import re
 from datetime import date, timedelta
 from sqlalchemy import and_, or_, select, update, delete, func
 from gestaolegal.config import Config
@@ -237,12 +238,13 @@ class DjenMonitoramentoRepository(BaseRepository):
         if valor is not None:
             stmt = stmt.where(m.c.valor == valor)
         if busca:
-            # Acento: a collation _ai_ci do MySQL ignora o do `valor` gravado; o do
+            # Só dígitos e pontuação do CNJ/OAB ("0001234-56.2024", "987.123"): compara
+            # os dígitos, como o CNJ é gravado. O resto (nome, OAB com UF) é texto.
+            # Acento: a collation utf8mb4_0900_ai_ci de `valor` ignora o gravado; o do
             # termo sai aqui. No SQLite dos testes, "JOSÉ" gravado não casa com "jose".
-            termos = [m.c.valor.contains(normalizar_chave(busca), autoescape=True)]
-            if digitos := so_digitos(busca):
-                termos.append(m.c.valor.contains(digitos, autoescape=True))
-            stmt = stmt.where(or_(*termos))
+            numero = re.fullmatch(r"[\d.\-\s]+", busca) and so_digitos(busca)
+            termo = numero or normalizar_chave(busca)
+            stmt = stmt.where(m.c.valor.contains(termo, autoescape=True))
         if sem_parte:
             stmt = stmt.where(m.c.tipo == "parte", m.c.id_parte.is_(None))
         if automatico:

@@ -387,7 +387,12 @@ def test_filtros_da_aba_monitorados(client, auth_headers, djen):
     assert valores(tipo="parte", q="filtro jose", ativo="true") == [livre]
     assert valores(tipo="parte", q="filtro jose", ativo="false") == [ligado]
     assert valores(tipo="parte", q="filtro jose", sem_parte="1") == [livre]
-    assert valores(tipo="parte", q="100%_") == []
+    # Dígitos no meio de texto não viram busca só por número (nem perdem % e _).
+    numerado = _unico("FILTRO EMPRESA 123")
+    assert client.post(BASE, headers=auth_headers, json={"tipo": "parte", "valor": numerado, "tribunais": ["TJMG"]}).status_code == 201
+    assert valores(tipo="parte", q="filtro empresa 123") == [numerado]
+    for q in ("INEXISTENTE 123", "123%_", "100%_"):
+        assert valores(tipo="parte", q=q) == [], q
 
     manual, auto = numero_cnj_novo(), numero_cnj_novo()
     for numero in (manual, auto):
@@ -401,9 +406,11 @@ def test_filtros_da_aba_monitorados(client, auth_headers, djen):
     assert valores(tipo="processo", q=auto, automatico="1") == [auto]
     assert valores(tipo="processo", q=manual, automatico="1") == []
 
-    oab = client.post(BASE, headers=auth_headers, json={"tipo": "oab", "valor": "987123/MG"})
-    assert oab.status_code == 201
-    assert valores(tipo="oab", q="987123/mg") == valores(tipo="oab", q="987.123") == ["987123/MG"]
+    for oab in ("987123/MG", "987123/SP"):
+        assert client.post(BASE, headers=auth_headers, json={"tipo": "oab", "valor": oab}).status_code == 201
+    assert valores(tipo="oab", q="987123/mg") == ["987123/MG"]
+    assert valores(tipo="oab", q="987.123") == ["987123/MG", "987123/SP"]
+    assert valores(tipo="oab", q="987123/%") == []
 
     # Os contadores das abas de tipo não mudam com o filtro.
     sem_filtro, filtrada = pagina(tipo="parte"), pagina(tipo="parte", q="filtro jose", sem_parte="1")
