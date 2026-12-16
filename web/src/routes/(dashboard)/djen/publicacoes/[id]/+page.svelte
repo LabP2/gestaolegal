@@ -37,7 +37,7 @@
 		{#if publicacao.pode_vincular && publicacao.situacao === 'pendente'}
 			<ConfirmAction
 				title="Descartar esta publicação?"
-				description="A publicação será descartada e permanecerá no acervo. Para avaliar relevância, use o contexto na tela de treino."
+				description="A publicação será descartada e permanecerá no acervo. O descarte conta como “não interessa” no próximo treino da sugestão de relevância."
 				confirmText="Descartar"
 				cancelText="Voltar"
 				triggerText="Descartar"

@@ -177,7 +177,7 @@ export interface ImportacaoBuscaParte {
 	id_parte: number | null;
 }
 
-/** Banco de exemplos rotulados (treino da sugestão automática). */
+/** Rótulo da publicação no acervo (`djen_classificacoes`). */
 export type RotuloExemplo = 'relevante' | 'irrelevante' | 'nao_classificado';
 
 export const ROTULO_EXEMPLO_LABEL: Record<RotuloExemplo, string> = {
@@ -202,14 +202,6 @@ export const ORIGEM_EXEMPLO_LABEL: Record<OrigemExemplo, string> = {
 	classificacao: 'Classificação manual',
 	captura: 'Ainda não classificada'
 };
-
-/** `POST /api/djen/busca-parte/nao-pertinentes`. */
-export interface NaoPertinentesBuscaParte {
-	marcadas: number;
-	/** Demais itens da consulta que entraram como "não revisada". */
-	nao_revisadas: number;
-	nao_encontradas: number[];
-}
 
 /** `GET /api/djen/exemplos/resumo` (só admin). */
 export interface ResumoExemplos {
@@ -248,7 +240,8 @@ export interface AcervoItem {
 	atendidos_sugeridos?: { id: number; nome: string }[];
 	/** Partes com variação igual ao nome monitorado que trouxe a publicação. */
 	partes_sugeridas?: ParteSugerida[];
-	contextos?: ClassificacaoContexto[];
+	/** Só com modelo ativo na unidade e publicação ainda não decidida; null: sem sugestão. */
+	sugestao?: SugestaoPublicacao;
 	id: number;
 	id_djen: number;
 	numero_processo: string;
@@ -266,38 +259,10 @@ export interface AcervoItem {
 	/** Há um processo ativo da unidade com este número (a importação dispensa parte). */
 	processo_cadastrado?: boolean;
 }
-export interface ContextoDjen {
-	descricao?: string | null;
-	criterios?: CriteriosContexto | null;
-	versao?: number;
-	avaliacoes_versao?: number;
-	modelo_desatualizado?: boolean;
-	treino_status?: 'ocioso' | 'na_fila' | 'executando' | 'concluido' | 'erro';
-	treino_erro?: string | null;
-	treino_solicitado_em?: string | null;
-	treino_iniciado_em?: string | null;
-	treino_finalizado_em?: string | null;
-	id: number;
-	nome: string;
-	nomes: string[];
-	tribunais: string[];
-	contagens: Partial<Record<RotuloExemplo, number>>;
-	pode_treinar: boolean;
-	modelo: {
-		id: number;
-		metricas: MetricasTreino;
-	} | null;
-}
-export interface ClassificacaoContexto {
-	contexto_id: number;
-	nome: string;
-	rotulo: RotuloExemplo;
-	origem: string;
-	sugestao: 'relevante' | 'irrelevante' | null;
-	modelo_id: number | null;
-}
+export type SugestaoPublicacao = 'interessa' | 'nao_interessa' | null;
 export interface AcervoPagina {
-	contextos?: ContextoDjen[];
+	/** `ativa`: há modelo na unidade; `atualizando`: o worker ainda pontua publicações. */
+	sugestao?: { ativa: boolean; atualizando: boolean };
 	/** Nomes e OABs que já trouxeram publicações à unidade (filtro). */
 	origens?: Pick<OrigemPublicacao, 'tipo' | 'valor'>[];
 	items: AcervoItem[];
@@ -315,19 +280,12 @@ export interface AcervoDetalhe extends Omit<Partial<Publicacao>, 'situacao'> {
 	texto_plano: string | null;
 	rotulo: RotuloExemplo;
 	historico: {
-		contexto_nome?: string;
 		rotulo_anterior: RotuloExemplo;
 		rotulo: RotuloExemplo;
 		origem: string;
 		id_rotulado_por: number | null;
 		rotulado_em: string;
 	}[];
-}
-
-/** `historico` traz, por ID DJEN, a mudança gravada; só ela pode ser desfeita. */
-export interface ClassificacaoContextoResposta {
-	classificadas: number;
-	historico?: Record<number, number>;
 }
 
 export type Monitoramento = {
@@ -399,56 +357,96 @@ export type ExecucoesMonitoramento = {
 	retencao_dias: number;
 };
 
-export type CriteriosContexto = {
-	nomes?: string[];
-	nome_parte?: string;
-	polo?: string;
-	numero_processo?: string;
-	oab?: string;
-	tribunal?: string[];
-	inicio?: string;
-	fim?: string;
-	fonte?: string;
-};
-export interface MetricasTreino {
-	precisao: number;
-	revocacao: number;
-	f1: number;
-	total: number;
-	algoritmo?: string;
-	algoritmo_versao?: string;
-	contexto_versao?: number;
-	avaliacoes_versao?: number;
-	candidatos?: number;
-	processos?: number;
-	treino?: number;
-	teste?: number;
-	parametros?: Record<string, string | number | boolean | number[]>;
-	excluidos?: Record<string, number>;
-	classes?: Record<string, number>;
-	origens?: Record<string, number>;
-	bases?: Record<
-		'treino' | 'validacao',
-		{ exemplos: number; processos: number; relevantes: number; irrelevantes: number }
-	>;
-	matriz_confusao?: number[][];
-	avisos?: string[];
+/** Medidas de um grupo: matriz e frações com denominador (`poucos`: menos de 20). */
+export interface MedidasSugestao {
+	n: number;
+	interessa: number;
+	nao_interessa: number;
+	vp: number;
+	fp: number;
+	fn: number;
+	vn: number;
+	precisao: { acertos: number; de: number };
+	cobertura: { acertos: number; de: number };
+	poucos: boolean;
 }
-export interface TreinoDjen {
+export interface ContagensSugestao {
+	exemplos: number;
+	interessa: number;
+	nao_interessa: number;
+	processos: number;
+	processos_interessa: number;
+	processos_nao_interessa: number;
+	humanos_interessa: number;
+	humanos_nao_interessa: number;
+}
+export interface FaltaSugestao {
+	chave: string;
+	descricao: string;
+	atual: number;
+	minimo: number;
+}
+export interface TesteDataSugestao {
+	disponivel: boolean;
+	motivo?: string;
+	corte: string | null;
+	ate: string | null;
+	treino: number;
+	teste: number;
+	retirados_do_teste: number;
+	todos?: MedidasSugestao;
+	humanos?: MedidasSugestao;
+}
+/** `metricas` do treino concluído (docs/plano-djen-sugestao-relevancia.md, 5). */
+export interface MetricasSugestao {
+	algoritmo: string;
+	contagens: ContagensSugestao;
+	excluidos: Record<string, number>;
+	fatias: { maior_processo_antes: number; maior_processo_depois: number };
+	origens: Record<string, number>;
+	vias: Record<string, number>;
+	exatidao: Record<string, number>;
+	avaliacao: {
+		principal: MedidasSugestao;
+		referencia_sempre_interessa: Pick<MedidasSugestao, 'precisao' | 'cobertura'>;
+		automatico: MedidasSugestao;
+		processo_cita_nome: MedidasSugestao;
+		por_via: Record<string, MedidasSugestao>;
+		por_origem: Record<string, MedidasSugestao>;
+		por_exatidao: Record<string, MedidasSugestao>;
+		todos: MedidasSugestao;
+	};
+	por_data: TesteDataSugestao;
+	concordancia: { decisoes: number; coincidiram: number };
+	avisos: string[];
+}
+export interface TreinoSugestao {
 	id: number;
-	contexto_id: number;
-	status: string;
+	motivo: 'manual' | 'automatico';
+	status: 'na_fila' | 'executando' | 'concluido' | 'insuficiente' | 'erro';
 	etapa: string;
 	etapas_concluidas: number;
 	solicitado_em: string;
 	iniciado_em: string | null;
 	finalizado_em: string | null;
-	contexto_snapshot: Pick<
-		ContextoDjen,
-		'nome' | 'descricao' | 'criterios' | 'nomes' | 'tribunais' | 'versao' | 'avaliacoes_versao'
-	>;
 	logs: { horario: string; etapa: string; mensagem: string }[];
-	metricas: Partial<MetricasTreino>;
-	modelo_id: number | null;
+	metricas:
+		| (Partial<MetricasSugestao> & {
+				insuficiente?: Partial<ContagensSugestao> & { faltam?: FaltaSugestao[] };
+		  })
+		| null;
 	erro: string | null;
+}
+/** `GET /api/djen/sugestao`. */
+export interface SituacaoSugestao {
+	modelo: { id: number; criado_em: string; treino_id: number; metricas: MetricasSugestao } | null;
+	treino_ativo: TreinoSugestao | null;
+	treinos: TreinoSugestao[];
+	contagens: ContagensSugestao;
+	faltam: FaltaSugestao[];
+	minimos: Record<string, number>;
+	/** Decisões de pessoas desde a última tentativa; null antes da primeira. */
+	decisoes_novas: number | null;
+	n_retreino: number;
+	atualizacao: { total: number; feitas: number } | null;
 }

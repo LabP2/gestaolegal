@@ -68,6 +68,11 @@ class DjenAcervoRepository(BaseRepository):
         self.session.execute(stmt)
         pid = row["id"]
         valores.pop("capturada_em", None)
+        if "texto_plano" in valores and (row["texto_plano"] or None) != (valores["texto_plano"] or None):
+            from gestaolegal.repositories.djen_sugestao_repository import DjenSugestaoRepository
+
+            # A sugestão foi calculada sobre o texto anterior: o worker refaz.
+            DjenSugestaoRepository().apagar_sugestoes_de(pid)
         self.session.execute(
             self.escopo(update(p).where(p.c.id == pid), p).values(
                 **valores, atualizada_em=agora
@@ -105,13 +110,6 @@ class DjenAcervoRepository(BaseRepository):
 
     def _classificar_registro(self, atual, rotulo, origem, usuario, automatico):
         pid = atual["id_publicacao"]
-        # Legado permanece para auditoria/compatibilidade, nunca treina novos modelos.
-        if origem != "classificacao":
-            from gestaolegal.services.djen_contexto_service import DjenContextoService
-
-            DjenContextoService().propagar(
-                pid, rotulo, origem, usuario, getattr(self, "contextos_operacao", None)
-            )
         # Uma consulta nunca constitui nova avaliação, nem remove decisão humana.
         if automatico and atual["origem"] != "captura":
             return False
@@ -189,38 +187,7 @@ class DjenAcervoRepository(BaseRepository):
         return [dict(row) for row in self.session.execute(stmt).mappings()]
 
     def consulta_filtrada(self, unidade, filtros):
-        from gestaolegal.services.djen_contexto_service import DjenContextoService
-        from gestaolegal.database.tables import djen_publicacao_contextos as pc
-
-        contextos = DjenContextoService()
-        contexto = filtros.get("contexto_id")
-        if contexto:
-            contextos.obter(contexto, unidade)
         stmt = self._select().where(self.acessivel(unidade))
-        if contexto:
-            stmt = stmt.where(
-                exists(
-                    self.escopo(
-                        select(pc.c.id).where(
-                            pc.c.ativo.is_(True), pc.c.id_publicacao == p.c.id, pc.c.contexto_id == contexto
-                        ),
-                        pc,
-                    )
-                )
-            )
-            if filtros.get("rotulo"):
-                stmt = stmt.where(
-                    exists(
-                        self.escopo(
-                            select(pc.c.id).where(
-                                pc.c.id_publicacao == p.c.id,
-                                pc.c.contexto_id == contexto,
-                                pc.c.rotulo == filtros["rotulo"], pc.c.ativo.is_(True),
-                            ),
-                            pc,
-                        )
-                    )
-                )
         nomes = list(dict.fromkeys([n for n in [filtros.get("nome_parte"), *(filtros.get("nomes") or [])] if n]))
         dialect = self.session.get_bind().dialect.name
         stmt = filtrar_identificacao(
@@ -244,7 +211,7 @@ class DjenAcervoRepository(BaseRepository):
             ("rotulo", c.c.rotulo),
             ("origem", c.c.origem),
         ]:
-            if filtros.get(chave) and not (contexto and chave == "rotulo"):
+            if filtros.get(chave):
                 stmt = stmt.where(col == filtros[chave])
         if filtros.get("inicio"):
             stmt = stmt.where(p.c.data_disponibilizacao >= filtros["inicio"])
@@ -286,37 +253,20 @@ class DjenAcervoRepository(BaseRepository):
                     )
                 )
             )
-        if filtros.get("sugestao"):
-            from gestaolegal.database.tables import djen_contextos as ctx
-
-            previsoes = self.escopo(
-                select(pc.c.id)
-                .select_from(
-                    pc.join(
-                        ctx,
-                        (pc.c.contexto_id == ctx.c.id)
-                        & (pc.c.tenant_id == ctx.c.tenant_id),
-                    )
-                )
-                .where(pc.c.ativo.is_(True), pc.c.id_publicacao == p.c.id, ctx.c.unidade_id == unidade),
-                pc,
-                ctx,
-            )
-            if contexto:
-                previsoes = previsoes.where(pc.c.contexto_id == contexto)
-            if filtros["sugestao"] == "sem_sugestao":
-                stmt = stmt.where(~exists(previsoes.where(pc.c.sugestao.is_not(None))))
-            else:
-                stmt = stmt.where(
-                    exists(previsoes.where(pc.c.sugestao == filtros["sugestao"]))
-                )
         return stmt
 
     def listar(self, unidade, filtros, page, per_page):
-        from gestaolegal.services.djen_contexto_service import DjenContextoService
-        contextos = DjenContextoService()
-        contexto = filtros.get("contexto_id")
+        from gestaolegal.repositories.djen_sugestao_repository import DjenSugestaoRepository
+
+        sugestoes_repo = DjenSugestaoRepository()
+        modelo = sugestoes_repo.modelo_ativo(unidade)
         stmt = self.consulta_filtrada(unidade, filtros)
+        # Sem modelo ativo, filtro e ordem da sugestão são ignorados.
+        if modelo and filtros.get("sugestao"):
+            stmt = sugestoes_repo.aplicar_filtro(stmt, unidade, modelo["id"], filtros["sugestao"])
+        ordem = [p.c.data_disponibilizacao.desc(), p.c.id.desc()]
+        if modelo and filtros.get("ordem") == "sugestao":
+            ordem = sugestoes_repo.ordem(unidade, modelo["id"]) + ordem
         total = self.session.execute(
             select(func.count()).select_from(stmt.subquery())
         ).scalar_one()
@@ -338,7 +288,7 @@ class DjenAcervoRepository(BaseRepository):
         itens = [
             dict(x)
             for x in self.session.execute(
-                stmt.order_by(p.c.data_disponibilizacao.desc(), p.c.id.desc())
+                stmt.order_by(*ordem)
                 .offset((page - 1) * per_page)
                 .limit(per_page)
             ).mappings()
@@ -353,7 +303,9 @@ class DjenAcervoRepository(BaseRepository):
         operacoes = {
             x["id_publicacao"]: dict(x) for x in self.session.execute(ops).mappings()
         }
-        relacoes = contextos.relacoes([x["id"] for x in itens], unidade, contexto)
+        sugestoes_pagina = (
+            sugestoes_repo.sugestoes_da_pagina(unidade, modelo["id"], [x["id"] for x in itens]) if modelo else {}
+        )
         origens = self.origens([x["id"] for x in itens], unidade, com_monitor=True)
         from gestaolegal.repositories.atendido_repository import AtendidoRepository
 
@@ -412,9 +364,8 @@ class DjenAcervoRepository(BaseRepository):
             item["partes"] = list(dict.fromkeys(d.get("nome") for d in (item.pop("destinatarios") or []) if d.get("nome")))
             candidatos = {a["id"]: a for nome in item["partes"] for a in sugestoes.get(nome, [])}
             item["atendidos_sugeridos"] = list(candidatos.values())
-            item["contextos"] = [
-                r for r in relacoes if r["id_publicacao"] == item["id"]
-            ]
+            if modelo:
+                item["sugestao"] = sugestoes_pagina.get(item["id"])
             item["origens"] = origens[item["id"]]
             pela_origem = {}
             for x in item["origens"]:
@@ -426,8 +377,6 @@ class DjenAcervoRepository(BaseRepository):
                     if parte["id_parte"] not in pela_origem or not x["estimada"]:
                         pela_origem[parte["id_parte"]] = {**parte, "estimada": x["estimada"]}
             item["partes_sugeridas"] = list(pela_origem.values())
-            if contexto and item["contextos"]:
-                item["rotulo"] = item["contextos"][0]["rotulo"]
             operacional = operacoes.get(item["id"], {})
             item.update(
                 situacao=operacional.get("situacao", "nao_importada"),
@@ -440,8 +389,11 @@ class DjenAcervoRepository(BaseRepository):
             total=total,
             page=page,
             per_page=per_page,
-            contextos=contextos.listar(unidade),
             origens=self.origens_disponiveis(unidade),
+            sugestao=dict(
+                ativa=bool(modelo),
+                atualizando=bool(modelo) and (lambda x: x["feitas"] < x["total"])(sugestoes_repo.progresso(unidade, modelo["id"])),
+            ),
         )
 
     def detalhe(self, pid, unidade):
@@ -475,39 +427,9 @@ class DjenAcervoRepository(BaseRepository):
             id_caso=operacao["id_caso"] if operacao else None,
         )
         dados["origens"] = self.origens([pid], unidade)[pid]
-        from gestaolegal.database.tables import (
-            djen_contexto_historico as ch,
-            djen_publicacao_contextos as pc,
-            djen_contextos as ctx,
-        )
-
+        # Histórico operacional: a auditoria das decisões que alimentam o modelo.
         dados["historico"] = [
             dict(x)
-            for x in self.session.execute(
-                self.escopo(
-                    select(ch, ctx.c.nome.label("contexto_nome"))
-                    .select_from(
-                        ch.join(
-                            pc,
-                            (ch.c.relacao_id == pc.c.id)
-                            & (ch.c.tenant_id == pc.c.tenant_id),
-                        ).join(
-                            ctx,
-                            (pc.c.contexto_id == ctx.c.id)
-                            & (pc.c.tenant_id == ctx.c.tenant_id),
-                        )
-                    )
-                    .where(pc.c.id_publicacao == pid, ctx.c.unidade_id == unidade)
-                    .order_by(ch.c.id.desc()),
-                    ch,
-                    pc,
-                    ctx,
-                )
-            ).mappings()
-        ]
-        # Auditoria anterior aos contextos é identificada como legado, sem alimentar modelos.
-        dados["historico"] += [
-            dict(x, contexto_nome="Legado (sem contexto)")
             for x in self.session.execute(
                 self.escopo(
                     select(h).where(h.c.id_publicacao == pid).order_by(h.c.id.desc()), h
@@ -544,9 +466,6 @@ class DjenAcervoRepository(BaseRepository):
         else:
             stmt = si(acesso).values(**valores).on_conflict_do_nothing()
         self.session.execute(stmt)
-        from gestaolegal.services.djen_contexto_service import DjenContextoService
-
-        DjenContextoService().sincronizar_publicacao(pid)
 
     def resultado(self, consulta, pid):
         query = (

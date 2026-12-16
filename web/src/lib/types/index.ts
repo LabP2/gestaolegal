@@ -115,7 +115,6 @@ export type {
 	ImportacaoBuscaParte,
 	RotuloExemplo,
 	OrigemExemplo,
-	NaoPertinentesBuscaParte,
 	ResumoExemplos,
 	ParteVinculada
 } from './djen';

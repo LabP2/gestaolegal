@@ -30,11 +30,6 @@
 	} = $props();
 	let confirmacao = $state<AcervoItem | null>(null);
 	let expandidos = $state<number[]>([]);
-	const rotulos: Record<string, string> = {
-		relevante: 'Relevante',
-		irrelevante: 'Irrelevante',
-		nao_classificado: 'Não analisado'
-	};
 	const situacoes: Record<string, string> = {
 		nao_importada: 'Não analisado',
 		pendente: 'Não analisado',
@@ -108,10 +103,12 @@
 						</span>
 					</td>
 					<td class="order-5 min-w-0 lg:max-w-56 lg:p-3">
-						{#if new Set((item.contextos ?? [])
-								.map((c) => c.sugestao)
-								.filter(Boolean)).size > 1}<Badge variant="outline">
-								Sugestões divergentes
+						{#if item.sugestao}<Badge
+								variant="outline"
+								class="mb-1 font-normal"
+								title="Sugestão do modelo da unidade. Ela erra; a decisão é de quem lê."
+							>
+								Sugestão: {item.sugestao === 'interessa' ? 'interessa' : 'não interessa'}
 							</Badge>{/if}
 
 						<Button
@@ -189,11 +186,6 @@
 						<td colspan="7" class="block rounded-md border bg-muted/30 p-4 lg:table-cell">
 							<div id={`publicacao-detalhe-${item.id}`} class="space-y-3">
 								<p>{item.resumo}</p>
-								{#each item.contextos ?? [] as ctx}<p class="text-muted-foreground">
-										{ctx.nome}: {ctx.sugestao
-											? `Sugestão: ${rotulos[ctx.sugestao]} · modelo #${ctx.modelo_id}`
-											: 'Sem sugestão'} · {rotulos[ctx.rotulo]}
-									</p>{/each}
 								{#if item.situacao !== 'vinculada'}<ImportarPublicacao
 										{item}
 										{ocupado}

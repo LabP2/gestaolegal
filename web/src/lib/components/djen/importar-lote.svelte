@@ -24,7 +24,6 @@
 		obterSelecionadas,
 		quantidadeSelecionada,
 		total,
-		contextoIds,
 		ocupado = $bindable(false)
 	}: {
 		itens: AcervoItem[];
@@ -32,7 +31,6 @@
 		obterSelecionadas: () => Promise<AcervoItem[]>;
 		quantidadeSelecionada: number;
 		total: number;
-		contextoIds: number[];
 		ocupado?: boolean;
 	} = $props();
 	/** `escolha` undefined: falta decidir; publicação de processo existente dispensa parte. */
@@ -51,7 +49,6 @@
 	let quantidade = $state(0);
 	let progresso = $state('');
 	let erro = $state('');
-	let contextos: number[] = [];
 	let origem = '';
 	let preparando = $state(false);
 	let importando = $state(false);
@@ -120,7 +117,6 @@
 		erro = '';
 		processadas = quantidade = ignoradas = 0;
 		progresso = 'Preparando lote…';
-		contextos = [...contextoIds];
 		origem = page.url.href;
 		try {
 			if (!todas && carregarSelecao) {
@@ -202,8 +198,7 @@
 					progresso = `Importando (${nome}): ${concluidas} de ${total} concluídas…`;
 					const resposta = await api.post<ImportacaoBuscaParte>('djen/busca-parte/importar', {
 						ids,
-						...(grupo.existente ? {} : corpoParte(grupo.escolha)),
-						contexto_ids: contextos
+						...(grupo.existente ? {} : corpoParte(grupo.escolha))
 					});
 					// A parte nova nasce no primeiro envio; os seguintes usam o id dela.
 					if (grupo.escolha?.nova && resposta.id_parte) {

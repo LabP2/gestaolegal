@@ -266,22 +266,6 @@ def importar_busca_parte():
     return success_response(data=dados, message="Publicações importadas")
 
 
-@djen_controller.route("/djen/busca-parte/nao-pertinentes", methods=["POST"])
-@authorized(*PAPEIS_GESTAO)
-@djen_habilitado
-def nao_pertinentes_busca_parte():
-    """Marca publicações da busca como não pertinentes (banco de exemplos).
-
-    Usa as publicações já salvas; não cria processo nem vínculo.
-    """
-    dados = DJENService().marcar_nao_pertinentes(
-        _corpo(), RequestContext.get_current_user()
-    )
-    return success_response(
-        data=dados, message="Publicações marcadas como irrelevantes"
-    )
-
-
 @djen_controller.route("/djen/exemplos/resumo", methods=["GET"])
 @authorized(*PAPEIS_EXEMPLOS)
 @djen_habilitado
@@ -339,7 +323,7 @@ def listar_acervo():
     filtros['polo'] = _texto('polo', 12)
     filtros['origem_item'] = _texto('origem_item', 160)
     filtros['tribunal'] = _tribunais()
-    filtros['contexto_id'] = request.args.get('contexto_id', type=int)
+    filtros['ordem'] = _texto('ordem', 12)
     filtros['texto_integral'] = request.args.get('texto_integral') == '1'
     nomes = [nome.strip() for nome in request.args.getlist('nomes') if nome.strip()]
     if len(nomes) + bool(filtros.get('nome_parte')) > 20 or any(not 3 <= len(nome) <= 150 for nome in nomes):
@@ -365,19 +349,6 @@ def detalhe_acervo(id):
         raise NotFoundException(resource="Publicação", resource_id=id)
     dados["link_certidao"] = link_certidao(dados.get("hash"))
     return success_response(data=dados)
-
-
-@djen_controller.route("/djen/acervo/classificar", methods=["POST"])
-@authorized(*PAPEIS_GESTAO)
-@djen_habilitado
-def classificar_acervo():
-    return success_response(
-        data=DJENService().classificar_acervo(
-            _corpo(),
-            RequestContext.get_current_user(),
-            RequestContext.get_unidade_ativa(),
-        )
-    )
 
 
 @djen_controller.route("/djen/acervo/descartar", methods=["POST"])
@@ -442,80 +413,23 @@ def execucoes_monitoramento():
     return success_response(data=DjenMonitoramentoService().execucoes(RequestContext.get_current_user(), request.args))
 
 
-@djen_controller.route('/djen/contextos', methods=['GET', 'POST'])
+@djen_controller.route("/djen/sugestao", methods=["GET"])
 @authorized(*PAPEIS_GESTAO)
 @djen_habilitado
-def contextos_djen():
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
-    servico = DjenContextoService()
-    unidade = RequestContext.get_unidade_ativa()
-    return success_response(data=servico.criar(_corpo(), unidade) if request.method == 'POST' else servico.listar(unidade))
+def situacao_sugestao():
+    """Modelo ativo, treinos e o que falta (docs/plano-djen-sugestao-relevancia.md)."""
+    from gestaolegal.services.djen_sugestao_service import DjenSugestaoService
+
+    return success_response(data=DjenSugestaoService().situacao(RequestContext.get_unidade_ativa()))
 
 
-@djen_controller.route('/djen/contextos/<int:cid>/classificar', methods=['POST'])
+@djen_controller.route("/djen/sugestao/treinar", methods=["POST"])
 @authorized(*PAPEIS_GESTAO)
 @djen_habilitado
-def classificar_contexto(cid):
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
-    return success_response(data=DjenContextoService().classificar(cid, _corpo(),
-        RequestContext.get_unidade_ativa(), RequestContext.get_current_user().id))
+def treinar_sugestao():
+    from gestaolegal.services.djen_sugestao_service import DjenSugestaoService
 
-
-@djen_controller.route('/djen/contextos/<int:cid>/desfazer', methods=['POST'])
-@authorized(*PAPEIS_GESTAO)
-@djen_habilitado
-def desfazer_classificacao_contexto(cid):
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
-    return success_response(data=DjenContextoService().desfazer(cid, _corpo(),
-        RequestContext.get_unidade_ativa(), RequestContext.get_current_user().id))
-
-
-@djen_controller.route('/djen/contextos/<int:cid>/treinar', methods=['POST'])
-@authorized(*PAPEIS_GESTAO)
-@djen_habilitado
-def treinar_contexto(cid):
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
-    return success_response(data=DjenContextoService().solicitar_treino(cid, RequestContext.get_unidade_ativa()), status_code=202)
-
-
-@djen_controller.route('/djen/contextos/previa', methods=['POST'])
-@authorized(*PAPEIS_GESTAO)
-@djen_habilitado
-def previa_novo_contexto():
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
-    return success_response(data=DjenContextoService().previa(_corpo(), RequestContext.get_unidade_ativa()))
-
-
-@djen_controller.route('/djen/contextos/<int:cid>', methods=['PUT'])
-@authorized(*PAPEIS_GESTAO)
-@djen_habilitado
-def editar_contexto(cid):
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
-    return success_response(data=DjenContextoService().editar(cid, _corpo(), RequestContext.get_unidade_ativa()))
-
-
-@djen_controller.route('/djen/contextos/<int:cid>', methods=['DELETE'])
-@authorized(*PAPEIS_GESTAO)
-@djen_habilitado
-def excluir_contexto(cid):
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
-    return success_response(data=DjenContextoService().excluir(cid, RequestContext.get_unidade_ativa()))
-
-
-@djen_controller.route('/djen/contextos/<int:cid>/previa', methods=['POST'])
-@authorized(*PAPEIS_GESTAO)
-@djen_habilitado
-def previa_edicao_contexto(cid):
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
-    return success_response(data=DjenContextoService().previa(_corpo(), RequestContext.get_unidade_ativa(), cid))
-
-
-@djen_controller.route('/djen/contextos/<int:cid>/treinos', methods=['GET'])
-@authorized(*PAPEIS_GESTAO)
-@djen_habilitado
-def historico_treinos(cid):
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
-    pagina = request.args.get('page', 1, type=int)
-    if pagina is None or pagina < 1:
-        raise ValidationException('Página inválida')
-    return success_response(data=DjenContextoService().historico_treinos(cid, RequestContext.get_unidade_ativa(), pagina))
+    dados = DjenSugestaoService().solicitar_manual(
+        RequestContext.get_unidade_ativa(), RequestContext.get_current_user().id
+    )
+    return success_response(data=dados, message="Treino na fila", status_code=202)
