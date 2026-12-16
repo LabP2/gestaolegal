@@ -228,7 +228,7 @@ def test_parte_com_atendido_de_outra_unidade_fica_fora_da_sugestao_e_da_busca(
 
     # Id forjado da parte de Nova Lima: recusado em BH, nada vinculado.
     importar = "/api/djen/busca-parte/importar"
-    corpo = {"ids": [991010], "contexto_ids": [], "lado": "representado"}
+    corpo = {"ids": [991010], "lado": "representado"}
     r = client.post(importar, headers=auth_headers, json={**corpo, "id_parte": parte_nl["id"]})
     assert r.status_code == 400 and r.json["error"]["details"]["field"] == "id_parte", r.json
     assert len(_linhas(processo_partes, id_parte=parte_nl["id"])) == 1

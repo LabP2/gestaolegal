@@ -1,7 +1,7 @@
 # Plano: sugestão de relevância no DJEN
 
-Status: **rascunho para aprovação**, revisão 2 (15/12/2026). Nada
-implementado ainda. A revisão 2 incorpora as decisões do Roberto sobre a
+Status: **aprovado e implementado** no PR #522 (revisão 2, 15/12/2026, com
+as respostas da seção 13). A revisão 2 incorpora as decisões do Roberto sobre a
 revisão 1 (N = 100; 30 processos e 10 por classe no teste; descarte do
 processo que cita nome monitorado entra como "não interessa") e os ajustes
 das duas críticas aprovadas. A seção 12 lista o que mudou; a 13, o que ainda
@@ -347,7 +347,7 @@ a migration ou rodar código antigo não confunda tabela velha com nova.
    (`na_fila`, `executando`, `concluido`, `insuficiente`, `erro`), `etapa`,
    `etapas_concluidas`, `solicitado_em`, `iniciado_em`, `finalizado_em`,
    `corte_historico_id`, `logs` JSON, `metricas` JSON, `manifesto` JSON
-   (`MEDIUMTEXT` no MySQL), `erro`, `tenant_id`.
+   (o JSON do MySQL comporta o manifesto inteiro), `erro`, `tenant_id`.
 5. Cria `djen_sugestoes`: `id`, `id_publicacao`, `unidade_id`, `modelo_id`,
    `score` (Float, anulável), `texto_hash`, `calculada_em`, `tenant_id`;
    única `(tenant_id, unidade_id, id_publicacao)`; índice
@@ -671,7 +671,16 @@ continuam funcionando. Os testes novos entram em `scripts/verify_modulos.py`
   unicidade é garantida por índice único (vale igual em SQLite) e a rodada
   em MySQL descartável fica registrada no PR.
 
-## 13. Pontos que ainda precisam de decisão
+## 13. Decisões da seção 13 (15/12/2026)
+
+1. Publicação sem decisão **não** conta como *não interessa*; só o descarte.
+2. O vínculo automático por OAB treina com peso normal e aparece à parte nas
+   métricas (a nota principal usa só decisões de pessoas). Sem configuração
+   de peso; se a escolha mudar, troca-se no código.
+3. PR inteiro agora.
+
+Texto original das perguntas:
+
 
 1. **Sem negativos, não há modelo.** Hoje há 4 descartes no tenant
    inteiro. Seguir assim (o modelo aparece quando a equipe tiver descartado

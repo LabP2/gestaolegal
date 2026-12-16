@@ -833,40 +833,14 @@ async function acervoSetup(page) {
     } else if (url.pathname.endsWith('/acervo')) {
       const filtro = url.searchParams.get('rotulo');
       const lista = items.filter(i => !filtro || i.rotulo === filtro);
-      data = { items: lista, total: lista.length, page: 1, per_page: 20, contextos: [{id:1,nome:'Contexto fictício',nomes:['Parte Teste'],tribunais:[],contagens:{},pode_treinar:false,modelo:null}] };
-    } else if (url.pathname.endsWith('/contextos')) data = [{id:1,nome:'Contexto fictício',nomes:['Parte Teste'],tribunais:[],contagens:{},pode_treinar:false,modelo:null}];
-    else if (url.pathname.endsWith('/resumo')) data = { total: 2, por_rotulo: {}, por_origem: {}, com_texto: 2 };
+      data = { items: lista, total: lista.length, page: 1, per_page: 20 };
+    } else if (url.pathname.endsWith('/resumo')) data = { total: 2, por_rotulo: {}, por_origem: {}, com_texto: 2 };
     else if (url.pathname.endsWith('/status')) data = { filtros: { tribunais: [], tipos: [] } };
     else data = { items: [], total: 0, page: 1, per_page: 20 };
     await route.fulfill({ json: { success: true, data } });
   });
   return { ...state, actions, items, importacao };
 }
-
-test('DJEN: treino altera apenas rótulo e mantém decisão ao reabrir', async ({ page }) => {
-  const state = await acervoSetup(page);
-  state.items[0].texto_plano = '<script>não executar</script> Texto integral fictício';
-  await page.goto('/djen/classificacao?contexto_id=1&rotulo=nao_classificado');
-  await expect(page.getByRole('heading', { name: 'Acervo para treino' })).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
-  await page.getByRole('button', { name: 'Relevante', exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Selecionar publicação 98001' })).toHaveCount(0);
-  expect(state.actions).toEqual([{ path: '/api/djen/contextos/1/classificar', body: { ids: [98001], rotulo: 'relevante', contexto_ids:[1] } }]);
-  await page.goto('/djen/classificacao?contexto_id=1&rotulo=');
-  await expect(page.getByRole('checkbox', { name: 'Selecionar publicação 98001' })).toBeVisible();
-  expect(state.items[0].situacao).toBe('nao_importada');
-  await page.getByText('Detalhes e histórico',{exact:true}).first().click();
-  await expect(page).toHaveURL(/\/djen\/classificacao\?contexto_id=1&rotulo=$/);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByLabel('Texto integral da publicação').first()).toContainText('<script>não executar</script>');
-  await expect(page.getByRole('link', { name: 'Documento no tribunal' })).toHaveAttribute('href', 'https://tribunal.exemplo.invalid/documento/98001');
-  await expect(page.getByRole('link', { name: 'Certidão do DJEN (PDF)' })).toHaveAttribute('target', '_blank');
-  await expect(page.getByText('Histórico da classificação', {exact:true})).toBeVisible();
-  await page.getByText('Detalhes e histórico',{exact:true}).first().click();
-  await expect(page).toHaveURL(/\/djen\/classificacao\?contexto_id=1&rotulo=$/);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(state.errors).toEqual([]);
-});
 
 // Sem caixa global: cada publicação que aguarda parte recebe "Sem parte" na própria linha.
 async function importarSemParte(page) {
@@ -2583,89 +2557,6 @@ test('DJEN: troca de unidade durante a busca não apaga o resultado nem muda o a
   expect(errors.filter(e => !/acervo/i.test(e))).toEqual([]);
 });
 
-test('DJEN: sugestões por contexto divergem e operação recebe escolha explícita', async ({page}) => {
- const state=await acervoSetup(page);
- const contextos=[{id:1,nome:'UFMG — TRF6',nomes:['UFMG'],tribunais:['TRF6'],contagens:{},pode_treinar:false,modelo:null},{id:2,nome:'UFMG — todos',nomes:['UFMG'],tribunais:[],contagens:{},pode_treinar:false,modelo:null}];
- state.items[0].contextos=contextos.map((c,i)=>({contexto_id:c.id,nome:c.nome,rotulo:'nao_classificado',sugestao:i?'irrelevante':'relevante',modelo_id:c.id,origem:'captura'}));
- await page.route('**/api/djen/acervo?**',async route=>{
-  const url=new URL(route.request().url());const cid=Number(url.searchParams.get('contexto_id'));
-  await route.fulfill({json:{success:true,data:{items:state.items.map(i=>({...i,contextos:(i.contextos??[]).filter(c=>!cid||c.contexto_id===cid)})),total:2,page:1,per_page:20,contextos}}});
- });
- await page.goto('/djen');
- await expect(page.getByText('Sugestões divergentes',{exact:true})).toBeVisible();
- await page.setViewportSize({width:768,height:1024});
- await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- await page.screenshot({path:'/tmp/djen-contextos-ui.png',fullPage:true});
- await page.getByRole('checkbox',{name:'Selecionar publicação 98001'}).check();
- await page.getByText('Avaliar contextos ao importar ou descartar',{exact:true}).click();
- await page.getByRole('checkbox',{name:'UFMG — TRF6',exact:true}).check();
- await importarSemParte(page);
- await expect.poll(()=>state.actions.length).toBe(1);
- expect(state.actions[0].body.contexto_ids).toEqual([1]);
- await expect(page.getByText('Nenhuma selecionada',{exact:true})).toBeVisible();
- await expect(page.getByText(/publicações importadas\./)).toBeVisible();
- await expect(page.getByRole('combobox',{name:'Contexto de classificação',exact:true})).not.toBeVisible();
- await page.getByText('Filtros avançados',{exact:true}).click();
- await page.getByRole('combobox',{name:'Contexto de classificação',exact:true}).click();
- await page.getByRole('option',{name:'UFMG — todos',exact:true}).click();
- await expect(page).toHaveURL(/contexto_id=2/);
- await expect(page.getByText('Sugestões divergentes',{exact:true})).toHaveCount(0);
- await page.getByRole('button',{name:'Revisar',exact:true}).first().click();
- await expect(page.getByText(/Sugestão: Irrelevante · modelo #2/)).toBeVisible();
- await page.getByRole('combobox',{name:'Sugestão do modelo',exact:true}).click();
- await page.getByRole('option',{name:'Irrelevante',exact:true}).click();
- await expect(page).toHaveURL(/sugestao=irrelevante/);
- expect(new URL(page.url()).searchParams.get('contexto_id')).toBe('2');
- await expect(page.getByText('Contexto: UFMG — todos',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Limpar contexto de classificação'}).click();
- await expect.poll(() => new URL(page.url()).searchParams.get('contexto_id')).toBeNull();
- expect(new URL(page.url()).searchParams.get('sugestao')).toBe('irrelevante');
- expect(state.errors).toEqual([]);
-});
-
-test('DJEN: acervo de treino abre todas e cria contexto no card de filtros sem etapa de prévia', async ({ page }) => {
- const state = await acervoSetup(page); let corpo; let previas = 0;
- await page.route('**/api/djen/contextos/previa', route => { previas++; return route.fulfill({json:{success:true,data:{total:2,entram:2,saem:0,permanecem:0}}}); });
- await page.route('**/api/djen/contextos', async route => {
-  if (route.request().method() === 'GET') return route.fallback();
-  corpo=route.request().postDataJSON(); await route.fulfill({json:{success:true,data:{id:1,...corpo}}});
- });
- await page.goto('/djen/classificacao?tribunal=TJMG&fonte=oab');
- await expect(page.getByRole('checkbox',{name:'Selecionar publicação 98001'})).toBeVisible();
- await expect(page.getByRole('button',{name:'Relevante',exact:true})).toBeDisabled();
- await expect(page.getByLabel('OAB',{exact:true})).toBeVisible();
- await expect(page.getByRole('combobox',{name:'Situação operacional',exact:true})).toBeVisible();
- await expect(page.getByRole('combobox',{name:'Origem da consulta',exact:true})).toBeVisible();
- const filtros = page.getByRole('region', {name:'Filtros de publicações'});
- await filtros.getByRole('button',{name:'Criar contexto',exact:true}).click();
- const form = filtros.getByRole('form', {name:'Criar contexto',exact:true});
- await form.getByLabel('Nome do contexto',{exact:true}).fill('UFMG — TJMG');
- await form.getByLabel('Descrição',{exact:true}).fill('Publicações de interesse da universidade');
- await expect(form.getByLabel('OAB',{exact:true})).toHaveCount(0);
- await expect(form.getByRole('button',{name:'Conferir contexto'})).toHaveCount(0);
- // O salvamento também deve ler alterações que ainda aguardam o debounce.
- await filtros.getByLabel('Nome da parte',{exact:true}).fill('UFMG');
- await form.getByRole('button',{name:'Salvar contexto'}).click();
- await expect(page).toHaveURL(/contexto_id=1/);
- expect(corpo.nome).toBe('UFMG — TJMG');
- expect(corpo.descricao).toBe('Publicações de interesse da universidade');
- expect(previas).toBe(0);
- expect(corpo.criterios.nome_parte).toBe('UFMG');
- expect(corpo.criterios.tribunal).toEqual(['TJMG']);
- expect(corpo.criterios.fonte).toBe('oab');
- await expect(page.getByRole('button',{name:'Treinar modelo experimental'})).toBeDisabled();
- await expect(page.getByRole('combobox',{name:'Avaliação neste contexto',exact:true})).toBeVisible();
- await page.getByLabel('Número do processo',{exact:true}).fill('00000000020268130001');
- await expect(page).toHaveURL(/numero_processo=00000000020268130001/);
- expect(new URL(page.url()).searchParams.get('contexto_id')).toBe('1');
- // Decisão de 20/11/2026: os critérios ficam no contexto e não são herdados pela URL.
- expect(new URL(page.url()).searchParams.has('tribunal')).toBe(false);
- await page.setViewportSize({width:768,height:1024});
- await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- await page.screenshot({path:'/tmp/djen-treino-criterios.png',fullPage:true});
- expect(state.errors).toEqual([]);
-});
-
 test('DJEN: card mostra partes, confirma sugestão e lote permite sem parte', async ({ page }) => {
   const state = await acervoSetup(page);
   state.items[0].partes = ['Fulana Fictícia', 'Empresa Fictícia'];
@@ -2874,28 +2765,6 @@ test('DJEN: vincular à parte descarta busca antiga', async ({ page }) => {
   expect(state.errors).toEqual([]);
 });
 
-test('DJEN: treino entra na fila, atualiza status e mostra erro recuperável', async ({page}) => {
-  await acervoSetup(page);
-  const ctx={id:1,nome:'Contexto assíncrono',nomes:['Parte Teste'],tribunais:[],contagens:{relevante:120,irrelevante:120},pode_treinar:true,modelo:null,treino_status:'ocioso',treino_erro:null};
-  let pedidos=0;
-  await page.route('**/api/djen/contextos',route=>route.fulfill({json:{success:true,data:[ctx]}}));
-  await page.route('**/api/djen/acervo?**',route=>route.fulfill({json:{success:true,data:{items:[],total:0,page:1,per_page:20,contextos:[ctx]}}}));
-  await page.route('**/api/djen/contextos/1/treinar',route=>{
-    pedidos++;ctx.treino_status='na_fila';
-    return route.fulfill({status:202,json:{success:true,data:ctx}});
-  });
-  await page.goto('/djen/classificacao?contexto_id=1&rotulo=');
-  await page.getByRole('button',{name:'Treinar modelo experimental',exact:true}).click();
-  await expect(page.getByText('Treino na fila. Aguardando o processamento em segundo plano.',{exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Treino em andamento…',exact:true})).toBeDisabled();
-  ctx.treino_status='executando';
-  await expect(page.getByText('Treinando modelo em segundo plano. Você pode sair desta tela.',{exact:true})).toBeVisible({timeout:10000});
-  ctx.treino_status='erro';ctx.treino_erro='Tempo excedido. Solicite novamente.';
-  await expect(page.getByRole('alert')).toContainText('Tempo excedido',{timeout:10000});
-  await expect(page.getByRole('button',{name:'Treinar modelo experimental',exact:true})).toBeEnabled();
-  expect(pedidos).toBe(1);
-});
-
 test('DJEN lote sugerido: revisa seleção e exclui ambiguidades', async ({page}) => {
   const state = await acervoSetup(page);
   state.items[0].atendidos_sugeridos = [{id:42,nome:'UFMG'}];
@@ -2930,7 +2799,7 @@ test('DJEN lote sugerido: todo filtro pagina, divide lotes e retoma falha', asyn
     const p=new URL(route.request().url()).searchParams;
     leituras.push(Object.fromEntries(p));
     const n=Number(p.get('page')||1), tamanho=Number(p.get('per_page')||20);
-    return route.fulfill({json:{success:true,data:{items:items.slice((n-1)*tamanho,n*tamanho),total:items.length,page:n,per_page:tamanho,contextos:[]}}});
+    return route.fulfill({json:{success:true,data:{items:items.slice((n-1)*tamanho,n*tamanho),total:items.length,page:n,per_page:tamanho}}});
   });
   await page.route('**/api/djen/busca-parte/importar',route=>{
     const body=route.request().postDataJSON(); chamadas.push(body);
@@ -2955,7 +2824,10 @@ test('DJEN lote sugerido: todo filtro pagina, divide lotes e retoma falha', asyn
   expect(chamadas.map(c=>c.ids.length)).toEqual([100,100,100,5]);
   expect(chamadas[1].ids).toEqual(chamadas[2].ids);
   expect(chamadas[0].ids.some(id=>chamadas[2].ids.includes(id))).toBe(false);
-  for(const body of chamadas) expect(body).toMatchObject({id_atendido:42,sem_parte:false,contexto_ids:[]});
+  for(const body of chamadas) {
+    expect(body).toMatchObject({id_atendido:42,sem_parte:false});
+    expect(body).not.toHaveProperty('contexto_ids');
+  }
   expect(state.errors).toEqual([]);
 });
 
@@ -3068,7 +2940,7 @@ test('DJEN lote: parte nova em mais de 100 publicações nasce uma vez e a retom
   await page.route('**/api/djen/acervo?**',route=>{
     const p=new URL(route.request().url()).searchParams;
     const n=Number(p.get('page')||1),t=Number(p.get('per_page')||20);
-    return route.fulfill({json:{success:true,data:{items:items.slice((n-1)*t,n*t),total:items.length,page:n,per_page:t,contextos:[]}}});
+    return route.fulfill({json:{success:true,data:{items:items.slice((n-1)*t,n*t),total:items.length,page:n,per_page:t}}});
   });
   const chamadas=[];
   await page.route('**/api/djen/busca-parte/importar',route=>{
@@ -3118,7 +2990,7 @@ test('DJEN lote: processo cadastrado depois da captura entra sem escolher parte'
   await dialog.getByRole('button',{name:'Confirmar importação (2)',exact:true}).click();
   await expect(dialog).toContainText('2 de 2 importadas');
   expect(state.actions).toHaveLength(1);
-  expect(state.actions[0].body).toEqual({ids:[98001,98002],contexto_ids:[]});
+  expect(state.actions[0].body).toEqual({ids:[98001,98002]});
   await dialog.getByRole('button',{name:'Fechar',exact:true}).click();
   expect(state.errors).toEqual([]);
 });
@@ -3150,7 +3022,7 @@ for(const tela of ['casos','djen']) test(`Paginação simétrica: ${tela}, filtr
   const p=new URL(route.request().url()).searchParams;
   const n=Number(p.get('page')||1),t=Number(p.get('per_page')||20);
   const item=tela==='djen'?{...state.items[0],partes:['UFMG'],atendidos_sugeridos:[{id:42,nome:'UFMG'}]}:caso;
-  return route.fulfill({json:{success:true,data:{items:[item],total:205,page:n,per_page:t,contextos:[]}}});
+  return route.fulfill({json:{success:true,data:{items:[item],total:205,page:n,per_page:t}}});
  });
  await page.goto(`/${tela}`);
  const paginacao=page.getByRole('navigation',{name:'Paginação',exact:true});
@@ -3218,7 +3090,7 @@ test('DJEN: filtro múltiplo de tribunais persiste na paginação e no lote',asy
   const p=new URL(route.request().url()).searchParams;
   consultas.push(Object.fromEntries(p));
   const n=Number(p.get('page')||1),t=Number(p.get('per_page')||20);
-  return route.fulfill({json:{success:true,data:{items:state.items,total:40,page:n,per_page:t,contextos:[]}}});
+  return route.fulfill({json:{success:true,data:{items:state.items,total:40,page:n,per_page:t}}});
  });
  await page.goto('/djen');
  const trigger=page.getByRole('combobox',{name:'Tribunais',exact:true});
@@ -3273,7 +3145,7 @@ test('DJEN: polo da parte acompanha nome, paginação e importação',async({pag
  await page.route('**/api/djen/acervo?**',route=>{
   const p=new URL(route.request().url()).searchParams;
   consultas.push(Object.fromEntries(p));
-  return route.fulfill({json:{success:true,data:{items:state.items,total:40,page:Number(p.get('page')||1),per_page:Number(p.get('per_page')||20),contextos:[]}}});
+  return route.fulfill({json:{success:true,data:{items:state.items,total:40,page:Number(p.get('page')||1),per_page:Number(p.get('per_page')||20)}}});
  });
  await page.goto('/djen?nome_parte=UFMG');
  const polo=page.getByRole('combobox',{name:'Polo da parte',exact:true});
@@ -3356,7 +3228,7 @@ async function acervoPaginado(page, quantidade = 3) {
     const tamanho = Math.min(Number(params.get('per_page') || 2), quantidade === 3 ? 2 : 100);
     return route.fulfill({ json: { success: true, data: {
       items: state.items.slice((pagina - 1) * tamanho, pagina * tamanho),
-      total: quantidade, page: pagina, per_page: tamanho, contextos: []
+      total: quantidade, page: pagina, per_page: tamanho
     } } });
   });
   return { ...state, consultas };
@@ -3456,199 +3328,10 @@ test('DJEN: importar seleção completa respeita exclusões e mudar filtros limp
   await expect(page.getByText('Nenhuma selecionada', { exact: true })).toBeVisible();
 });
 
-test('DJEN: contexto permite edição com prévia e preserva versão enviada', async ({ page }) => {
-  await acervoSetup(page);
-  const ctx = {id:1,nome:'Contexto existente',descricao:'Objetivo inicial',versao:3,criterios:{tribunal:['TJMG']},nomes:[],tribunais:[],contagens:{relevante:100},pode_treinar:false,modelo:null};
-  await page.route('**/api/djen/acervo?**', route => route.fulfill({json:{success:true,data:{items:[],total:0,page:1,per_page:20,contextos:[ctx]}}}));
-  await page.route('**/api/djen/contextos/1/previa', route => route.fulfill({json:{success:true,data:{total:8,entram:2,saem:4,permanecem:6}}}));
-  let corpo;
-  await page.route('**/api/djen/contextos/1', route => {
-    corpo = route.request().postDataJSON(); Object.assign(ctx, corpo, {versao:4});
-    return route.fulfill({json:{success:true,data:ctx}});
-  });
-  await page.goto('/djen/classificacao?contexto_id=1&rotulo=');
-  await page.getByRole('button',{name:'Editar contexto',exact:true}).click();
-  const form = page.getByRole('form',{name:'Editar contexto'});
-  await form.getByLabel('Nome do contexto',{exact:true}).fill('Novo objetivo');
-  await form.getByRole('button',{name:'Conferir contexto'}).click();
-  await expect(form.getByRole('status')).toContainText('2 entram, 4 saem, 6 permanecem');
-  await form.getByRole('button',{name:'Salvar contexto'}).click();
-  await expect(page.getByRole('combobox',{name:'Contexto de classificação',exact:true})).toContainText('Novo objetivo');
-  expect(corpo.versao).toBe(3);
-  expect(corpo.criterios.tribunal).toEqual(['TJMG']);
-});
-
-test('DJEN: treinamento mostra progresso real, log, algoritmo, bases e métricas', async ({ page }) => {
-  await acervoSetup(page);
-  const ctx={id:1,nome:'Treino auditável',nomes:[],tribunais:[],versao:2,contagens:{relevante:120,irrelevante:120},pode_treinar:true,modelo:null,treino_status:'executando'};
-  const execucao={id:7,contexto_id:1,status:'executando',etapa:'Treinar modelo de avaliação',etapas_concluidas:3,solicitado_em:'2026-11-18T10:00:00',iniciado_em:'2026-11-18T10:00:01',finalizado_em:null,contexto_snapshot:{nome:'Treino auditável',versao:2,avaliacoes_versao:240,criterios:{tribunal:['TJMG']}},logs:[{horario:'2026-11-18T10:00:03',etapa:'Treinar modelo de avaliação',mensagem:'TF-IDF preparado com 100 atributos.'}],metricas:{},modelo_id:null,erro:null};
-  await page.route('**/api/djen/contextos',route=>route.fulfill({json:{success:true,data:[ctx]}}));
-  await page.route('**/api/djen/acervo?**',route=>route.fulfill({json:{success:true,data:{items:[],total:0,page:1,per_page:20,contextos:[ctx]}}}));
-  await page.route('**/api/djen/contextos/1/treinos?**',route=>route.fulfill({json:{success:true,data:{items:[execucao],total:1,page:1,per_page:20}}}));
-  await page.goto('/djen/classificacao?contexto_id=1&rotulo=');
-  await expect(page.getByRole('progressbar')).toHaveAttribute('value','3');
-  await expect(page.getByText(/TF-IDF preparado com 100 atributos/)).toBeVisible();
-  await expect(page.getByRole('button',{name:'Editar contexto',exact:true})).toBeDisabled();
-  Object.assign(execucao,{status:'concluido',etapa:'Concluído',etapas_concluidas:7,finalizado_em:'2026-11-18T10:00:10',modelo_id:9,metricas:{algoritmo:'TF-IDF + regressão logística',total:240,processos:60,classes:{relevante:120,irrelevante:120},origens:{classificacao:240},excluidos:{sem_texto:2,sem_processo:0},bases:{treino:{exemplos:180,processos:45,relevantes:90,irrelevantes:90},validacao:{exemplos:60,processos:15,relevantes:30,irrelevantes:30}},precisao:0.9,revocacao:0.9,f1:0.9,matriz_confusao:[[27,3],[3,27]],parametros:{max_iter:1000}}});
-  ctx.treino_status='concluido';
-  await expect(page.getByRole('progressbar')).toHaveAttribute('value','7',{timeout:10000});
-  await expect(page.getByText(/TF-IDF \+ regressão logística/)).toBeVisible();
-  await expect(page.getByRole('table',{name:'Divisão dos exemplos'})).toContainText('180');
-  await expect(page.getByRole('table',{name:'Divisão dos exemplos'})).toContainText('25.0%');
-  await expect(page.getByRole('table',{name:'Matriz de confusão'})).toContainText('3 falsos positivos');
-  await expect(page.getByRole('button',{name:'Editar contexto',exact:true})).toBeEnabled();
-  await page.setViewportSize({width:390,height:844});
-  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:'/tmp/djen-treino-painel-mobile.png',fullPage:true});
-});
-
- test('DJEN: treino distingue vínculo operacional de avaliação no contexto', async ({page}) => {
- const state = await acervoSetup(page);
- Object.assign(state.items[0], {situacao:'vinculada',comunicacao_id:12,id_processo:71,rotulo:'nao_classificado'});
- await page.goto('/djen/classificacao?contexto_id=1&rotulo=');
- await expect(page.getByText('Vinculada ao processo',{exact:true})).toBeVisible();
- await expect(page.getByText('Não avaliada neste contexto',{exact:true}).first()).toBeVisible();
- await page.getByText('Detalhes e histórico',{exact:true}).first().click();
- await expect(page.getByRole('link',{name:'Processo #71'})).toHaveAttribute('href','/processos/71');
- expect(state.errors).toEqual([]);
- });
-
-test('DJEN: criar contexto preserva formulário em erro e exclui filtros de revisão', async ({page}) => {
- const state = await acervoSetup(page); const pedidos=[];
- await page.route('**/api/djen/contextos', async route => {
-  if(route.request().method() === 'GET') return route.fallback();
-  const body=route.request().postDataJSON(); pedidos.push(body);
-  if(pedidos.length === 1) return route.fulfill({status:400,json:{success:false,error:{message:'Nome já usado'}}});
-  return route.fulfill({json:{success:true,data:{id:2,...body}}});
- });
- await page.goto('/djen/classificacao?contexto_id=1&rotulo=nao_classificado&situacao=vinculada&sugestao=sem_sugestao&oab=123MG');
- await page.getByRole('button',{name:'Criar contexto',exact:true}).click();
- const form=page.getByRole('form',{name:'Criar contexto'});
- await form.getByLabel('Nome do contexto',{exact:true}).fill('Novo contexto');
- await form.getByLabel('Descrição',{exact:true}).fill('Objetivo');
- await form.getByRole('button',{name:'Salvar contexto'}).click();
- await expect(form.getByRole('alert')).toBeVisible();
- await expect(form.getByLabel('Nome do contexto',{exact:true})).toHaveValue('Novo contexto');
- expect(pedidos[0].criterios).toEqual({oab:'123MG',tribunal:[]});
- await form.getByRole('button',{name:'Salvar contexto'}).click();
- await expect(page).toHaveURL(/contexto_id=2/);
- for(const key of ['situacao','sugestao']) expect(new URL(page.url()).searchParams.has(key)).toBe(false);
- expect(new URL(page.url()).searchParams.get('rotulo')).toBe('nao_classificado');
- await page.getByRole('button',{name:'Criar contexto',exact:true}).click();
- await page.getByRole('form',{name:'Criar contexto'}).getByRole('button',{name:'Cancelar',exact:true}).click();
- await expect(page.getByRole('form',{name:'Criar contexto'})).toHaveCount(0);
- expect(pedidos).toHaveLength(2);
- expect(state.errors).toEqual([]);
-});
-
-test('DJEN: texto integral e classificação rápida independem dos checkboxes', async ({page}) => {
- const state = await acervoSetup(page);
- state.items[0].texto_plano = 'Texto longo da publicação.\n'.repeat(60) + 'Último parágrafo integral <script>texto seguro</script>';
- state.items[0].partes=['Parte autora','Parte ré'];
- let pediuTexto=false;
- page.on('request', req => { const url=new URL(req.url()); if(url.pathname.endsWith('/acervo') && url.searchParams.get('texto_integral')==='1') pediuTexto=true; });
- await page.goto('/djen/classificacao?contexto_id=1&rotulo=');
- await expect(page.getByLabel('Texto integral da publicação').first()).toHaveText(state.items[0].texto_plano);
- await expect(page.getByText('Parte autora · Parte ré',{exact:false})).toBeVisible();
- expect(pediuTexto).toBe(true);
- await expect(page.getByRole('button',{name:'Relevante',exact:true})).toBeDisabled();
- await page.getByRole('button',{name:'Marcar publicação 98001 como relevante',exact:true}).click();
- await expect(page.getByText('Relevante neste contexto',{exact:true})).toBeVisible();
- expect(state.actions[0]).toMatchObject({path:'/api/djen/contextos/1/classificar',body:{ids:[98001],rotulo:'relevante'}});
- await page.getByRole('button',{name:'Marcar publicação 98001 como irrelevante',exact:true}).click();
- await expect(page.getByText('Irrelevante neste contexto',{exact:true})).toBeVisible();
- expect(state.actions[1].body).toMatchObject({ids:[98001],rotulo:'irrelevante'});
- await page.getByRole('checkbox',{name:'Selecionar publicação 98001'}).check();
- await expect(page.getByRole('heading',{name:'Classificar selecionadas (1)'})).toBeVisible();
- await page.getByRole('button',{name:'Não analisado',exact:true}).click();
- expect(state.actions[2].body).toMatchObject({ids:[98001],rotulo:'nao_classificado'});
- await page.setViewportSize({width:390,height:844});
- await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
- await page.screenshot({path:'/tmp/gl-classificacao-cards.png',fullPage:true});
- await page.goto('/djen/classificacao');
- await expect(page.getByRole('button',{name:'Marcar publicação 98001 como relevante',exact:true})).toBeDisabled();
- expect(state.errors).toEqual([]);
-});
-
-test('DJEN: variações dos nomes acompanham filtros e criação sem misturar revisão', async ({page}) => {
- const state=await acervoSetup(page); let corpo;
- await page.route('**/api/djen/contextos', async route => {
-  if(route.request().method()==='GET') return route.fallback();
-  corpo=route.request().postDataJSON(); return route.fulfill({json:{success:true,data:{id:2,...corpo}}});
- });
- await page.goto('/djen/classificacao?contexto_id=1&rotulo=');
- await page.getByLabel('Nome da parte',{exact:true}).fill('UFMG');
- await page.getByLabel('Variações do nome',{exact:true}).fill('Universidade Federal de Minas Gerais; Universidade Mineira');
- await expect.poll(()=>new URL(page.url()).searchParams.getAll('nomes')).toEqual(['Universidade Federal de Minas Gerais','Universidade Mineira']);
- await page.getByRole('combobox',{name:'Situação operacional',exact:true}).click();
- await expect(page.getByRole('option',{name:'Pendente de vinculação',exact:true})).toBeVisible();
- await expect(page.getByRole('option',{name:'Não analisado',exact:true})).toHaveCount(0);
- await page.getByRole('option',{name:'Vinculada ao processo',exact:true}).click();
- await expect.poll(()=>new URL(page.url()).searchParams.get('situacao_operacional')).toBe('vinculada');
- await page.getByRole('combobox',{name:'Avaliação neste contexto',exact:true}).click();
- await page.getByRole('option',{name:'Não analisado',exact:true}).click();
- await expect.poll(()=>new URL(page.url()).searchParams.get('rotulo')).toBe('nao_classificado');
- await page.getByRole('button',{name:'Criar contexto',exact:true}).click();
- const form=page.getByRole('form',{name:'Criar contexto'});
- await form.getByLabel('Nome do contexto',{exact:true}).fill('Universidade');
- await form.getByRole('button',{name:'Salvar contexto'}).click();
- await expect(page).toHaveURL(/contexto_id=2/);
- expect(corpo.criterios).toEqual({nomes:['UFMG','Universidade Federal de Minas Gerais','Universidade Mineira'],tribunal:[]});
- // Decisão de 20/11/2026: após criar, a fila abre limpa; os critérios ficam só no contexto.
- expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({per_page:'20',contexto_id:'2',rotulo:'nao_classificado'});
- expect(new URL(page.url()).searchParams.has('situacao_operacional')).toBe(false);
- await page.setViewportSize({width:390,height:844});
- await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- expect(state.errors).toEqual([]);
-});
-
-test('DJEN: detalhes no rodapé carregam ao expandir e permitem repetir em falha', async ({page}) => {
- const state=await acervoSetup(page); let consultas=0;
- await page.route('**/api/djen/acervo/1',route=>{
-  consultas++;
-  if(consultas===1) return route.fulfill({status:503,json:{success:false,error:{message:'Falha temporária'}}});
-  return route.fulfill({json:{success:true,data:{...state.items[0],capturada_em:'2026-11-20T10:00:00',atualizada_em:'2026-11-20T11:00:00',oab_origem:'123/MG',link:'javascript:alert(1)',link_certidao:'https://tribunal.exemplo.invalid/certidao',advogados:[{nome:'Advogada',numero_oab:'123',uf_oab:'MG'}],historico:[{contexto_nome:'Contexto fictício',rotulo_anterior:'nao_classificado',rotulo:'relevante',rotulado_em:'2026-11-20T11:00:00',origem:'classificacao',id_rotulado_por:1}]}}});
- });
- await page.goto('/djen/classificacao?contexto_id=1&rotulo=');
- expect(consultas).toBe(0);
- await expect(page.getByRole('link',{name:'Ler publicação e histórico'})).toHaveCount(0);
- const resumo=page.getByText('Detalhes e histórico',{exact:true}).first();
- await resumo.click();
- await expect(page.getByRole('alert')).toContainText('Falha temporária');
- await page.getByRole('button',{name:'Tentar novamente'}).click();
- await expect(page.getByText('123/MG',{exact:true})).toBeVisible();
- await expect(page.getByRole('heading',{name:'Histórico da classificação'})).toBeVisible();
- await expect(page.getByText(/Não avaliada → Relevante/)).toBeVisible();
- await expect(page.getByRole('link',{name:'Documento no tribunal'})).toHaveCount(0);
- await expect(page.getByRole('link',{name:'Certidão do DJEN (PDF)'})).toHaveAttribute('rel','noopener noreferrer');
- await page.getByRole('button',{name:'Marcar publicação 98001 como relevante',exact:true}).click();
- await expect.poll(()=>consultas).toBe(3);
- await resumo.click();
- await expect(page.getByRole('heading',{name:'Histórico da classificação'})).not.toBeVisible();
- await expect(page).toHaveURL(/classificacao/);
- expect(state.errors).toEqual([]);
-});
-
-test('DJEN: botões desativados explicam o motivo apenas no hover', async ({page}) => {
- await acervoSetup(page);
- await page.goto('/djen/classificacao');
- await expect(page.getByRole('tooltip')).toHaveCount(0);
- await expect(page.getByText('Selecione ou crie um contexto para classificar.',{exact:true})).not.toBeVisible();
- await page.getByRole('button',{name:'Marcar publicação 98001 como relevante',exact:true}).hover();
- await expect(page.getByRole('tooltip')).toContainText('Selecione ou crie um contexto');
- await page.goto('/djen/classificacao?contexto_id=1&rotulo=');
- await page.getByRole('button',{name:'Relevante',exact:true}).hover();
- await expect(page.getByRole('tooltip')).toContainText('Marque os checkboxes');
- await page.getByRole('checkbox',{name:'Selecionar publicação 98001'}).check();
- await page.getByRole('button',{name:'Relevante',exact:true}).hover();
- await expect(page.getByRole('tooltip')).toHaveCount(0);
- await expect(page.getByRole('button',{name:'Relevante',exact:true})).toBeEnabled();
-});
-
 test('DJEN: ajuda das variações fica no tooltip e os campos ficam alinhados', async ({page}) => {
  await acervoSetup(page);
  await page.setViewportSize({width:1440,height:1000});
- await page.goto('/djen/classificacao');
+ await page.goto('/djen');
  const nome=await page.getByLabel('Nome da parte',{exact:true}).boundingBox();
  const variacoes=await page.getByLabel('Variações do nome',{exact:true}).boundingBox();
  expect(Math.abs((nome.y+nome.height)-(variacoes.y+variacoes.height))).toBeLessThan(2);
@@ -3656,147 +3339,149 @@ test('DJEN: ajuda das variações fica no tooltip e os campos ficam alinhados', 
  await expect(page.getByRole('tooltip')).toHaveCount(0);
  await page.getByRole('button',{name:'Como informar variações do nome'}).hover();
  await expect(page.getByRole('tooltip')).toContainText('Separe por ponto e vírgula');
- await page.getByRole('heading',{name:'Acervo para treino'}).hover();
+ await page.getByRole('heading',{name:'Publicações do DJEN'}).hover();
  await expect(page.getByRole('tooltip')).toHaveCount(0);
  await page.getByRole('region',{name:'Filtros de publicações'}).screenshot({path:'/tmp/gl-filtros-alinhados.png'});
 });
 
-test('DJEN: card identifica polos das partes e aplica filtros automaticamente', async ({page}) => {
- const state=await acervoSetup(page);
- state.items[0].partes_com_polo=[{nome:'Autora fictícia',polo:'A'},{nome:'Ré fictícia',polo:'P'},{nome:'Terceiro',polo:null}];
- await page.goto('/djen/classificacao');
- const partes=page.getByLabel('Partes da publicação').first();
- await expect(partes).toContainText('Polo ativo: Autora fictícia');
- await expect(partes).toContainText('Polo passivo: Ré fictícia');
- await expect(partes).toContainText('Polo não informado: Terceiro');
- await expect(page.getByRole('button',{name:'Filtrar',exact:true})).toHaveCount(0);
- await page.getByLabel('Nome da parte',{exact:true}).fill('Autora');
- await expect.poll(()=>new URL(page.url()).searchParams.get('nome_parte')).toBe('Autora');
- expect(state.errors).toEqual([]);
+async function acervoComSugestao(page) {
+  const state = await acervoSetup(page);
+  state.items[0].sugestao = 'interessa';
+  state.items[1].sugestao = 'nao_interessa';
+  const consultas = [];
+  await page.route(u => u.pathname === '/api/djen/acervo', route => {
+    const url = new URL(route.request().url());
+    consultas.push(Object.fromEntries(url.searchParams));
+    const filtro = url.searchParams.get('sugestao');
+    const lista = state.items.filter(i => !filtro || i.sugestao === filtro);
+    return route.fulfill({ json: { success: true, data: { items: lista, total: lista.length, page: 1, per_page: 20, sugestao: { ativa: true, atualizando: true } } } });
+  });
+  return { ...state, consultas };
+}
+
+test('DJEN: Publicações sem modelo não mostra selo, filtro nem ordem da sugestão', async ({ page }) => {
+  const state = await acervoSetup(page);
+  await page.goto('/djen');
+  await expect(page.getByRole('checkbox', { name: 'Selecionar publicação 98001' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Sugestão', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Ordem', exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^Sugestão: /)).toHaveCount(0);
+  expect(state.errors).toEqual([]);
 });
 
-test('DJEN: excluir contexto exige confirmação e preserva acervo após erro recuperável', async ({page}) => {
- const state=await acervoSetup(page); let excluido=false; let pedidos=0;
- const ctx={id:1,nome:'Contexto para excluir',criterios:{},nomes:[],tribunais:[],versao:1,contagens:{},pode_treinar:false,modelo:null,treino_status:'ocioso'};
- await page.route('**/api/djen/acervo?**',route=>route.fulfill({json:{success:true,data:{items:state.items,total:2,page:1,per_page:20,contextos:excluido?[]:[ctx]}}}));
- await page.route('**/api/djen/contextos/1',route=>{
-  expect(route.request().method()).toBe('DELETE'); pedidos++;
-  if(pedidos===1) return route.fulfill({status:503,json:{success:false,error:{message:'Falha temporária'}}});
-  excluido=true; return route.fulfill({json:{success:true,data:{excluido:true}}});
- });
- await page.goto('/djen/classificacao?contexto_id=1&oab=123MG');
- await page.getByRole('button',{name:'Editar contexto',exact:true}).click();
- await page.getByRole('button',{name:'Excluir contexto',exact:true}).click();
- const modal=page.getByRole('alertdialog');
- await expect(modal).toContainText('Cuidado: esta operação não pode ser desfeita.');
- await expect(modal).toContainText('As publicações, processos, casos e os demais contextos serão preservados.');
- await modal.getByRole('button',{name:'Cancelar',exact:true}).click();
- expect(pedidos).toBe(0);
- await page.getByRole('button',{name:'Excluir contexto',exact:true}).click();
- await modal.getByRole('button',{name:'Excluir definitivamente'}).click();
- await expect(modal.getByRole('alert')).toContainText('Falha temporária');
- await modal.getByRole('button',{name:'Excluir definitivamente'}).click();
- await expect.poll(()=>new URL(page.url()).searchParams.has('contexto_id')).toBe(false);
- expect(new URL(page.url()).searchParams.get('oab')).toBe('123MG');
- await expect(page.getByRole('checkbox',{name:'Selecionar publicação 98001'})).toBeVisible();
- await expect(page.getByRole('checkbox',{name:'Selecionar publicação 98002'})).toBeVisible();
- await expect(page.getByRole('button',{name:'Editar contexto',exact:true})).toHaveCount(0);
- expect(pedidos).toBe(2);
- expect(state.errors).toEqual([]);
+test('DJEN: selo, filtro e ordem da sugestão; descarte sob filtro pede confirmação', async ({ page }) => {
+  const state = await acervoComSugestao(page);
+  await page.goto('/djen');
+  await expect(page.getByText('Sugestão: interessa', { exact: true })).toBeVisible();
+  await expect(page.getByText('Sugestão: não interessa', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Atualizando sugestões/)).toBeVisible();
+  await page.screenshot({ path: '/tmp/djen-sugestao-publicacoes.png', fullPage: true });
+  await page.getByRole('combobox', { name: 'Sugestão', exact: true }).click();
+  await page.getByRole('option', { name: 'Sugestão: não interessa', exact: true }).click();
+  await expect(page).toHaveURL(/sugestao=nao_interessa/);
+  await expect(page.getByText('Filtrando pela sugestão do modelo, que erra.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Selecionar publicação 98001' })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Selecionar publicação 98002' }).check();
+  await page.getByRole('button', { name: 'Descartar', exact: true }).click();
+  const dialogo = page.getByRole('alertdialog');
+  await expect(dialogo).toContainText('Descartar 1 publicações?');
+  await expect(dialogo).toContainText('Cada descarte ensina o modelo no próximo treino.');
+  await page.screenshot({ path: '/tmp/djen-sugestao-confirmacao.png' });
+  await dialogo.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  expect(state.actions).toEqual([]);
+  await page.getByRole('button', { name: 'Descartar', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Descartar 1', exact: true }).click();
+  await expect.poll(() => state.actions.length).toBe(1);
+  expect(state.actions[0]).toEqual({ path: '/api/djen/acervo/descartar', body: { ids: [98002] } });
+  await page.getByRole('button', { name: 'Remover filtro', exact: true }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.has('sugestao')).toBe(false);
+  await page.getByRole('combobox', { name: 'Ordem', exact: true }).click();
+  await page.getByRole('option', { name: 'Sugestão de interesse primeiro', exact: true }).click();
+  await expect(page).toHaveURL(/ordem=sugestao/);
+  await expect.poll(() => state.consultas.at(-1)?.ordem).toBe('sugestao');
+  expect(state.errors).toEqual([]);
 });
 
-test('DJEN: nome sugerido usa critérios e mantém a edição manual', async ({page}) => {
- await acervoSetup(page);
- await page.goto('/djen/classificacao?nome_parte=UFMG&nomes=Universidade+Federal&tribunal=TJMG&polo=P&situacao_operacional=vinculada');
- await page.getByRole('button',{name:'Criar contexto',exact:true}).click();
- const form=page.getByRole('form',{name:'Criar contexto'});
- await expect(form.getByLabel('Nome do contexto',{exact:true})).toHaveValue('UFMG (+1 variação) · TJMG · Polo passivo · Sem intervalo de tempo');
- await form.getByLabel('Nome do contexto',{exact:true}).fill('Meu contexto');
- await page.getByLabel('OAB',{exact:true}).fill('123MG');
- await expect.poll(()=>new URL(page.url()).searchParams.get('oab')).toBe('123MG');
- await expect(form.getByLabel('Nome do contexto',{exact:true})).toHaveValue('Meu contexto');
- await form.getByRole('button',{name:'Cancelar',exact:true}).click();
- await page.getByRole('button',{name:'Limpar filtros',exact:true}).click();
- await expect.poll(()=>new URL(page.url()).searchParams.has('nome_parte')).toBe(false);
- await page.getByRole('button',{name:'Criar contexto',exact:true}).click();
- await expect(page.getByLabel('Nome do contexto',{exact:true})).toHaveValue('Publicações da unidade · Sem intervalo de tempo');
+const contagensSugestao = { exemplos: 40, interessa: 30, nao_interessa: 10, processos: 12, processos_interessa: 9, processos_nao_interessa: 3, humanos_interessa: 5, humanos_nao_interessa: 2 };
+const medidas = (vp, fp, fn, vn) => ({ n: vp + fp + fn + vn, interessa: vp + fn, nao_interessa: fp + vn, vp, fp, fn, vn,
+  precisao: { acertos: vp, de: vp + fp }, cobertura: { acertos: vp, de: vp + fn }, poucos: vp + fp + fn + vn < 20 });
+
+test('DJEN: sugestão de relevância sem modelo mostra o que falta e pede treino', async ({ page }) => {
+  const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const situacao = { modelo: null, treino_ativo: null, treinos: [], contagens: contagensSugestao,
+    faltam: [{ chave: 'exemplos', descricao: 'exemplos elegíveis', atual: 40, minimo: 200 },
+      { chave: 'nao_interessa', descricao: 'exemplos de não interessa', atual: 10, minimo: 50 }],
+    minimos: {}, decisoes_novas: null, n_retreino: 100, atualizacao: null };
+  const pedidos = [];
+  await page.route('**/api/djen/sugestao', route => route.fulfill({ json: { success: true, data: situacao } }));
+  await page.route('**/api/djen/sugestao/treinar', route => {
+    pedidos.push(route.request().method());
+    situacao.treino_ativo = { id: 1, motivo: 'manual', status: 'na_fila', etapa: 'Na fila', etapas_concluidas: 0, solicitado_em: '2026-12-15T12:00:00',
+      iniciado_em: null, finalizado_em: null, logs: [{ horario: '2026-12-15T12:00:00', etapa: 'Na fila', mensagem: 'Treino solicitado; aguardando o worker.' }], metricas: null, erro: null };
+    return route.fulfill({ status: 202, json: { success: true, data: situacao.treino_ativo } });
+  });
+  await page.goto('/djen/sugestao');
+  await expect(page.getByRole('heading', { name: 'Sugestão de relevância', level: 1 })).toBeVisible();
+  await expect(page.getByText('Ainda não há modelo nesta unidade.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: 'exemplos elegíveis 40 200' })).toBeVisible();
+  await expect(page.getByText('O primeiro treino automático acontece quando houver exemplos suficientes.')).toBeVisible();
+  // A ajuda abre pelo teclado.
+  await expect(page.getByText('Ela erra; a decisão é sempre de quem lê.')).not.toBeVisible();
+  await page.getByText('Como a sugestão funciona', { exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Ela erra; a decisão é sempre de quem lê.')).toBeVisible();
+  await page.getByRole('button', { name: 'Treinar agora', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Treino em curso' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Treino em andamento', exact: true })).toBeDisabled();
+  expect(pedidos).toEqual(['POST']);
+  await page.screenshot({ path: '/tmp/djen-sugestao-sem-modelo.png', fullPage: true });
+  expect(state.errors).toEqual([]);
 });
 
-
-test('DJEN: classificação rápida confirma antes de recolher e permite desfazer', async ({page}) => {
- const state = await acervoSetup(page);
- await page.goto('/djen/classificacao?contexto_id=1&rotulo=nao_classificado');
- const card = page.locator('li').filter({has:page.getByRole('checkbox',{name:'Selecionar publicação 98001',exact:true})});
- await page.getByRole('button',{name:'Marcar publicação 98001 como relevante',exact:true}).click();
- await expect(card.getByText('Relevante neste contexto',{exact:true})).toBeVisible();
- await expect(card).toHaveClass(/border-green-600/);
- await expect(page.getByRole('button',{name:'Marcar publicação 98001 como relevante',exact:true})).toBeDisabled();
- await expect(card).toHaveCount(0);
- await expect(page.getByText('1 publicações encontradas.',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Desfazer',exact:true}).click();
- await expect(card).toBeVisible();
- await expect(card.getByText('Não avaliada neste contexto',{exact:true})).toBeVisible();
- // Desfazer pede a reversão ao servidor; reenviar o rótulo gravaria nova avaliação manual.
- expect(state.actions).toEqual([
-  {path:'/api/djen/contextos/1/classificar',body:{ids:[98001],rotulo:'relevante'}},
-  {path:'/api/djen/contextos/1/desfazer',body:{historico_id:1}}
- ]);
- expect(state.errors).toEqual([]);
+test('DJEN: sugestão de relevância com modelo explica resultados e histórico', async ({ page }) => {
+  const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const metricas = {
+    algoritmo: 'TF-IDF + regressão logística', contagens: { ...contagensSugestao, exemplos: 260, interessa: 160, nao_interessa: 100, processos: 45 },
+    excluidos: { processo_sem_nome_monitorado: 30, sem_texto: 10 }, fatias: { maior_processo_antes: 0.2, maior_processo_depois: 0.1 },
+    origens: { busca_parte: 80, vinculo_automatico: 60, descarte: 100, vinculo_manual: 20 }, vias: { nome: 200, oab: 60 }, exatidao: { exata: 230, estimada: 30 },
+    avaliacao: { principal: medidas(45, 5, 3, 45), referencia_sempre_interessa: { precisao: { acertos: 48, de: 98 }, cobertura: { acertos: 48, de: 48 } },
+      automatico: medidas(50, 0, 10, 0), processo_cita_nome: medidas(0, 0, 0, 0), por_via: { nome: medidas(40, 4, 3, 40), oab: medidas(55, 1, 10, 5), 'nome+oab': medidas(0, 0, 0, 0) },
+      por_origem: {}, por_exatidao: { exata: medidas(90, 5, 10, 40), estimada: medidas(5, 0, 3, 5) }, todos: medidas(95, 5, 13, 45) },
+    por_data: { disponivel: false, motivo: 'Depois de separar os processos, o teste ficou com 12 de interessa e 8 de não interessa; são necessários 20 de cada.', corte: '2026-10-01', ate: '2026-12-10', treino: 200, teste: 20, retirados_do_teste: 5 },
+    concordancia: { decisoes: 0, coincidiram: 0 }, avisos: [] };
+  const treino = { id: 3, motivo: 'automatico', status: 'concluido', etapa: 'Concluído', etapas_concluidas: 6, solicitado_em: '2026-12-14T12:00:00', iniciado_em: '2026-12-14T12:00:05',
+    finalizado_em: '2026-12-14T12:01:00', logs: [], metricas, erro: null };
+  const falho = { ...treino, id: 2, motivo: 'manual', status: 'insuficiente', etapa: 'Exemplos insuficientes', solicitado_em: '2026-12-10T12:00:00',
+    metricas: { insuficiente: { faltam: [{ chave: 'processos', descricao: 'processos distintos', atual: 20, minimo: 30 }] } } };
+  await page.route('**/api/djen/sugestao', route => route.fulfill({ json: { success: true, data: {
+    modelo: { id: 9, criado_em: '2026-12-14T12:01:00', treino_id: 3, metricas }, treino_ativo: null, treinos: [treino, falho], contagens: contagensSugestao,
+    faltam: [], minimos: {}, decisoes_novas: 59, n_retreino: 100, atualizacao: { total: 10, feitas: 10 } } } }));
+  await page.goto('/djen/sugestao');
+  await expect(page.getByText(/^Modelo ativo desde 14\/12\/2026/)).toBeVisible();
+  await expect(page.getByText('Próximo treino automático após 100 decisões novas de pessoas (faltam 41).')).toBeVisible();
+  await expect(page.getByText('Os números principais valem para publicações importadas, vinculadas à mão ou descartadas por pessoas.')).toBeVisible();
+  await expect(page.getByText('Precisão: 45 de 50', { exact: true })).toBeVisible();
+  await expect(page.getByText('Cobertura (revocação): 45 de 48', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Resultados do modelo ativo' })).toContainText('marcar tudo como interessa acertaria 48 de 48 na cobertura e 48 de 98 na precisão');
+  await expect(page.getByRole('row', { name: /^Vínculo automático 60/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^Origem estimada 13 .* poucos exemplos, só indicativo$/ })).toBeVisible();
+  await expect(page.getByText(/^Indisponível: Depois de separar os processos/)).toBeVisible();
+  const historico = page.getByRole('region', { name: 'Histórico' });
+  await expect(historico.getByRole('row', { name: /Automático Concluído 45 de 50 45 de 48/ })).toBeVisible();
+  await expect(historico.getByText('Faltaram: processos distintos (20 de 30).')).toBeVisible();
+  await expect(page.getByText(/F1/)).toHaveCount(0);
+  await page.screenshot({ path: '/tmp/djen-sugestao-com-modelo.png', fullPage: true });
+  expect(state.errors).toEqual([]);
 });
 
-test('DJEN: trocar de contexto abre a fila sem herdar filtros', async ({page}) => {
- const state = await acervoSetup(page);
- const contextos=[{id:1,nome:'Contexto fictício',nomes:['Parte Teste'],tribunais:[],contagens:{},pode_treinar:false,modelo:null},{id:2,nome:'Outro contexto',nomes:['Beta'],tribunais:[],contagens:{},pode_treinar:false,modelo:null}];
- await page.route('**/api/djen/acervo?*', route => route.fulfill({json:{success:true,data:{items:state.items,total:2,page:1,per_page:50,contextos}}}));
- await page.goto('/djen/classificacao?nome_parte=Alfa&inicio=2026-01-01&situacao_operacional=descartada&per_page=50&page=2&contexto_id=1&rotulo=relevante');
- await page.getByRole('combobox',{name:'Contexto de classificação',exact:true}).click();
- await page.getByRole('option',{name:'Outro contexto',exact:true}).click();
- await expect(page).toHaveURL(/contexto_id=2/);
- expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({per_page:'50',contexto_id:'2',rotulo:'nao_classificado'});
- await expect(page.getByLabel('Nome da parte',{exact:true})).toHaveValue('');
- expect(state.errors).toEqual([]);
-});
-
-test('DJEN: falha na classificação rápida mantém card e permite nova tentativa', async ({page}) => {
- const state = await acervoSetup(page);
- await page.route('**/api/djen/contextos/1/classificar', route => route.fulfill({status:503,json:{success:false,error:{message:'Falha ao salvar teste'}}}));
- await page.goto('/djen/classificacao?contexto_id=1&rotulo=nao_classificado');
- const botao=page.getByRole('button',{name:'Marcar publicação 98001 como irrelevante',exact:true});
- await botao.click();
- await expect(page.getByText('Falha ao salvar teste',{exact:true})).toBeVisible();
- await expect(botao).toBeEnabled();
- await expect(page.getByRole('checkbox',{name:'Selecionar publicação 98001',exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'Desfazer',exact:true})).toHaveCount(0);
- expect(state.items[0].rotulo).toBe('nao_classificado');
- expect(state.errors).toEqual([]);
-});
-
-test('DJEN: selecionar contexto inicia fila de não avaliadas', async ({page}) => {
- await acervoSetup(page);
- await page.goto('/djen/classificacao');
- await page.getByRole('combobox',{name:'Contexto de classificação',exact:true}).click();
- await page.getByRole('option',{name:'Contexto fictício',exact:true}).click();
- await expect(page).toHaveURL(/rotulo=nao_classificado/);
- expect(new URL(page.url()).searchParams.get('contexto_id')).toBe('1');
-});
-
-
-test('DJEN: abrir contexto sem filtro inicia fila e oculta classificação rápida', async ({page}) => {
- const state = await acervoSetup(page);
- await page.goto('/djen/classificacao?contexto_id=1');
- await expect(page).toHaveURL(/rotulo=nao_classificado/);
- await expect(page.getByRole('combobox',{name:'Avaliação neste contexto',exact:true})).toHaveText('Não analisado');
- await page.getByRole('button',{name:'Marcar publicação 98001 como relevante',exact:true}).click();
- await expect(page.getByText('Relevante neste contexto',{exact:true})).toBeVisible();
- await expect(page.getByRole('checkbox',{name:'Selecionar publicação 98001',exact:true})).toHaveCount(0);
- await page.getByRole('combobox',{name:'Avaliação neste contexto',exact:true}).click();
- await page.getByRole('option',{name:'Todas',exact:true}).click();
- await expect(page.getByRole('checkbox',{name:'Selecionar publicação 98001',exact:true})).toBeVisible();
- expect(new URL(page.url()).searchParams.get('rotulo')).toBe('');
- await page.reload();
- await expect(page.getByRole('combobox',{name:'Avaliação neste contexto',exact:true})).toHaveText('Todas');
- await expect(page.getByRole('checkbox',{name:'Selecionar publicação 98001',exact:true})).toBeVisible();
- expect(state.errors).toEqual([]);
+test('DJEN: rota antiga do acervo para treino leva à sugestão de relevância', async ({ page }) => {
+  const state = await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  await page.route('**/api/djen/sugestao', route => route.fulfill({ json: { success: true, data: {
+    modelo: null, treino_ativo: null, treinos: [], contagens: contagensSugestao, faltam: [], minimos: {}, decisoes_novas: null, n_retreino: 100, atualizacao: null } } }));
+  await page.goto('/djen/classificacao?contexto_id=1');
+  await expect(page).toHaveURL(/\/djen\/sugestao\?substituida=1$/);
+  await expect(page.getByText(/A tela “Acervo para treino” foi substituída por esta/)).toBeVisible();
+  expect(state.errors).toEqual([]);
 });
 
 test('Sobre: versão, licença e links; menu DJEN em ordem', async ({ page }) => {
@@ -3810,7 +3495,7 @@ test('Sobre: versão, licença e links; menu DJEN em ordem', async ({ page }) =>
   await expect(page.locator('[data-sidebar="menu-button"][href="/sobre"]')).toHaveText('Sobre');
   await page.getByRole('button', { name: 'DJEN' }).click();
   const djen = page.locator('a[href^="/djen"]');
-  await expect(djen).toHaveText(['Publicações', 'Busca e monitoramento', 'Acervo para treino (experimental)']);
+  await expect(djen).toHaveText(['Publicações', 'Busca e monitoramento', 'Sugestão de relevância']);
 });
 
 test('Aviso de demonstração: ausente no login e no painel sem DEMO_MODE', async ({ page }) => {

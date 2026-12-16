@@ -844,8 +844,8 @@ class TestVincularProcessoCaso:
         ]
         r = client.post(f"/api/processos/{p['id']}/djen/buscar", headers=auth_headers)
         assert r.status_code == 200
-        from .test_djen_exemplos import classificar, rotulos
-        assert classificar(client, auth_headers, [89501], "irrelevante").status_code == 200
+        from .test_djen_exemplos import rotular_legado, rotulos
+        rotular_legado([89501], "irrelevante")
         caso = criar_caso(client, auth_headers)
         url = f"/api/processos/{p['id']}/vincular-caso"
         r = client.post(url, json={"caso_id": caso}, headers=auth_headers)
