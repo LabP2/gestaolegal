@@ -52,14 +52,18 @@ def importar(client, headers, ids):
 def rotular_legado(ids, rotulo):
     """Rótulo da antiga tela de classificação (origem `classificacao`), que
     ainda existe no banco: a rota saiu, então o teste grava direto."""
-    from gestaolegal.database.session import get_session
     from gestaolegal.repositories.djen_acervo_repository import DjenAcervoRepository
 
+    # Fora de request, cada get_session() é uma sessão nova: usa a do repositório.
     with contexto_tenant(TENANT_DAJ):
-        pubs = {p["id_djen"]: p["id"] for p in _linhas(djen_publicacoes)}
-        for i in ids:
-            DjenAcervoRepository().classificar(pubs[i], rotulo, "classificacao", None)
-        get_session().commit()
+        pubs = {p["id_djen"]: p["id"] for p in _linhas(djen_publicacoes, tenant_id=TENANT_DAJ)}
+        repo = DjenAcervoRepository()
+        try:
+            for i in ids:
+                assert repo.classificar(pubs[i], rotulo, "classificacao", None)
+            repo.session.commit()
+        finally:
+            repo.session.close()
 
 
 @pytest.fixture
