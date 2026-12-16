@@ -2009,6 +2009,160 @@ test('DJEN: monitorados pagina os três tipos e mostra o contador', async ({ pag
   }
 });
 
+test('DJEN: monitorados filtra no servidor pela URL e volta à primeira página', async ({ page }) => {
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const items = [
+    { tipo: 'parte', valor: 'MARIA SOUZA', parte: null },
+    { tipo: 'parte', valor: 'JOAO LIMA', parte: { id_parte: 7, nome: 'João Lima', ativo: true }, ativo: false },
+    { tipo: 'processo', valor: '00000010020268130001', automatico: true },
+    { tipo: 'processo', valor: '00000020020268130001' },
+  ].map((i, n) => ({ tribunais: [], ativo: true, automatico: false, unidade_id: 1, ultimo_sucesso: null, ...i, id: n + 1 }));
+  const pedidos = [];
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const url = route.request().url();
+    if (!url.includes('/logs')) pedidos.push(new URL(url).searchParams);
+    // O servidor filtra; os totais das abas de tipo não mudam.
+    const q = new URL(url).searchParams;
+    const filtrados = items.filter(i => i.tipo === q.get('tipo')
+      && (!q.get('ativo') || String(i.ativo) === q.get('ativo'))
+      && (!q.get('q') || i.valor.toLowerCase().includes(q.get('q').toLowerCase()))
+      && (!q.get('sem_parte') || !i.parte) && (!q.get('automatico') || i.automatico));
+    const data = url.includes('/logs') ? { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 }
+      : { ...paginaMonitor(items, url), items: filtrados, total: filtrados.length };
+    await route.fulfill({ json: { success: true, data } });
+  });
+  const lista = page.locator('section').filter({ hasText: 'Cada item usa a própria unidade' });
+  const tipos = page.getByRole('navigation', { name: 'Tipos monitorados' });
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte&page=2');
+  // Repete se a digitação chegar antes da hidratação (campo ainda sem handler).
+  await expect(async () => {
+    await page.getByLabel('Procurar').fill('maria');
+    await expect(page).toHaveURL(/aba=monitorados&tipo=parte&q=maria$/, { timeout: 2000 });
+  }).toPass();
+  expect(Object.fromEntries(pedidos.at(-1))).toEqual({ page: '1', tipo: 'parte', q: 'maria' });
+  await expect(lista.getByText('MARIA SOUZA', { exact: true })).toBeVisible();
+  await expect(lista.getByText('JOAO LIMA', { exact: true })).toHaveCount(0);
+  await expect(lista.getByText('1 de 2 itens · 1 ativos')).toBeVisible();
+  await expect(tipos.getByRole('link', { name: /^Nome da parte/ })).toContainText('2');
+
+  await page.getByLabel('Procurar').fill('');
+  await expect(page).toHaveURL(/aba=monitorados&tipo=parte$/);
+  await page.getByRole('combobox', { name: 'Situação' }).click();
+  await page.getByRole('option', { name: 'Pausado' }).click();
+  await expect(page).toHaveURL(/tipo=parte&ativo=false$/);
+  await expect(lista.getByText('JOAO LIMA', { exact: true })).toBeVisible();
+  await page.getByLabel('Sem parte').check();
+  await expect(page).toHaveURL(/ativo=false&sem_parte=1$/);
+  await expect(lista.getByText('Nenhum item com estes filtros.', { exact: true })).toBeVisible();
+  // O resumo é região de anúncio: o leitor de tela ouve a contagem e o vazio.
+  await expect(lista.getByRole('status')).toContainText('0 de 2 itens');
+  await expect(lista.getByRole('status')).toContainText('Nenhum item com estes filtros.');
+
+  // Trocar de tipo limpa os filtros; processos filtram pelo cadastro automático.
+  await tipos.getByRole('link', { name: /^Número do processo/ }).click();
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  await expect(page.getByRole('combobox', { name: 'Situação' })).toHaveText('Todos');
+  await expect(page.getByLabel('Sem parte')).toHaveCount(0);
+  await page.getByLabel('Cadastro automático').check();
+  await expect(page).toHaveURL(/tipo=processo&automatico=1$/);
+  await expect(lista.getByText('0000001-00.2026.8.13.0001', { exact: true })).toBeVisible();
+  await expect(lista.getByText('0000002-00.2026.8.13.0001', { exact: true })).toHaveCount(0);
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=oab');
+  await expect(page.getByLabel('Procurar')).toBeVisible();
+  await expect(page.getByLabel('Cadastro automático')).toHaveCount(0);
+});
+
+test('DJEN: filtros de monitorados somam mudanças rápidas, sobrevivem às ações e cabem em 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page, { user: { ...user, tenant: { sigla: 'ENS', djen_ativo: true } } });
+  const items = [
+    { tipo: 'parte', valor: 'MARIA SOUZA', parte: null },
+    { tipo: 'parte', valor: 'JOAO SILVA', parte: null, ativo: false },
+    { tipo: 'parte', valor: 'ANA SANTOS', parte: { id_parte: 7, nome: 'Ana Santos', ativo: true }, ativo: false },
+    { tipo: 'processo', valor: '00000010020268130001', automatico: true },
+  ].map((i, n) => ({ tribunais: [], ativo: true, automatico: false, unidade_id: 1, ultimo_sucesso: null, ...i, id: n + 1 }));
+  const pedidos = [];
+  let atraso = 0, tipoLento = null;
+  await page.route('**/api/djen/monitoramentos**', async route => {
+    const req = route.request(), url = req.url();
+    if (req.method() !== 'GET') return route.fulfill({ json: { success: true, data: null } });
+    if (url.includes('/logs'))
+      return route.fulfill({ json: { success: true, data: { items: [], total: 0, page: 1, per_page: 30, retencao_dias: 90 } } });
+    const q = new URL(url).searchParams;
+    pedidos.push(q);
+    const espera = q.get('tipo') === tipoLento ? 1200 : atraso;
+    if (espera) await new Promise(r => setTimeout(r, espera));
+    const filtrados = items.filter(i => i.tipo === q.get('tipo')
+      && (!q.get('ativo') || String(i.ativo) === q.get('ativo'))
+      && (!q.get('q') || i.valor.toLowerCase().includes(q.get('q').toLowerCase()))
+      && (!q.get('sem_parte') || !i.parte) && (!q.get('automatico') || i.automatico));
+    await route.fulfill({ json: { success: true, data: { ...paginaMonitor(items, url), items: filtrados, total: filtrados.length } } });
+  });
+  const lista = page.locator('section').filter({ hasText: 'Cada item usa a própria unidade' });
+  const tipos = page.getByRole('navigation', { name: 'Tipos monitorados' });
+  await page.goto('/djen/monitoramento?aba=monitorados&tipo=parte');
+  const procurar = page.getByLabel('Procurar');
+  await expect(async () => {
+    await procurar.fill('maria');
+    await expect(page).toHaveURL(/tipo=parte&q=maria$/, { timeout: 2000 });
+  }).toPass();
+  // Em 390 px o campo ocupa a linha e não se sobrepõe à Situação.
+  const [campo, situacao] = [await procurar.boundingBox(), await page.getByRole('combobox', { name: 'Situação' }).boundingBox()];
+  expect(campo.width).toBeGreaterThan(250);
+  expect(campo.y + campo.height).toBeLessThanOrEqual(situacao.y);
+
+  // Uma mudança feita com a anterior ainda carregando soma-se a ela.
+  atraso = 1200;
+  await procurar.fill('o');
+  await expect.poll(() => pedidos.at(-1).get('q')).toBe('o');
+  await page.getByRole('combobox', { name: 'Situação' }).click();
+  await page.getByRole('option', { name: 'Pausado' }).click();
+  await expect(page).toHaveURL(/tipo=parte&q=o&ativo=false$/);
+  await expect(lista.getByText('JOAO SILVA', { exact: true })).toBeVisible();
+  await expect(lista.getByText('ANA SANTOS', { exact: true })).toBeVisible();
+  await expect(lista.getByText('MARIA SOUZA', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Situação' })).toHaveText('Pausado');
+
+  // Ação na linha com filtro ainda carregando: a lista recarrega com todos os filtros.
+  const n = pedidos.length;
+  await page.getByLabel('Sem parte').check();
+  await expect.poll(() => pedidos.length).toBeGreaterThan(n);
+  await lista.getByRole('button', { name: 'Retomar' }).first().click();
+  await expect(page).toHaveURL(/tipo=parte&q=o&ativo=false&sem_parte=1$/);
+  await expect(page.getByLabel('Sem parte')).toBeChecked();
+  await expect(lista.getByText('ANA SANTOS', { exact: true })).toHaveCount(0);
+  await expect(lista.getByText('JOAO SILVA', { exact: true })).toBeVisible();
+  expect(Object.fromEntries(pedidos.at(-1))).toEqual({ page: '1', tipo: 'parte', q: 'o', ativo: 'false', sem_parte: '1' });
+
+  // Trocar de tipo com o filtro ainda carregando não deixa caixa marcada sem filtro.
+  atraso = 0;
+  await tipos.getByRole('link', { name: /^Número do processo/ }).click();
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  atraso = 1200;
+  await page.getByLabel('Cadastro automático').check();
+  await expect.poll(() => pedidos.at(-1).get('automatico')).toBe('1');
+  await tipos.getByRole('link', { name: /^Nome da parte/ }).click();
+  await expect(page).toHaveURL(/aba=monitorados&tipo=parte$/);
+  await expect(page.getByLabel('Sem parte')).not.toBeChecked();
+  await expect(procurar).toHaveValue('');
+  await expect(lista.getByText('MARIA SOUZA', { exact: true })).toBeVisible();
+
+  // Busca digitada e troca de tipo antes do debounce, com o tipo novo lento: a troca
+  // vence, e a busca vencida no meio dela não a cancela.
+  atraso = 0;
+  tipoLento = 'processo';
+  const antes = pedidos.length;
+  await procurar.fill('omega');
+  await tipos.getByRole('link', { name: /^Número do processo/ }).click();
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  await expect(procurar).toHaveValue('');
+  await expect(lista.getByText('0000001-00.2026.8.13.0001', { exact: true })).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/aba=monitorados&tipo=processo$/);
+  expect(pedidos.slice(antes).some(q => q.has('q'))).toBe(false);
+});
+
 async function rotaMonitoramento(page, { items = [], logs = [], buscar } = {}) {
   const calls = [];
   await page.route('**/api/djen/monitoramentos**', async route => {

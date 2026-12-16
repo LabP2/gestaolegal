@@ -99,9 +99,13 @@ class DjenMonitoramentoService(DjenMonitoramentoRepository):
         valor = filtros.get("valor") or None
         if valor is not None:
             tipo, valor = self.normalizar(dict(tipo=tipo, valor=valor))
+        sim = ("1", "true")
         self.reconciliar_processos()
         rows, total, contagem = self.monitores_visiveis(
-            RequestContext.get_unidades_visiveis(), tipo, ativo, page, per_page, valor
+            RequestContext.get_unidades_visiveis(), tipo, ativo, page, per_page, valor,
+            busca=(filtros.get("q") or "").strip(),
+            sem_parte=filtros.get("sem_parte") in sim,
+            automatico=filtros.get("automatico") in sim,
         )
         resultado = []
         tipos = ("oab", "parte", "processo")

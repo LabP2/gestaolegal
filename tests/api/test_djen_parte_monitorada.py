@@ -360,3 +360,59 @@ def test_sugestao_respeita_os_tribunais_do_monitor(client, auth_headers, djen, t
     assert r.status_code == 200, r.get_json()
     assert _item(client, auth_headers, 991031)["partes_sugeridas"] == []
     assert [p["id_parte"] for p in _item(client, auth_headers, 991032)["partes_sugeridas"]] == [sentinela["id"]]
+
+
+def test_filtros_da_aba_monitorados(client, auth_headers, djen):
+    """Texto (sem acento, caixa nem pontuação do CNJ), situação, "sem parte" e
+    "cadastro automático" filtram no servidor; os contadores das abas, não."""
+    from gestaolegal.database.tables import djen_monitoramentos
+
+    def pagina(**args):
+        return get_success_data(client.get(BASE, headers=auth_headers, query_string=args))
+
+    def valores(**args):
+        return sorted(i["valor"] for i in pagina(per_page=100, **args)["items"])
+
+    livre, ligado = _unico("FILTRO JOSE LIVRE"), _unico("FILTRO JOSE LIGADO")
+    for grafia in (livre, ligado):
+        r = client.post(BASE, headers=auth_headers, json={"tipo": "parte", "valor": grafia, "tribunais": ["TJMG"]})
+        assert r.status_code == 201, r.get_json()
+    ids = {m["valor"]: m["id"] for m in pagina(tipo="parte", q="filtro jose", per_page=100)["items"]}
+    banco = criar_parte(client, auth_headers, tipo="juridica", nome=_unico("Banco Filtro"))["parte"]
+    url = f"{BASE}/{ids[ligado]}"
+    assert client.patch(url, json={"id_parte": banco["id"]}, headers=auth_headers).status_code == 200
+    assert client.patch(url, json={"ativo": False}, headers=auth_headers).status_code == 200
+
+    assert valores(tipo="parte", q="  Filtro  José ") == sorted([livre, ligado])
+    assert valores(tipo="parte", q="filtro jose", ativo="true") == [livre]
+    assert valores(tipo="parte", q="filtro jose", ativo="false") == [ligado]
+    assert valores(tipo="parte", q="filtro jose", sem_parte="1") == [livre]
+    # Dígitos no meio de texto não viram busca só por número (nem perdem % e _).
+    numerado = _unico("FILTRO EMPRESA 123")
+    assert client.post(BASE, headers=auth_headers, json={"tipo": "parte", "valor": numerado, "tribunais": ["TJMG"]}).status_code == 201
+    assert valores(tipo="parte", q="filtro empresa 123") == [numerado]
+    for q in ("INEXISTENTE 123", "123%_", "100%_"):
+        assert valores(tipo="parte", q=q) == [], q
+
+    manual, auto = numero_cnj_novo(), numero_cnj_novo()
+    for numero in (manual, auto):
+        assert client.post(BASE, headers=auth_headers, json={"tipo": "processo", "valor": numero}).status_code == 201
+    session = db.get_session()
+    with sem_tenant("teste: monitor de cadastro automático"):
+        session.execute(update(djen_monitoramentos).where(djen_monitoramentos.c.valor == auto).values(automatico=True))
+        session.commit()
+    mascarado = f"{manual[:7]}-{manual[7:9]}.{manual[9:13]}"
+    assert valores(tipo="processo", q=mascarado) == [manual]
+    assert valores(tipo="processo", q=auto, automatico="1") == [auto]
+    assert valores(tipo="processo", q=manual, automatico="1") == []
+
+    for oab in ("987123/MG", "987123/SP"):
+        assert client.post(BASE, headers=auth_headers, json={"tipo": "oab", "valor": oab}).status_code == 201
+    assert valores(tipo="oab", q="987123/mg") == ["987123/MG"]
+    assert valores(tipo="oab", q="987.123") == ["987123/MG", "987123/SP"]
+    assert valores(tipo="oab", q="987123/%") == []
+
+    # Os contadores das abas de tipo não mudam com o filtro.
+    sem_filtro, filtrada = pagina(tipo="parte"), pagina(tipo="parte", q="filtro jose", sem_parte="1")
+    assert filtrada["total"] == 1
+    assert (filtrada["totais"], filtrada["ativos"]) == (sem_filtro["totais"], sem_filtro["ativos"])

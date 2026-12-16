@@ -6,8 +6,8 @@
 	import Abas from '#lib/components/abas.svelte';
 	import { api } from '#lib/api-client.ts';
 	import { definirUnidadeAtiva, soConsulta, TODAS, unidadeAtiva } from '#lib/stores/unidade.ts';
-	import { refreshAll } from '$app/navigation';
-	import { page } from '$app/state';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+	import { navigating, page } from '$app/state';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
@@ -57,7 +57,7 @@
 	// Trocar de aba ou de tipo volta à primeira página e limpa o que foi preenchido.
 	function urlCom(valores: Record<string, string>) {
 		const url = new URL(page.url.href);
-		for (const chave of ['page', 'valor', 'tribunal']) url.searchParams.delete(chave);
+		for (const chave of ['page', 'valor', 'tribunal', ...FILTROS]) url.searchParams.delete(chave);
 		for (const [chave, v] of Object.entries(valores)) url.searchParams.set(chave, v);
 		// Sem `aba`, "Todas as unidades" abre Monitorados; a busca pede uma unidade.
 		if (url.searchParams.get('aba') === 'buscar' && $unidadeAtiva !== TODAS)
@@ -248,7 +248,7 @@
 			toast.success(`${formatarCnj(r.valor)} passa a ser monitorado no DJEN`);
 			tentouMonitorar = false;
 			// A gravação já valeu: falha aqui é só da lista na tela.
-			await refreshAll().catch(() =>
+			await recarregar().catch(() =>
 				toast.error('Incluído, mas a lista não foi atualizada. Recarregue a página.')
 			);
 			return 'ok';
@@ -276,6 +276,47 @@
 		else if (t !== 'parte' || lista.length) erroValor = erroInclusao;
 	}
 	const itens = $derived(data.monitoramentos.items);
+	// Filtros da lista, no servidor e na URL; mudar um volta à primeira página.
+	const FILTROS = ['q', 'ativo', 'sem_parte', 'automatico'];
+	const filtrando = $derived(FILTROS.some((c) => page.url.searchParams.has(c)));
+	const SITUACOES = { todos: 'Todos', true: 'Ativo', false: 'Pausado' };
+	const daUrl = () =>
+		Object.fromEntries(FILTROS.map((c) => [c, page.url.searchParams.get(c) ?? '']));
+	// Os controles valem pelo estado local, não pela URL: uma mudança feita antes de a
+	// anterior carregar soma-se a ela em vez de partir da URL antiga.
+	let filtros = $state(daUrl());
+	let pendente: URL | null = null; // a URL pedida e ainda não carregada
+	afterNavigate((nav) => {
+		pendente = null;
+		if (nav.type !== 'goto') filtros = daUrl();
+	});
+	// Debounce da busca aqui, para poder cancelar: a busca que vence o prazo durante
+	// uma troca de tipo (link, voltar) não pode cancelar essa troca.
+	let espera: ReturnType<typeof setTimeout> | undefined;
+	beforeNavigate((nav) => {
+		if (nav.type !== 'goto') clearTimeout(espera);
+	});
+	const saindo = () => !!navigating.type && navigating.type !== 'goto';
+	function urlFiltrada() {
+		const url = new URL(pendente ?? page.url.href);
+		for (const c of FILTROS)
+			if (filtros[c].trim()) url.searchParams.set(c, filtros[c].trim());
+			else url.searchParams.delete(c);
+		return url;
+	}
+	function filtrar() {
+		clearTimeout(espera);
+		if (saindo()) return;
+		pendente = urlFiltrada();
+		pendente.searchParams.delete('page');
+		goto(pendente.pathname + pendente.search, { replace: true, reset: false });
+	}
+	// Recarrega a lista depois de uma ação, sem perder filtro ainda não carregado.
+	function recarregar() {
+		if (saindo()) return Promise.resolve(); // a página nova já vem atualizada
+		const url = urlFiltrada();
+		return goto(url.pathname + url.search, { replace: true, reset: false, refreshAll: true });
+	}
 	const totalAtivos = $derived(data.monitoramentos.ativos[tipo] ?? 0);
 	let loteDe = $state(new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA'));
 	let loteAte = $state(new Date().toLocaleDateString('en-CA'));
@@ -340,7 +381,7 @@
 					`${texto} ${falhas} item(ns) com falha ou consulta incompleta. Consulte os logs e tente novamente.`
 				);
 			else toast.success(texto);
-			await refreshAll();
+			await recarregar();
 		} catch (e) {
 			toast.error(mensagemDeErro(e, 'Não foi possível atualizar a lista após a busca'));
 		} finally {
@@ -357,7 +398,7 @@
 			await api.patch(`djen/monitoramentos/${item.id}`, { valor: novoNome });
 			toast.success('Nome atualizado. As publicações já capturadas ficam como estão.');
 			editando = null;
-			await refreshAll();
+			await recarregar();
 		} catch (e) {
 			toast.error(mensagemDeErro(e, 'Não foi possível editar o nome'));
 		} finally {
@@ -372,7 +413,7 @@
 			toast.success(
 				remover ? 'Monitoramento removido; publicações preservadas' : 'Monitoramento atualizado'
 			);
-			await refreshAll();
+			await recarregar();
 		} catch (e) {
 			toast.error(mensagemDeErro(e, 'Não foi possível atualizar'));
 		} finally {
@@ -714,10 +755,71 @@
 			</p>
 		</form>
 		<section class="space-y-3 rounded-lg border bg-card p-6">
+			<div class="flex flex-wrap items-end gap-3" role="search" aria-label="Filtrar monitorados">
+				<div class="min-w-full flex-1 sm:min-w-72">
+					<label for="filtro-busca" class="mb-1 block text-sm font-medium">Procurar</label>
+					<Input
+						id="filtro-busca"
+						type="search"
+						bind:value={filtros.q}
+						oninput={() => {
+							clearTimeout(espera);
+							espera = setTimeout(filtrar, 500);
+						}}
+						placeholder={tipo === 'parte'
+							? 'Nome monitorado'
+							: tipo === 'oab'
+								? 'Número da OAB'
+								: 'Número do processo, com ou sem pontuação'}
+					/>
+				</div>
+				<div>
+					<span class="mb-1 block text-sm font-medium">Situação</span>
+					<Select.Root
+						type="single"
+						bind:value={
+							() => filtros.ativo || 'todos',
+							(v: string) => {
+								filtros.ativo = v === 'todos' ? '' : v;
+								filtrar();
+							}
+						}
+					>
+						<Select.Trigger class="w-36" aria-label="Situação" id="filtro-situacao">
+							{SITUACOES[(filtros.ativo || 'todos') as keyof typeof SITUACOES] ?? 'Todos'}
+						</Select.Trigger>
+						<Select.Content>
+							{#each Object.entries(SITUACOES) as [id, nome] (id)}<Select.Item value={id}>
+									{nome}
+								</Select.Item>{/each}
+						</Select.Content>
+					</Select.Root>
+				</div>
+				{#key tipo}{#if tipo !== 'oab'}
+						{@const chave = tipo === 'parte' ? 'sem_parte' : 'automatico'}
+						<label class="flex h-9 items-center gap-2 text-sm">
+							<input
+								type="checkbox"
+								checked={filtros[chave] === '1'}
+								onchange={(e) => {
+									filtros[chave] = e.currentTarget.checked ? '1' : '';
+									filtrar();
+								}}
+							/>
+							{tipo === 'parte' ? 'Sem parte' : 'Cadastro automático'}
+						</label>
+					{/if}{/key}
+			</div>
 			<div class="flex flex-wrap items-end gap-3">
-				<span class="text-sm text-muted-foreground">
-					{data.monitoramentos.total}
-					{data.monitoramentos.total === 1 ? 'item' : 'itens'} · {totalAtivos} ativos
+				<!-- Região de anúncio: o leitor de tela ouve o resultado do filtro. -->
+				<span class="text-sm text-muted-foreground" role="status">
+					{data.monitoramentos.total}{filtrando
+						? ` de ${data.monitoramentos.totais[tipo] ?? 0}`
+						: ''}
+					{data.monitoramentos.total === 1 && !filtrando ? 'item' : 'itens'} · {totalAtivos} ativos
+					{#if filtrando && !data.monitoramentos.total}<span class="sr-only">
+							· Nenhum item com estes filtros.
+						</span>{/if}
 				</span>
 				<div class="flex flex-wrap items-end gap-2 sm:ml-auto">
 					{#if tipo !== 'processo'}<div>
@@ -824,7 +926,7 @@
 								grafia={item.valor}
 								parte={item.parte}
 								disabled={ocupado}
-								alterada={refreshAll}
+								alterada={recarregar}
 							/>{/if}
 						<Button
 							size="sm"
@@ -852,8 +954,9 @@
 						</Button>
 					</div>
 				</div>{:else}<p class="text-muted-foreground">
-					Nada monitorado deste tipo. Adicione acima ou use “Adicionar ao monitoramento” no
-					resultado de “Buscar agora”.
+					{filtrando
+						? 'Nenhum item com estes filtros.'
+						: 'Nada monitorado deste tipo. Adicione acima ou use “Adicionar ao monitoramento” no resultado de “Buscar agora”.'}
 				</p>{/each}
 			{#if data.monitoramentos.total > data.monitoramentos.per_page}<Paginacao
 					total={data.monitoramentos.total}
