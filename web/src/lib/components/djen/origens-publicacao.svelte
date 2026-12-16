@@ -28,7 +28,12 @@
 						? 'Trazida pelo monitoramento automático'
 						: 'Trazida por busca manual'}
 			>
-				{rotuloOrigem(origem)}{#if origem.estimada}<span class="ml-1 italic">(estimada)</span>{/if}
+				{#if origem.tipo === 'processo'}
+					<!-- Um só item do flex do Badge, para a quebra cair entre o rótulo e o número, nunca no hífen do CNJ. -->
+					<span>Processo <span class="whitespace-nowrap">{formatarCnj(origem.valor)}</span></span>
+				{:else}{rotuloOrigem(origem)}{/if}{#if origem.estimada}<span class="ml-1 italic">
+						(estimada)
+					</span>{/if}
 			</Badge>
 		{/each}
 	</div>

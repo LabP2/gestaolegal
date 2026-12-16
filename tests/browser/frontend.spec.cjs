@@ -933,17 +933,38 @@ test('DJEN: filtro Não analisado não derruba a página de publicações', asyn
 test('DJEN: etiqueta de origem longa quebra linha e não invade a coluna vizinha', async ({ page }) => {
   const state = await acervoSetup(page);
   const nome = 'MAGNÍFICO REITOR DA UNIVERSIDADE FEDERAL DE MINAS GERAIS';
-  state.items[0].origens = [{ tipo: 'nome', valor: nome, automatica: true }];
+  state.items[0].origens = [{ tipo: 'nome', valor: nome, automatica: true }, { tipo: 'processo', valor: '00000000020268130001', automatica: true }];
   state.items[0].partes = [`${nome} - UNIVERSIDADE FEDERAL DE MINAS GERAIS`];
-  for (const width of [1280, 1024, 390]) {
+  // Linhas de texto renderizadas, pela altura do nó de texto (não só a caixa da etiqueta).
+  // Linhas ocupadas por um trecho de texto dentro do elemento (todo o texto, se sem trecho).
+  const linhas = (el, trecho) => {
+    const r = document.createRange(), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    if (!trecho) r.selectNodeContents(el);
+    for (let n; trecho && (n = w.nextNode());) {
+      const i = n.data.indexOf(trecho);
+      if (i >= 0) { r.setStart(n, i); r.setEnd(n, i + trecho.length); break; }
+    }
+    return new Set([...r.getClientRects()].map(c => Math.round(c.top))).size;
+  };
+  const numero = '0000000-00.2026.8.13.0001';
+  for (const width of [1280, 1024, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/djen');
-    const etiqueta = page.getByLabel('Origem da publicação').first().getByText(`Nome: ${nome}`);
+    const origens = page.getByLabel('Origem da publicação').first();
+    const etiqueta = origens.getByText(`Nome: ${nome}`);
+    const processo = origens.locator('[data-slot=badge]', { hasText: `Processo ${numero}` });
     await expect(etiqueta).toBeVisible();
-    // A etiqueta cabe na própria célula, nas duas bordas, em desktop e no card estreito.
-    const [caixa, celula] = await etiqueta.evaluate(el => [el.getBoundingClientRect(), el.closest('td').getBoundingClientRect()].map(r => ({ left: r.left, right: r.right })));
-    expect(caixa.left, `largura ${width}`).toBeGreaterThanOrEqual(celula.left);
-    expect(caixa.right, `largura ${width}`).toBeLessThanOrEqual(celula.right);
+    await expect(processo).toBeVisible();
+    for (const el of [etiqueta, processo]) {
+      // A etiqueta cabe na própria célula, nas duas bordas, sem recortar texto por dentro.
+      const m = await el.evaluate(e => { const c = e.getBoundingClientRect(), td = e.closest('td').getBoundingClientRect(); return { left: c.left, right: c.right, tdLeft: td.left, tdRight: td.right, scroll: e.scrollWidth, client: e.clientWidth }; });
+      expect(m.left, `largura ${width}`).toBeGreaterThanOrEqual(m.tdLeft);
+      expect(m.right, `largura ${width}`).toBeLessThanOrEqual(m.tdRight);
+      expect(m.scroll, `largura ${width}`).toBeLessThanOrEqual(m.client);
+    }
+    // O nome longo quebra em mais de uma linha; o CNJ da etiqueta fica inteiro em uma.
+    expect(await etiqueta.evaluate(linhas), `largura ${width}`).toBeGreaterThan(1);
+    expect(await processo.evaluate(linhas, numero), `largura ${width}`).toBe(1);
   }
   expect(state.errors).toEqual([]);
 });
