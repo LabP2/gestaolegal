@@ -135,10 +135,6 @@ def _importacao(ids: Ids) -> dict[str, Any]:
     }
 
 
-def _nao_pertinentes(_: Ids) -> dict[str, Any]:
-    return {"nome": NOME_NAO_PERTINENTE, "de": "2026-11-01", "ate": "2026-11-05", "ids": [ID_DJEN_DAJ]}
-
-
 # As escritas do outro NPJ referenciam os próprios registros ("meu_*"). O
 # teste de referência cruzada troca esses ids pelos da DAJ.
 def _lembrete(ids: Ids) -> dict[str, Any]:
@@ -505,24 +501,14 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("PATCH", "/api/djen/monitoramentos/<int:id>"): Rota("id", {"id": "acervo"}, json=lambda _: {"ativo": False}),
     ("DELETE", "/api/djen/monitoramentos/<int:id>"): Rota("id", {"id": "acervo"}),
     ("POST", "/api/djen/monitoramentos/buscar"): Rota("escrita", json=lambda _: {"tipo": "oab", "valor": "123456/MG", "de": "2026-11-01", "ate": "2026-11-07"}),
-    ("GET", "/api/djen/contextos"): Rota("colecao"),
-    ("POST", "/api/djen/contextos/previa"): Rota("escrita", json=lambda _: {"nome": "Contexto próprio", "criterios": {}}),
-    ("DELETE", "/api/djen/contextos/<int:cid>"): Rota("id", {"cid": "contexto"}),
-    ("PUT", "/api/djen/contextos/<int:cid>"): Rota("id", {"cid": "contexto"}, json=lambda _: {"nome": "Contexto alterado", "versao": 1, "criterios": {}}),
-    ("POST", "/api/djen/contextos/<int:cid>/previa"): Rota("id", {"cid": "contexto"}, json=lambda _: {"criterios": {}}),
-    ("GET", "/api/djen/contextos/<int:cid>/treinos"): Rota("id", {"cid": "contexto"}),
-    ("POST", "/api/djen/contextos"): Rota("escrita", json=lambda _: {"nome":"Contexto próprio", "nomes":["Parte sintética"], "tribunais":[]}),
-    ("POST", "/api/djen/contextos/<int:cid>/classificar"): Rota("id", {"cid":"contexto"}, json=lambda _: {"ids":[ID_DJEN_DAJ], "rotulo":"relevante"}),
-    ("POST", "/api/djen/contextos/<int:cid>/desfazer"): Rota("id", {"cid": "contexto"}, json=lambda _: {"historico_id": 1}),
-    ("POST", "/api/djen/contextos/<int:cid>/treinar"): Rota("id", {"cid":"contexto"}, json=lambda _: {}),
     ("GET", "/api/djen/acervo"): Rota("colecao"),
+    # A DAJ tem treino, modelo e sugestão: nada aparece nem é usado no outro NPJ.
+    ("GET", "/api/djen/sugestao"): Rota("colecao"),
+    ("POST", "/api/djen/sugestao/treinar"): Rota("escrita", status=(202,)),
     ("GET", "/api/djen/acervo/<int:id>"): Rota("id", {"id": "acervo"}),
-    ("POST", "/api/djen/acervo/classificar"): Rota("escrita", json=lambda _: {"ids": [ID_DJEN_DAJ], "rotulo": "irrelevante"}),
     ("POST", "/api/djen/acervo/descartar"): Rota("escrita", json=lambda _: {"ids": [ID_DJEN_DAJ]}),
     # Importa uma publicação que o DJEN não devolve: nada a gravar.
     ("POST", "/api/djen/busca-parte/importar"): Rota("escrita", status=(400,), json=_importacao),
-    # Banco de exemplos: o mesmo id_djen do exemplo da DAJ, no outro NPJ.
-    ("POST", "/api/djen/busca-parte/nao-pertinentes"): Rota("escrita", json=_nao_pertinentes),
     ("GET", "/api/djen/exemplos/resumo"): Rota("colecao"),
     ("GET", "/api/djen/exemplos/exportar"): Rota("colecao", query="incluir_nao_revisadas=1"),
     # --- processos: lista geral e sem caso ---
@@ -869,8 +855,15 @@ def _criar_dados_da_daj(client: FlaskClient, h: dict[str, str]) -> Ids:
                 sigla_tribunal=MARCA, nome_orgao=f"{MARCA} vara", tipo_comunicacao=MARCA,
                 texto_html=f"<p>{MARCA} publicação</p>", texto_plano=f"{MARCA} publicação",
                 capturada_em=agora)).lastrowid
-            ids["contexto"] = session.execute(metadata.tables['djen_contextos'].insert().values(
-                tenant_id=TENANT_DAJ, unidade_id=UNIDADE_BH, nome=MARCA, nomes=[MARCA], tribunais=[], criado_em=agora)).lastrowid
+            treino = session.execute(metadata.tables['djen_sugestao_treinos'].insert().values(
+                tenant_id=TENANT_DAJ, unidade_id=UNIDADE_BH, token=MARCA[:36], motivo='manual', status='concluido',
+                etapa=MARCA, solicitado_em=agora, logs=[dict(mensagem=MARCA)], metricas=dict(marca=MARCA))).lastrowid
+            modelo = session.execute(metadata.tables['djen_sugestao_modelos'].insert().values(
+                tenant_id=TENANT_DAJ, unidade_id=UNIDADE_BH, treino_id=treino, criado_em=agora,
+                artefato=dict(marca=MARCA), metricas=dict(marca=MARCA))).lastrowid
+            session.execute(metadata.tables['djen_sugestoes'].insert().values(
+                tenant_id=TENANT_DAJ, unidade_id=UNIDADE_BH, id_publicacao=acervo_id, modelo_id=modelo,
+                score=0.9, calculada_em=agora))
             ids["acervo"] = acervo_id
             ids["publicacao"] = session.execute(metadata.tables['djen_comunicacoes'].insert().values(
                 tenant_id=TENANT_DAJ, id_publicacao=acervo_id, situacao='vinculada',

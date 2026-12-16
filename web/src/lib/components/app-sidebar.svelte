@@ -155,8 +155,8 @@
 					roles: ['admin', 'prof', 'orient']
 				},
 				{
-					title: 'Acervo para treino (experimental)',
-					url: '/djen/classificacao',
+					title: 'Sugestão de relevância',
+					url: '/djen/sugestao',
 					roles: ['admin', 'prof', 'orient']
 				}
 			]

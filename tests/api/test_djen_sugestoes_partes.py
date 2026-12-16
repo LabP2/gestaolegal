@@ -92,7 +92,7 @@ def test_sugestoes_nomes_variacoes_homonimos_e_unidade(client, auth_headers, lot
 def test_importar_sem_parte_cria_processo_e_reimportar_nao_duplica(
     client, auth_headers, lote
 ):
-    corpo = {"ids": [91002], "sem_parte": True, "contexto_ids": []}
+    corpo = {"ids": [91002], "sem_parte": True}
     resposta = client.post(
         "/api/djen/busca-parte/importar", headers=auth_headers, json=corpo
     )
@@ -121,7 +121,7 @@ def test_filtro_multiplos_tribunais_no_acervo_e_operacao(client, auth_headers, l
         ).values(sigla_tribunal="TRT3"))
         session.commit()
     resposta = client.post('/api/djen/busca-parte/importar', headers=auth_headers,
-                          json={'ids': [91001, 91002], 'sem_parte': True, 'contexto_ids': []})
+                          json={'ids': [91001, 91002], 'sem_parte': True})
     assert resposta.status_code == 200, resposta.json
     for rota in ['/api/djen/acervo', '/api/djen/publicacoes']:
         for query, esperado in [
@@ -159,7 +159,7 @@ def test_polo_filtra_a_mesma_parte_no_acervo_e_operacao(client, auth_headers, lo
             djen_publicacoes.c.id_djen.in_([91001, 91002]),
         )).all())
     r = client.post('/api/djen/busca-parte/importar', headers=auth_headers,
-                    json={'ids': [91001, 91002], 'sem_parte': True, 'contexto_ids': []})
+                    json={'ids': [91001, 91002], 'sem_parte': True})
     assert r.status_code == 200, r.json
     for rota in ['/api/djen/acervo', '/api/djen/publicacoes']:
         for query, ids in [
@@ -182,7 +182,7 @@ def _importar(client, h, **corpo):
     return client.post(
         "/api/djen/busca-parte/importar",
         headers=h,
-        json={"ids": [91002], "contexto_ids": [], **corpo},
+        json={"ids": [91002], **corpo},
     )
 
 
@@ -305,7 +305,7 @@ def test_publicacao_de_processo_existente_importa_sem_parte(client, auth_headers
     # 91001 é de processo já cadastrado: o lote manda sem parte e sem `sem_parte`.
     r = client.post(
         "/api/djen/busca-parte/importar", headers=auth_headers,
-        json={"ids": [91001], "contexto_ids": []},
+        json={"ids": [91001]},
     )
     assert r.status_code == 200, r.json
     assert get_success_data(r)["processos_criados"] == []

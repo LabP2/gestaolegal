@@ -1,7 +1,11 @@
-"""Fila de treino e inferência limitada por lote. Não consulta a API do DJEN.
+"""Worker da sugestão de relevância do DJEN. Não consulta a API do DJEN.
 
-Cada execução usa um subprocesso com prazo de 10 min (treino) / 60 s (inferência).
-Pedidos sobrevivem a reinícios; execuções abandonadas viram erro após 15 min.
+docs/plano-djen-sugestao-relevancia.md, seção 6. A cada ciclo, por NPJ:
+expira execuções presas (15 min), pontua lotes de publicações novas de cada
+unidade com modelo ativo (subprocesso de até 60 s), avalia o gatilho do
+treino automático e, por fim, executa no máximo um treino da fila
+(subprocesso de até 10 min). Um treino longo atrasa as sugestões das outras
+unidades em minutos. Pedidos sobrevivem a reinícios.
 """
 
 import argparse
@@ -9,77 +13,65 @@ import logging
 import subprocess
 import sys
 import time
-from datetime import timedelta
 
 logger = logging.getLogger(__name__)
 
 
-def executar_item(app, tenant, cid, unidade, token=None):
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
+def executar_item(app, tenant, unidade, treino=None, token=None):
+    from gestaolegal.services.djen_sugestao_service import DjenSugestaoService
     from gestaolegal.utils.request_context import contexto_tenant
 
     with app.test_request_context(), contexto_tenant(tenant):
-        servico = DjenContextoService()
-        if token:
-            return servico.executar_treino(cid, unidade, token)
-        return servico.processar_previsoes(cid, unidade)
+        servico = DjenSugestaoService()
+        if treino:
+            return servico.executar_treino(treino, token)
+        return servico.processar_previsoes(unidade)
+
+
+def _comando(tenant, unidade, treino=None, token=None):
+    comando = [sys.executable, "-m", "scripts.processar_djen_modelos", "--tenant", str(tenant), "--unidade", str(unidade)]
+    if treino:
+        comando += ["--treino", str(treino), "--token", token]
+    return comando
 
 
 def ciclo(app, executar=subprocess.run):
     from gestaolegal.repositories.tenant_repository import TenantRepository
-    from gestaolegal.services.djen_contexto_service import DjenContextoService
+    from gestaolegal.services.djen_sugestao_service import DjenSugestaoService
     from gestaolegal.utils.request_context import contexto_tenant, sem_tenant
-    from gestaolegal.utils.tempo import agora_utc
 
     with app.test_request_context(), sem_tenant("worker de modelos: NPJs habilitados"):
-        tenants = TenantRepository().listar_para_djen()
+        tenants = [x.id for x in TenantRepository().listar_para_djen() if x.ativo and x.djen_ativo]
+    fila = None
     for tenant in tenants:
-        if not tenant.ativo or not tenant.djen_ativo:
-            continue
-        with app.test_request_context(), contexto_tenant(tenant.id):
-            contextos = DjenContextoService().contextos_do_worker()
-        for ctx in contextos:
-            cid, unidade, token = ctx["id"], ctx["unidade_id"], ctx["treino_token"]
-            if ctx["treino_status"] == "executando":
-                if ctx["treino_iniciado_em"] < agora_utc() - timedelta(minutes=15):
-                    with app.test_request_context(), contexto_tenant(tenant.id):
-                        DjenContextoService().falhar_treino(
-                            cid,
-                            token,
-                            "Execução interrompida. Solicite o treino novamente.",
-                        )
-                continue
-            comando = [
-                sys.executable,
-                "-m",
-                "scripts.processar_djen_modelos",
-                "--tenant",
-                str(tenant.id),
-                "--contexto",
-                str(cid),
-                "--unidade",
-                str(unidade),
-            ]
-            treino = ctx["treino_status"] == "na_fila"
-            if treino:
-                comando += ["--token", token]
-            else:
-                with app.test_request_context(), contexto_tenant(tenant.id):
-                    s = DjenContextoService()
-                    modelo = s.ultimo_modelo(cid)
-                    if not modelo or not s.lote_previsoes(cid, modelo["id"], limite=1):
-                        continue
+        with app.test_request_context(), contexto_tenant(tenant):
+            servico = DjenSugestaoService()
+            servico.expirar()
+            unidades = servico.unidades_do_tenant()
+            pontuar = [u for u in unidades if (m := servico.modelo_ativo(u)) and servico.candidatas(u, m["id"], limite=1)]
+        for unidade in pontuar:
             try:
-                executar(comando, check=True, timeout=600 if treino else 60)
+                executar(_comando(tenant, unidade), check=True, timeout=60)
             except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
-                logger.exception("Worker de modelos: falha no contexto %s", cid)
-                if treino:
-                    with app.test_request_context(), contexto_tenant(tenant.id):
-                        DjenContextoService().falhar_treino(
-                            cid,
-                            token,
-                            "Treino interrompido ou excedeu o limite de 10 minutos. Solicite novamente.",
-                        )
+                logger.exception("Worker de modelos: falha ao pontuar a unidade %s do NPJ %s", unidade, tenant)
+        with app.test_request_context(), contexto_tenant(tenant):
+            servico = DjenSugestaoService()
+            for unidade in unidades:
+                servico.avaliar_gatilho(unidade)
+            if fila is None and (proximo := servico.proximo_na_fila()):
+                fila = (tenant, dict(proximo))
+    if fila is None:
+        return
+    tenant, item = fila
+    try:
+        executar(_comando(tenant, item["unidade_id"], item["id"], item["token"]), check=True, timeout=600)
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+        logger.exception("Worker de modelos: treino %s interrompido", item["id"])
+        with app.test_request_context(), contexto_tenant(tenant):
+            DjenSugestaoService().finalizar(
+                item["id"], item["token"], "erro",
+                "Treino interrompido ou acima de 10 minutos. Solicite novamente.", erro="Treino interrompido",
+            )
 
 
 def main():
@@ -87,15 +79,15 @@ def main():
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--tenant", type=int)
-    parser.add_argument("--contexto", type=int)
     parser.add_argument("--unidade", type=int)
+    parser.add_argument("--treino", type=int)
     parser.add_argument("--token")
     args = parser.parse_args()
     app = create_app()
     if args.tenant is not None:
-        if args.contexto is None or args.unidade is None:
-            parser.error("--contexto e --unidade são obrigatórios")
-        executar_item(app, args.tenant, args.contexto, args.unidade, args.token)
+        if args.unidade is None or bool(args.treino) != bool(args.token):
+            parser.error("--unidade é obrigatório; --treino exige --token")
+        executar_item(app, args.tenant, args.unidade, args.treino, args.token)
         return
     while True:
         try:

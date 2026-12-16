@@ -1,4 +1,4 @@
-"""Acervo e classificação: decisões persistentes, importação e isolamento."""
+"""Acervo e rótulos da operação: decisões persistentes, importação e isolamento."""
 
 import json
 from urllib.parse import parse_qs, urlparse
@@ -41,12 +41,29 @@ def rotulos():
     return {pubs[c["id_publicacao"]]: c["rotulo"] for c in _linhas(djen_classificacoes)}
 
 
-def classificar(client, headers, ids, rotulo):
-    return client.post(
-        "/api/djen/acervo/classificar",
-        json={"ids": ids, "rotulo": rotulo},
-        headers=headers,
-    )
+def descartar(client, headers, ids):
+    return client.post("/api/djen/acervo/descartar", json={"ids": ids}, headers=headers)
+
+
+def importar(client, headers, ids):
+    return client.post("/api/djen/busca-parte/importar", json={"ids": ids}, headers=headers)
+
+
+def rotular_legado(ids, rotulo):
+    """Rótulo da antiga tela de classificação (origem `classificacao`), que
+    ainda existe no banco: a rota saiu, então o teste grava direto."""
+    from gestaolegal.repositories.djen_acervo_repository import DjenAcervoRepository
+
+    # Fora de request, cada get_session() é uma sessão nova: usa a do repositório.
+    with contexto_tenant(TENANT_DAJ):
+        pubs = {p["id_djen"]: p["id"] for p in _linhas(djen_publicacoes, tenant_id=TENANT_DAJ)}
+        repo = DjenAcervoRepository()
+        try:
+            for i in ids:
+                assert repo.classificar(pubs[i], rotulo, "classificacao", None)
+            repo.session.commit()
+        finally:
+            repo.session.close()
 
 
 @pytest.fixture
@@ -75,15 +92,14 @@ def test_busca_salva_tudo_sem_importar(client, auth_headers, lote):
     assert all("texto_html" not in i and "texto_plano" not in i for i in dados["items"])
 
 
-def test_classifica_sem_vincular_e_reconsulta_preserva(client, auth_headers, lote):
-    assert classificar(client, auth_headers, [91001], "relevante").status_code == 200
-    assert classificar(client, auth_headers, [91002], "irrelevante").status_code == 200
+def test_descarte_e_reconsulta_preserva(client, auth_headers, lote):
+    assert descartar(client, auth_headers, [91001, 91002]).status_code == 200
     historico = _linhas(djen_classificacao_historico)
     assert buscar(client, auth_headers).status_code == 200
-    assert rotulos() == {91001: "relevante", 91002: "irrelevante"}
+    assert rotulos() == {91001: "irrelevante", 91002: "irrelevante"}
     assert len(_linhas(djen_publicacoes)) == 2
-    assert len(_linhas(djen_comunicacoes)) == 1
-    assert _linhas(djen_comunicacoes)[0]["situacao"] == "vinculada"
+    # 91001 tem processo cadastrado, mas a reconsulta não desfaz o descarte.
+    assert [x["situacao"] for x in _linhas(djen_comunicacoes)] == ["descartada", "descartada"]
     assert _linhas(djen_classificacao_historico) == historico
     assert len(_linhas(djen_consultas)) == 2
 
@@ -126,7 +142,7 @@ def test_importacao_reutiliza_conteudo_sem_escrever_no_acervo(
     if descartada:
         resposta = client.post(
             "/api/djen/acervo/descartar",
-            json={"ids": [91001, 91002], "contexto_ids": []},
+            json={"ids": [91001, 91002]},
             headers=auth_headers,
         )
         assert resposta.status_code == 200, resposta.json
@@ -161,7 +177,7 @@ def test_importacao_reutiliza_conteudo_sem_escrever_no_acervo(
         for tentativa in range(2):
             resposta = client.post(
                 "/api/djen/busca-parte/importar",
-                json={"ids": [91001, 91002], "sem_parte": True, "contexto_ids": []},
+                json={"ids": [91001, 91002], "sem_parte": True},
                 headers=auth_headers,
             )
             assert resposta.status_code == 200, resposta.json
@@ -188,7 +204,7 @@ def test_importacao_lote_rejeita_comunicacao_de_outra_unidade(client, auth_heade
 
     resposta = client.post(
         "/api/djen/busca-parte/importar",
-        json={"ids": [91002], "sem_parte": True, "contexto_ids": []},
+        json={"ids": [91002], "sem_parte": True},
         headers=auth_headers,
     )
     assert resposta.status_code == 200, resposta.json
@@ -205,7 +221,7 @@ def test_importacao_lote_rejeita_comunicacao_de_outra_unidade(client, auth_heade
     anteriores = _linhas(djen_comunicacoes)
     resposta = client.post(
         "/api/djen/busca-parte/importar",
-        json={"ids": [91001, 91002], "sem_parte": True, "contexto_ids": []},
+        json={"ids": [91001, 91002], "sem_parte": True},
         headers=auth_headers,
     )
     assert resposta.status_code == 400, resposta.json
@@ -221,7 +237,6 @@ def test_importacao_consultas_por_lote_e_bloqueio_por_processo(
     from sqlalchemy import event, update
     from gestaolegal.database.session import get_session
     from gestaolegal.repositories.processo_repository import ProcessoRepository
-    from gestaolegal.database.tables import djen_publicacao_contextos
 
     # Duas publicações do mesmo processo devem compartilhar o bloqueio.
     with contexto_tenant(TENANT_DAJ):
@@ -239,7 +254,7 @@ def test_importacao_consultas_por_lote_e_bloqueio_por_processo(
         return bloquear(repo, pid)
 
     monkeypatch.setattr(ProcessoRepository, "bloquear", contar_bloqueio)
-    consultas = {"classificacoes": 0, "contextos": 0}
+    consultas = {"classificacoes": 0}
     engine = get_session().get_bind()
 
     def contar_consultas(conn, cursor, statement, parameters, context, executemany):
@@ -249,20 +264,18 @@ def test_importacao_consultas_por_lote_e_bloqueio_por_processo(
         for tabela in comando.get_final_froms():
             if tabela is djen_classificacoes:
                 consultas["classificacoes"] += 1
-            if tabela is djen_publicacao_contextos:
-                consultas["contextos"] += 1
 
     event.listen(engine, "before_cursor_execute", contar_consultas)
     try:
         # Requisições distintas precisam adquirir novamente o bloqueio.
         for ids in lotes:
             r = client.post("/api/djen/busca-parte/importar", headers=auth_headers,
-                json={"ids": ids, "contexto_ids": []})
+                json={"ids": ids})
             assert r.status_code == 200, r.json
     finally:
         event.remove(engine, "before_cursor_execute", contar_consultas)
     assert bloqueios == [lote["id"]] * len(lotes)
-    assert consultas == {"classificacoes": len(lotes), "contextos": 0}
+    assert consultas == {"classificacoes": len(lotes)}
     assert len(_linhas(eventos, origem="djen")) == 2
 
 
@@ -293,59 +306,50 @@ def test_descartar_preserva_apos_reconsulta_e_pode_importar(client, auth_headers
     assert _linhas(djen_comunicacoes)[0]["situacao"] == "vinculada"
 
 
-def test_treino_nao_desfaz_importacao(client, auth_headers, lote):
-    assert (
-        client.post(
-            "/api/djen/busca-parte/importar",
-            json={"ids": [91001]},
-            headers=auth_headers,
-        ).status_code
-        == 200
-    )
-    assert classificar(client, auth_headers, [91001], "irrelevante").status_code == 200
-    assert buscar(client, auth_headers).status_code == 200
-    assert rotulos()[91001] == "irrelevante"
+@pytest.mark.parametrize(
+    "rota,corpo",
+    [
+        ("/api/djen/acervo/classificar", {"ids": [91001], "rotulo": "irrelevante"}),
+        ("/api/djen/busca-parte/nao-pertinentes", {"ids": [91001]}),
+    ],
+)
+def test_rotas_de_classificacao_removidas_nao_gravam(client, auth_headers, lote, rota, corpo):
+    assert importar(client, auth_headers, [91001]).status_code == 200
+    historico = _linhas(djen_classificacao_historico)
+    assert client.post(rota, json=corpo, headers=auth_headers).status_code in (404, 405)
+    assert rotulos() == {91001: "relevante", 91002: "nao_classificado"}
+    assert _linhas(djen_classificacao_historico) == historico
     assert _linhas(djen_comunicacoes)[0]["situacao"] == "vinculada"
 
 
-def test_limpar_rotulo_mantem_historico(client, auth_headers, lote):
-    assert classificar(client, auth_headers, [91001], "irrelevante").status_code == 200
-    assert (
-        classificar(client, auth_headers, [91001], "nao_classificado").status_code
-        == 200
-    )
+def test_decisao_mais_recente_vence_e_mantem_historico(client, auth_headers, lote):
+    assert descartar(client, auth_headers, [91001]).status_code == 200
+    assert importar(client, auth_headers, [91001]).status_code == 200
     pid = _linhas(djen_publicacoes, id_djen=91001)[0]["id"]
     r = client.get(f"/api/djen/acervo/{pid}", headers=auth_headers)
     assert r.status_code == 200, r.json
     d = get_success_data(r)
-    assert d["rotulo"] == "nao_classificado"
-    assert d["situacao"] == "nao_importada"
-    assert d["comunicacao_id"] is None
-    assert d["id_processo"] is None
-    assert d["id_caso"] is None
-    assert len(d["historico"]) == 2
+    assert d["rotulo"] == "relevante"
+    assert d["situacao"] == "vinculada"
+    assert d["comunicacao_id"] is not None
+    # Do mais recente para o mais antigo; o descarte fica registrado.
+    assert [x["origem"] for x in d["historico"]] == ["busca_parte", "vinculo_manual", "descarte"]
+    assert [x["rotulo"] for x in d["historico"]] == ["relevante", "relevante", "irrelevante"]
     assert "<script" not in d["texto_plano"]
     assert "texto_html" not in d
     assert d["link"] == "https://tribunal.exemplo.invalid/documento/91001"
     assert d["link_certidao"].endswith("/api/v1/comunicacao/hashficticio91001/certidao")
 
 
-@pytest.mark.parametrize(
-    "ids,rotulo",
-    [
-        ([], "relevante"),
-        ([True], "relevante"),
-        ([91001], "invalido"),
-        ([91001, 99999], "relevante"),
-    ],
-)
-def test_validacao_lote_atomico(client, auth_headers, lote, ids, rotulo):
-    assert classificar(client, auth_headers, ids, rotulo).status_code == 400
+@pytest.mark.parametrize("ids", [[], [True], [91001, 99999]])
+def test_validacao_lote_atomico(client, auth_headers, lote, ids):
+    assert descartar(client, auth_headers, ids).status_code == 400
     assert all(x == "nao_classificado" for x in rotulos().values())
+    assert _linhas(djen_comunicacoes) == []
 
 
 def test_filtros_paginacao(client, auth_headers, lote):
-    assert classificar(client, auth_headers, [91001], "relevante").status_code == 200
+    assert importar(client, auth_headers, [91001]).status_code == 200
     r = client.get("/api/djen/acervo?rotulo=relevante&per_page=1", headers=auth_headers)
     assert r.status_code == 200, r.json
     assert get_success_data(r)["total"] == 1
@@ -363,14 +367,14 @@ def test_isolamento_npjs(client, app, auth_headers, headers_outro, lote):
     assert (
         client.get(f"/api/djen/acervo/{pid}", headers=headers_outro).status_code == 404
     )
-    assert classificar(client, headers_outro, [91001], "relevante").status_code == 400
+    assert descartar(client, headers_outro, [91001]).status_code == 400
     assert (
         get_success_data(client.get("/api/djen/acervo", headers=headers_outro))["total"]
         == 0
     )
     assert buscar(client, headers_outro).status_code == 200
     assert len(_linhas(djen_publicacoes, id_djen=91001)) == 2
-    assert classificar(client, headers_outro, [91001], "irrelevante").status_code == 200
+    assert descartar(client, headers_outro, [91001]).status_code == 200
     assert (
         get_success_data(client.get(f"/api/djen/acervo/{pid}", headers=auth_headers))[
             "rotulo"
@@ -380,12 +384,12 @@ def test_isolamento_npjs(client, app, auth_headers, headers_outro, lote):
 
 
 def test_exportacao_so_classificados(client, auth_headers, lote):
-    assert classificar(client, auth_headers, [91001], "irrelevante").status_code == 200
+    assert descartar(client, auth_headers, [91001]).status_code == 200
     r = client.get("/api/djen/exemplos/exportar", headers=auth_headers)
     assert r.status_code == 200, r.data
     linhas = [json.loads(x) for x in r.data.decode().splitlines()]
     assert len(linhas) == 1 and linhas[0]["rotulo"] == "irrelevante"
-    assert linhas[0]["origem"] == "classificacao"
+    assert linhas[0]["origem"] == "descarte"
 
 
 def test_retencao_preserva_acervo(client, app, auth_headers, lote):
@@ -424,7 +428,8 @@ def test_unidade_nao_acessa_resultado_da_outra(client, auth_headers_nl, lote):
         client.get(f"/api/djen/acervo/{pid}", headers=auth_headers_nl).status_code
         == 404
     )
-    assert classificar(client, auth_headers_nl, [91001], "relevante").status_code == 400
+    assert descartar(client, auth_headers_nl, [91001]).status_code == 400
+    assert _linhas(djen_comunicacoes) == []
     assert (
         get_success_data(client.get("/api/djen/acervo", headers=auth_headers_nl))[
             "total"
@@ -452,7 +457,7 @@ def test_descarte_em_lote_nao_altera_vinculada(client, auth_headers, lote):
 def test_rotina_vincula_sem_alterar_classificacao_humana(
     client, app, auth_headers, lote, transporte
 ):
-    assert classificar(client, auth_headers, [91001], "irrelevante").status_code == 200
+    rotular_legado([91001], "irrelevante")
     transporte.por_processo[lote["numero_cnj"]] = [item_djen(91001, lote["numero_cnj"])]
     r = client.post(f"/api/processos/{lote['id']}/djen/buscar", headers=auth_headers)
     assert r.status_code == 200, r.json
@@ -532,3 +537,31 @@ def test_situacao_operacional_separa_pendente_de_nao_importada(client, auth_head
         assert [i['id_djen'] for i in dados['items']] == ids
     # A revisão operacional não altera avaliações de relevância.
     assert rotulos() == {91001: 'nao_classificado', 91002: 'nao_classificado'}
+
+
+def test_variacoes_de_nome_no_acervo_respeitam_polo_sem_duplicar(client, auth_headers, lote):
+    from sqlalchemy import update
+
+    from gestaolegal.database.session import get_session
+
+    with contexto_tenant(TENANT_DAJ):
+        session = get_session()
+        for id_djen, nome in [(91001, "UFX"), (91002, "Universidade Federal Ficticia")]:
+            session.execute(update(djen_publicacoes).where(
+                djen_publicacoes.c.tenant_id == TENANT_DAJ, djen_publicacoes.c.id_djen == id_djen
+            ).values(destinatarios=[dict(nome=nome, polo="P"), dict(nome="Outra parte", polo="A")]))
+        session.commit()
+    filtros = {"nome_parte": "UFX", "nomes": ["Universidade Federal Ficticia", "UFX"], "polo": "P"}
+    acervo = get_success_data(client.get("/api/djen/acervo", headers=auth_headers, query_string=filtros))
+    assert acervo["total"] == 2
+    assert len(acervo["items"]) == 2  # variações sobrepostas não duplicam linhas
+    filtros["polo"] = "A"
+    assert get_success_data(client.get("/api/djen/acervo", headers=auth_headers, query_string=filtros))["total"] == 0
+    filtros["polo"] = "P"
+    filtros["tribunal"] = "TRF6"
+    assert get_success_data(client.get("/api/djen/acervo", headers=auth_headers, query_string=filtros))["total"] == 0
+
+
+def test_variacoes_de_nome_no_acervo_tem_limite(client, auth_headers, lote):
+    resposta = client.get("/api/djen/acervo", headers=auth_headers, query_string={"nomes": ["Universidade"] * 21})
+    assert resposta.status_code == 400

@@ -189,8 +189,7 @@
 			de: resultado!.de,
 			ate: resultado!.ate,
 			tribunal: resultado!.tribunais,
-			ids,
-			contexto_ids: []
+			ids
 		};
 	}
 

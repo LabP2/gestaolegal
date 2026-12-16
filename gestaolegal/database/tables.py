@@ -8,6 +8,7 @@ from sqlalchemy import (
     Computed,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -1201,101 +1202,75 @@ processo_etiquetas = Table(
 )
 
 
-djen_contextos = Table(
-    'djen_contextos', metadata,
-    Column('id', Integer, primary_key=True),
-    Column('nome', String(150), nullable=False),
-    Column('descricao', Text),
-    Column('criterios', JSON),
-    Column('versao', Integer, nullable=False, server_default='1'),
-    Column('avaliacoes_versao', Integer, nullable=False, server_default='0'),
-    Column('revisoes', JSON),
-    Column('nomes', JSON, nullable=False),
-    Column('tribunais', JSON, nullable=False),
-    Column('criado_em', DateTime, nullable=False),
-    Column('treino_status', String(20), nullable=False, server_default='ocioso'),
-    Column('treino_token', String(36)),
-    Column('treino_erro', String(500)),
-    Column('treino_solicitado_em', DateTime),
-    Column('treino_iniciado_em', DateTime),
-    Column('treino_finalizado_em', DateTime),
-    coluna_unidade(), coluna_tenant(),
-    unica_tenant_id('djen_contextos'),
-    fk_tenant('djen_contextos', 'unidade_id', 'unidades'),
-)
-djen_modelos = Table(
-    'djen_modelos', metadata,
-    Column('id', Integer, primary_key=True),
-    Column('contexto_id', Integer, nullable=False),
-    Column('criado_em', DateTime, nullable=False),
-    Column('artefato', JSON, nullable=False),
-    Column('metricas', JSON, nullable=False),
-    coluna_tenant(), unica_tenant_id('djen_modelos'),
-    fk_tenant('djen_modelos', 'contexto_id', 'djen_contextos'),
-)
-djen_publicacao_contextos = Table(
-    'djen_publicacao_contextos', metadata,
-    Column('id', Integer, primary_key=True),
-    Column('id_publicacao', Integer, nullable=False),
-    Column('contexto_id', Integer, nullable=False),
-    Column('ativo', Boolean, nullable=False, server_default='1'),
-    Column('rotulo', String(20), nullable=False),
-    Column('origem', String(30), nullable=False),
-    Column('id_rotulado_por', Integer, nullable=True),
-    Column('rotulado_em', DateTime, nullable=True),
-    Column('modelo_id', Integer, nullable=True),
-    Column('sugestao', String(20), nullable=True),
-    Column('probabilidade', String(24), nullable=True),
-    coluna_tenant(), unica_tenant_id('djen_publicacao_contextos'),
-    UniqueConstraint('tenant_id', 'id_publicacao', 'contexto_id', name='uq_djen_pub_contexto'),
-    Index('ix_djen_contexto_rotulo', 'tenant_id', 'contexto_id', 'rotulo'),
-    CheckConstraint("rotulo IN ('relevante','irrelevante','nao_classificado')", name='ck_djen_ctx_rotulo'),
-    fk_tenant('djen_publicacao_contextos', 'id_publicacao', 'djen_publicacoes'),
-    fk_tenant('djen_publicacao_contextos', 'contexto_id', 'djen_contextos'),
-    fk_tenant('djen_publicacao_contextos', 'id_rotulado_por', 'usuarios'),
-    fk_tenant('djen_publicacao_contextos', 'modelo_id', 'djen_modelos'),
-)
-djen_contexto_historico = Table(
-    'djen_contexto_historico', metadata,
-    Column('id', Integer, primary_key=True),
-    Column('relacao_id', Integer, nullable=False),
-    Column('rotulo_anterior', String(20), nullable=False),
-    Column('rotulo', String(20), nullable=False),
-    Column('origem', String(30), nullable=False),
-    Column('id_rotulado_por', Integer, nullable=True),
-    Column('rotulado_em', DateTime, nullable=False),
-    Column('modelo_id', Integer, nullable=True),
-    Column('sugestao', String(20), nullable=True),
-    # Estado da relação antes da mudança; permite reverter sem inferir a origem.
-    Column('origem_anterior', String(30), nullable=True),
-    Column('id_rotulado_por_anterior', Integer, nullable=True),
-    Column('rotulado_em_anterior', DateTime, nullable=True),
+# Sugestão de relevância do DJEN (docs/plano-djen-sugestao-relevancia.md).
+# Um modelo por unidade; os rótulos vêm de `djen_classificacoes` (operação).
+# Uma linha por pedido de treino, que também é a fila do worker. `ativo` vale
+# True enquanto o pedido está na fila ou executando e NULL ao terminar: a
+# única (tenant, unidade, ativo) impede dois treinos ativos na mesma unidade.
+djen_sugestao_treinos = Table(
+    "djen_sugestao_treinos",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("token", String(36), nullable=False),
+    Column("ativo", Boolean, nullable=True),
+    Column("motivo", String(12), nullable=False),  # automatico | manual
+    Column("id_solicitado_por", Integer, nullable=True),
+    # na_fila | executando | concluido | insuficiente | erro
+    Column("status", String(15), nullable=False),
+    Column("etapa", String(80), nullable=False),
+    Column("etapas_concluidas", Integer, nullable=False, server_default="0"),
+    Column("solicitado_em", DateTime, nullable=False),
+    Column("iniciado_em", DateTime, nullable=True),
+    Column("finalizado_em", DateTime, nullable=True),
+    # Maior id de djen_classificacao_historico lido no início: base do gatilho.
+    Column("corte_historico_id", Integer, nullable=True),
+    Column("logs", JSON, nullable=False),
+    Column("metricas", JSON, nullable=True),
+    # Recorte reprodutível do treino; nunca sai pela API.
+    Column("manifesto", JSON, nullable=True),
+    Column("erro", String(500), nullable=True),
+    coluna_unidade(),
     coluna_tenant(),
-    fk_tenant('djen_contexto_historico', 'relacao_id', 'djen_publicacao_contextos'),
-    fk_tenant('djen_contexto_historico', 'id_rotulado_por', 'usuarios'),
-    fk_tenant('djen_contexto_historico', 'modelo_id', 'djen_modelos'),
+    unica_tenant_id("djen_sugestao_treinos"),
+    UniqueConstraint("tenant_id", "token", name="uq_djen_sug_treino_token"),
+    UniqueConstraint("tenant_id", "unidade_id", "ativo", name="uq_djen_sug_treino_ativo"),
+    Index("ix_djen_sug_treino_unidade", "tenant_id", "unidade_id", "id"),
+    fk_tenant("djen_sugestao_treinos", "unidade_id", "unidades"),
+    fk_tenant("djen_sugestao_treinos", "id_solicitado_por", "usuarios"),
 )
 
-# Uma linha por pedido; logs e métricas pertencem à execução, não ao estado atual da tela.
-djen_treinos = Table(
-    'djen_treinos', metadata,
-    Column('id', Integer, primary_key=True),
-    Column('contexto_id', Integer, nullable=False),
-    Column('token', String(36), nullable=False),
-    Column('status', String(20), nullable=False),
-    Column('etapa', String(80), nullable=False),
-    Column('etapas_concluidas', Integer, nullable=False, server_default='0'),
-    Column('solicitado_em', DateTime, nullable=False),
-    Column('iniciado_em', DateTime),
-    Column('finalizado_em', DateTime),
-    Column('contexto_snapshot', JSON, nullable=False),
-    Column('logs', JSON, nullable=False),
-    Column('metricas', JSON),
-    Column('modelo_id', Integer),
-    Column('erro', String(500)),
-    coluna_tenant(), unica_tenant_id('djen_treinos'),
-    UniqueConstraint('tenant_id', 'token', name='uq_djen_treino_token'),
-    Index('ix_djen_treino_contexto', 'tenant_id', 'contexto_id', 'id'),
-    fk_tenant('djen_treinos', 'contexto_id', 'djen_contextos'),
-    fk_tenant('djen_treinos', 'modelo_id', 'djen_modelos'),
+# O modelo ativo da unidade é o de maior id.
+djen_sugestao_modelos = Table(
+    "djen_sugestao_modelos",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("treino_id", Integer, nullable=False),
+    Column("criado_em", DateTime, nullable=False),
+    Column("artefato", JSON, nullable=False),  # JSON, nunca pickle
+    Column("metricas", JSON, nullable=False),
+    coluna_unidade(),
+    coluna_tenant(),
+    unica_tenant_id("djen_sugestao_modelos"),
+    Index("ix_djen_sug_modelo_unidade", "tenant_id", "unidade_id", "id"),
+    fk_tenant("djen_sugestao_modelos", "unidade_id", "unidades"),
+    fk_tenant("djen_sugestao_modelos", "treino_id", "djen_sugestao_treinos"),
+)
+
+# Uma sugestão por publicação e unidade. Score nulo: sem texto ("sem sugestão").
+djen_sugestoes = Table(
+    "djen_sugestoes",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("id_publicacao", Integer, nullable=False),
+    Column("modelo_id", Integer, nullable=False),
+    Column("score", Float, nullable=True),
+    Column("texto_hash", String(64), nullable=True),
+    Column("calculada_em", DateTime, nullable=False),
+    coluna_unidade(),
+    coluna_tenant(),
+    UniqueConstraint("tenant_id", "unidade_id", "id_publicacao", name="uq_djen_sugestao_publicacao"),
+    Index("ix_djen_sugestao_ordem", "tenant_id", "unidade_id", "modelo_id", "score"),
+    fk_tenant("djen_sugestoes", "id_publicacao", "djen_publicacoes"),
+    fk_tenant("djen_sugestoes", "unidade_id", "unidades"),
+    fk_tenant("djen_sugestoes", "modelo_id", "djen_sugestao_modelos"),
 )

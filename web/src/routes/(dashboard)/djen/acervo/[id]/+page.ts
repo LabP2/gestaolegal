@@ -11,7 +11,7 @@ export const load: PageLoad = async ({ params, fetch, url }) => {
 		const publicacao = await api.get<AcervoDetalhe>(`djen/acervo/${params.id}`, {}, fetch);
 		const destino = url.searchParams.get('voltar') || '/djen';
 		// Only local list routes: query parameters must never become an open redirect.
-		const voltar = /^\/djen(?:\/classificacao)?(?:\?[^#]*)?$/.test(destino) ? destino : '/djen';
+		const voltar = /^\/djen(?:\?[^#]*)?$/.test(destino) ? destino : '/djen';
 		return { publicacao, voltar };
 	} catch (err) {
 		if (err instanceof ApiException) error(err.statusCode || 404, err.message);
