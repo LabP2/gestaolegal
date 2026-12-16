@@ -103,14 +103,6 @@
 						</span>
 					</td>
 					<td class="order-5 min-w-0 lg:max-w-56 lg:p-3">
-						{#if item.sugestao}<Badge
-								variant="outline"
-								class="mb-1 font-normal"
-								title="Sugestão do modelo da unidade. Ela erra; a decisão é de quem lê."
-							>
-								Sugestão: {item.sugestao === 'interessa' ? 'interessa' : 'não interessa'}
-							</Badge>{/if}
-
 						<Button
 							variant="ghost"
 							size="sm"
@@ -135,6 +127,13 @@
 						>
 							{situacoes[item.situacao] ?? item.situacao}
 						</Badge>
+						{#if item.sugestao}<Badge
+								variant="outline"
+								class="mt-1 flex w-fit border-dashed font-normal text-muted-foreground"
+								title="Sugestão do modelo da unidade. Ela erra; a decisão é de quem lê."
+							>
+								Sugestão: {item.sugestao === 'interessa' ? 'interessa' : 'não interessa'}
+							</Badge>{/if}
 					</td>
 					<td class="order-6 text-right lg:p-3">
 						<div class="flex items-center justify-end gap-1">
