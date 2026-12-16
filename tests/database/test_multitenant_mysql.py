@@ -522,6 +522,19 @@ def test_sugestao_migration_e_fk_de_tenant(mysql_descartavel):
         assert conn.execute(text('SELECT rotulo FROM djen_classificacoes WHERE id_publicacao=:p'), {'p': pid}).scalar_one() == 'relevante'
     command.upgrade(cfg, 'head')
     assert _schema(engine) == depois
+    # Queda logo depois do CREATE TABLE da fila, antes dos CREATE INDEX: a
+    # retomada cria os índices que faltam.
+    from sqlalchemy.schema import CreateTable
+    from gestaolegal.database.tables import metadata
+    import importlib
+    migration = importlib.import_module('migrations.versions.f3a5b7c9d1e2_djen_sugestao_relevancia')
+    command.downgrade(cfg, 'd6e7f8a9b0c1')
+    with engine.begin() as conn:
+        for nome in migration.ANTIGAS:
+            conn.execute(text(f'DROP TABLE {nome}'))
+        conn.execute(CreateTable(metadata.tables['djen_sugestao_treinos']))
+    command.upgrade(cfg, 'head')
+    assert _schema(engine) == depois
 
 
 def test_sugestao_funcional_e_concorrencia_mysql(mysql_descartavel, monkeypatch, tmp_path):
@@ -594,11 +607,95 @@ def test_sugestao_funcional_e_concorrencia_mysql(mysql_descartavel, monkeypatch,
     # ON DUPLICATE KEY: só modelo mais novo troca a sugestão gravada.
     with app.test_request_context(), contexto_tenant(1):
         s = DjenSugestaoService()
-        assert s.gravar_sugestoes(uid, resultado['id'], [dict(id_publicacao=nova, score=0.0, texto_hash='x')]) == 1
+        from gestaolegal.repositories.djen_sugestao_repository import hash_texto
+        texto_nova = 'intimacao audiencia conciliacao prazo nova'
+        assert s.gravar_sugestoes(uid, resultado['id'], [dict(id_publicacao=nova, score=0.0, texto_hash=hash_texto(texto_nova))]) == 1
     acervo = client.get('/api/djen/acervo', headers=h, query_string={'sugestao': 'interessa'}).json['data']
     assert [x['id'] for x in acervo['items']] == [nova] and acervo['items'][0]['sugestao'] == 'interessa'
     dados = client.get('/api/djen/sugestao', headers=h).json['data']
     assert dados['modelo']['id'] == resultado['id'] and dados['treinos'][0]['status'] == 'concluido'
+
+
+def test_sugestao_corridas_com_decisao_e_recaptura_mysql(mysql_descartavel, monkeypatch):
+    """O lote da inferência lê candidatas; outra conexão decide uma e recaptura
+    o texto de outra antes da gravação. No REPEATABLE READ o retrato do lote
+    não vê nada disso: a gravação precisa ler com bloqueio."""
+    import threading
+    from datetime import date
+    from sqlalchemy.orm import Session
+    from scripts.seed_database import seed_database
+    from gestaolegal.repositories.djen_acervo_repository import DjenAcervoRepository
+    from gestaolegal.repositories.djen_sugestao_repository import DjenSugestaoRepository, hash_texto
+    from gestaolegal.utils.request_context import contexto_tenant
+    engine, cfg = mysql_descartavel
+    command.upgrade(cfg, 'head')
+    seed_database(engine, senha='123456', tenants=('daj-ufmg',))
+    antigo, novo = 'texto antigo sintetico', 'texto novo sintetico'
+    with engine.begin() as conn:
+        uid = conn.execute(text('SELECT id FROM unidades WHERE tenant_id=1 ORDER BY id LIMIT 1')).scalar_one()
+        tid = conn.execute(text("INSERT INTO djen_sugestao_treinos (tenant_id,unidade_id,token,motivo,status,etapa,solicitado_em,logs) VALUES (1,:u,'t','manual','concluido','Concluído',NOW(),'[]')"), {'u': uid}).lastrowid
+        mid = conn.execute(text("INSERT INTO djen_sugestao_modelos (tenant_id,unidade_id,treino_id,criado_em,artefato,metricas) VALUES (1,:u,:t,NOW(),'{}','{}')"), {'u': uid, 't': tid}).lastrowid
+        pids = []
+        for i in range(4):
+            pid = conn.execute(text("INSERT INTO djen_publicacoes (tenant_id,id_djen,numero_processo,data_disponibilizacao,capturada_em,texto_plano) VALUES (1,:i,:cnj,'2026-12-01',NOW(),:t)"), {'i': 880100 + i, 'cnj': f'{i + 1:020d}', 't': antigo}).lastrowid
+            pids.append(pid)
+            conn.execute(text("INSERT INTO djen_publicacao_origens (tenant_id,unidade_id,id_publicacao,tipo,valor,automatica,estimada,registrada_em) VALUES (1,:u,:p,'nome','Parte Sintetica',1,0,NOW())"), {'u': uid, 'p': pid})
+        # A quarta já tem comunicação pendente na unidade: elegível até alguém decidir.
+        conn.execute(text("INSERT INTO djen_comunicacoes (tenant_id,unidade_id,id_publicacao,situacao) VALUES (1,:u,:p,'pendente')"), {'u': uid, 'p': pids[3]})
+    def contar(pid):
+        with engine.connect() as conn:
+            return conn.execute(text('SELECT COUNT(*) FROM djen_sugestoes WHERE id_publicacao=:p'), {'p': pid}).scalar_one()
+    lote = lambda ps, t=antigo: [dict(id_publicacao=p, score=.9, texto_hash=hash_texto(t)) for p in ps]  # noqa: E731
+    with contexto_tenant(1), Session(engine) as session:
+        repo = object.__new__(DjenSugestaoRepository)
+        repo.session = session
+        repo.modelo_ativo(uid)  # abre o retrato, como no worker
+        assert len(repo.candidatas(uid, mid)) == 4
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO djen_comunicacoes (tenant_id,unidade_id,id_publicacao,situacao) VALUES (1,:u,:p,'descartada')"), {'u': uid, 'p': pids[0]})
+            conn.execute(text("UPDATE djen_publicacoes SET texto_plano=:t WHERE id=:p"), {'t': novo, 'p': pids[1]})
+            conn.execute(text("DELETE FROM djen_sugestoes WHERE id_publicacao=:p"), {'p': pids[1]})
+        assert repo.gravar_sugestoes(uid, mid, lote(pids[:3])) == 1
+        assert (contar(pids[0]), contar(pids[1]), contar(pids[2])) == (0, 0, 1)
+        # Recapturada: volta à fila e o mesmo modelo grava sobre o texto novo.
+        assert pids[1] in [x['id'] for x in repo.candidatas(uid, mid)]
+        assert repo.gravar_sugestoes(uid, mid, lote([pids[1]], novo)) == 1
+        session.commit()
+
+        # Decisão ainda sem commit: a gravação espera por ela e não grava.
+        decisao = engine.connect()
+        trans = decisao.begin()
+        decisao.execute(text("UPDATE djen_comunicacoes SET situacao='descartada' WHERE id_publicacao=:p"), {'p': pids[3]})
+        gravadas = []
+
+        def gravar():
+            with contexto_tenant(1):
+                gravadas.append(repo.gravar_sugestoes(uid, mid, lote([pids[3]])))
+        fio = threading.Thread(target=gravar)
+        fio.start()
+        fio.join(1.5)
+        assert fio.is_alive()  # bloqueada pela decisão em curso
+        trans.commit()
+        decisao.close()
+        fio.join(30)
+        assert gravadas == [0] and contar(pids[3]) == 0
+
+        # Mesmo modelo, texto trocado sem passar pela recaptura: ON DUPLICATE
+        # KEY troca score, hash e horário juntos.
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE djen_publicacoes SET texto_plano='terceiro texto' WHERE id=:p"), {'p': pids[2]})
+        assert repo.gravar_sugestoes(uid, mid, [dict(id_publicacao=pids[2], score=.1, texto_hash=hash_texto('terceiro texto'))]) == 1
+        with engine.connect() as conn:
+            assert conn.execute(text('SELECT score, texto_hash FROM djen_sugestoes WHERE id_publicacao=:p'), {'p': pids[2]}).one() == (.1, hash_texto('terceiro texto'))
+
+        # Recaptura de publicação decidida preserva a sugestão histórica.
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO djen_comunicacoes (tenant_id,unidade_id,id_publicacao,situacao) VALUES (1,:u,:p,'vinculada')"), {'u': uid, 'p': pids[2]})
+        monkeypatch.setattr('gestaolegal.repositories.repository.get_session', lambda: session)
+        for i in (1, 2):
+            DjenAcervoRepository().guardar(dict(id_djen=880100 + i, numero_processo=f'{i + 1:020d}', data_disponibilizacao=date(2026, 12, 1), texto_plano='recapturado'))
+        session.commit()
+        assert (contar(pids[1]), contar(pids[2])) == (0, 1)
 
 
 def test_filtro_polo_mysql_mesmo_destinatario(mysql_descartavel):

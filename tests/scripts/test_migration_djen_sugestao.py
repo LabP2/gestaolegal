@@ -72,8 +72,13 @@ def test_upgrade_idempotente_e_downgrade_sem_tocar_classificacoes(capsys):
         # Falha no meio do upgrade (DDL do MySQL não volta): a nova execução continua.
         conn.exec_driver_sql("DROP TABLE djen_contexto_historico")
         conn.exec_driver_sql("DROP TABLE djen_publicacao_contextos")
-        metadata.tables["djen_sugestao_treinos"].create(conn)
+        # Queda logo depois do CREATE TABLE, antes dos CREATE INDEX separados.
+        conn.execute(CreateTable(metadata.tables["djen_sugestao_treinos"]))
         _rodar(conn, "upgrade")
         assert not _tabelas(conn) & set(migration.ANTIGAS)
         assert set(migration.NOVAS) <= _tabelas(conn)
+        for nome in migration.NOVAS:
+            assert {i.name for i in metadata.tables[nome].indexes} <= {
+                i["name"] for i in sa.inspect(conn).get_indexes(nome)
+            }
         assert conn.exec_driver_sql("SELECT rotulo, origem FROM djen_classificacoes").one() == ("relevante", "busca_parte")

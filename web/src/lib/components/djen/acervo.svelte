@@ -625,7 +625,10 @@
 	<AlertDialog.Root bind:open={confirmarDescarte}>
 		<AlertDialog.Content>
 			<AlertDialog.Header>
-				<AlertDialog.Title>Descartar {quantidadeSelecionada} publicações?</AlertDialog.Title>
+				<AlertDialog.Title>
+					Descartar {quantidadeSelecionada}
+					{quantidadeSelecionada === 1 ? 'publicação' : 'publicações'}?
+				</AlertDialog.Title>
 				<AlertDialog.Description>
 					Você filtrou pela sugestão do modelo, que erra: publicações que interessam podem estar
 					entre elas. Cada descarte ensina o modelo no próximo treino.

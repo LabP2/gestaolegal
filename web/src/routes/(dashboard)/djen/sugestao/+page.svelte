@@ -121,22 +121,24 @@
 		{#if s.faltam.length}
 			<div class="space-y-2">
 				<p class="text-sm">Para treinar, ainda faltam exemplos:</p>
-				<table class="w-full max-w-xl text-sm">
-					<thead>
-						<tr class="border-b text-left">
-							<th class="py-1 font-medium">Item</th>
-							<th class="py-1 text-right font-medium">Hoje</th>
-							<th class="py-1 text-right font-medium">Mínimo</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each s.faltam as f}<tr class="border-b">
-								<td class="py-1">{f.descricao}</td>
-								<td class="py-1 text-right">{f.atual}</td>
-								<td class="py-1 text-right">{f.minimo}</td>
-							</tr>{/each}
-					</tbody>
-				</table>
+				<div class="overflow-x-auto">
+					<table class="w-full max-w-xl text-sm">
+						<thead>
+							<tr class="border-b text-left">
+								<th class="py-1 font-medium">Item</th>
+								<th class="py-1 text-right font-medium">Hoje</th>
+								<th class="py-1 text-right font-medium">Mínimo</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each s.faltam as f}<tr class="border-b">
+									<td class="py-1">{f.descricao}</td>
+									<td class="py-1 text-right">{f.atual}</td>
+									<td class="py-1 text-right">{f.minimo}</td>
+								</tr>{/each}
+						</tbody>
+					</table>
+				</div>
 				<p class="text-xs text-muted-foreground">
 					Contagem aproximada por nome e OAB; o treino confere a regra completa.
 				</p>
@@ -251,27 +253,29 @@
 
 			<div class="space-y-2">
 				<h3 class="font-medium">Acertos e erros</h3>
-				<table class="w-full max-w-2xl text-sm">
-					<thead>
-						<tr class="border-b text-left">
-							<th class="py-1 font-medium">Rótulo na operação</th>
-							<th class="py-1 font-medium">Sugerida <em>interessa</em></th>
-							<th class="py-1 font-medium">Sugerida <em>não interessa</em></th>
-						</tr>
-					</thead>
-					<tbody>
-						<tr class="border-b">
-							<th scope="row" class="py-1 text-left font-normal"><em>interessa</em></th>
-							<td class="py-1">{principal.vp} acertos</td>
-							<td class="py-1">{principal.fn} falsos negativos</td>
-						</tr>
-						<tr class="border-b">
-							<th scope="row" class="py-1 text-left font-normal"><em>não interessa</em></th>
-							<td class="py-1">{principal.fp} falsos positivos (uma leitura a mais)</td>
-							<td class="py-1">{principal.vn} acertos</td>
-						</tr>
-					</tbody>
-				</table>
+				<div class="overflow-x-auto">
+					<table class="w-full max-w-2xl text-sm">
+						<thead>
+							<tr class="border-b text-left">
+								<th class="py-1 font-medium">Rótulo na operação</th>
+								<th class="py-1 font-medium">Sugerida <em>interessa</em></th>
+								<th class="py-1 font-medium">Sugerida <em>não interessa</em></th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr class="border-b">
+								<th scope="row" class="py-1 text-left font-normal"><em>interessa</em></th>
+								<td class="py-1">{principal.vp} acertos</td>
+								<td class="py-1">{principal.fn} falsos negativos</td>
+							</tr>
+							<tr class="border-b">
+								<th scope="row" class="py-1 text-left font-normal"><em>não interessa</em></th>
+								<td class="py-1">{principal.fp} falsos positivos (uma leitura a mais)</td>
+								<td class="py-1">{principal.vn} acertos</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
 				<p class="text-sm text-muted-foreground">
 					Uma publicação que interessa e foi sugerida como <em>não interessa</em> vai para o fim da
 					fila se você ordenar pela sugestão, e some se você filtrar por
@@ -294,28 +298,30 @@
 
 			<div class="space-y-2">
 				<h3 class="font-medium">Detalhes por grupo</h3>
-				<table class="w-full max-w-3xl text-sm">
-					<thead>
-						<tr class="border-b text-left">
-							<th class="py-1 font-medium">Grupo</th>
-							<th class="py-1 text-right font-medium">Exemplos</th>
-							<th class="py-1 text-right font-medium">Precisão</th>
-							<th class="py-1 text-right font-medium">Cobertura</th>
-							<th class="py-1 font-medium"><span class="sr-only">Observação</span></th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each grupos.filter(([, g]) => g?.n) as [nome, g]}<tr class="border-b">
-								<td class="py-1">{nome}</td>
-								<td class="py-1 text-right">{g.n}</td>
-								<td class="py-1 text-right">{fracao(g.precisao)}</td>
-								<td class="py-1 text-right">{fracao(g.cobertura)}</td>
-								<td class="py-1 pl-2 text-xs text-muted-foreground">
-									{g.poucos ? 'poucos exemplos, só indicativo' : ''}
-								</td>
-							</tr>{/each}
-					</tbody>
-				</table>
+				<div class="overflow-x-auto">
+					<table class="w-full max-w-3xl text-sm">
+						<thead>
+							<tr class="border-b text-left">
+								<th class="py-1 font-medium">Grupo</th>
+								<th class="py-1 text-right font-medium">Exemplos</th>
+								<th class="py-1 text-right font-medium">Precisão</th>
+								<th class="py-1 text-right font-medium">Cobertura</th>
+								<th class="py-1 font-medium"><span class="sr-only">Observação</span></th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each grupos.filter(([, g]) => g?.n) as [nome, g]}<tr class="border-b">
+									<td class="py-1">{nome}</td>
+									<td class="py-1 text-right">{g.n}</td>
+									<td class="py-1 text-right">{fracao(g.precisao)}</td>
+									<td class="py-1 text-right">{fracao(g.cobertura)}</td>
+									<td class="py-1 pl-2 text-xs text-muted-foreground">
+										{g.poucos ? 'poucos exemplos, só indicativo' : ''}
+									</td>
+								</tr>{/each}
+						</tbody>
+					</table>
+				</div>
 				<p class="text-xs text-muted-foreground">
 					Vínculos automáticos treinam com o mesmo peso, mas ficam fora dos números principais.
 				</p>
@@ -387,7 +393,7 @@
 										Faltaram: {t.metricas.insuficiente.faltam
 											.map((f) => `${f.descricao} (${f.atual} de ${f.minimo})`)
 											.join('; ')}.
-									{:else if t.status === 'erro'}
+									{:else if t.status === 'erro' || t.status === 'insuficiente'}
 										{t.logs.at(-1)?.mensagem ?? t.erro}
 									{/if}
 								</td>

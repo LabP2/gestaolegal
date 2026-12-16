@@ -8,6 +8,7 @@ import logging
 import platform
 import random
 from collections import Counter
+from datetime import datetime
 
 from gestaolegal.exceptions import ValidationException
 from gestaolegal.repositories.djen_sugestao_repository import (
@@ -15,6 +16,7 @@ from gestaolegal.repositories.djen_sugestao_repository import (
     ORIGENS_HUMANAS,
     ORIGENS_TREINO,
     DjenSugestaoRepository,
+    hash_do_texto,
     hash_texto,
 )
 from gestaolegal.utils.cnj import normalizar_cnj
@@ -34,6 +36,11 @@ PARAMETROS = dict(
     dobras=DOBRAS, limiar=LIMIAR,
 )
 ETAPAS = 6
+
+
+def _iso(dados):
+    """Datas em ISO para a tela; o jsonify do Flask as mandaria no formato HTTP."""
+    return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in dados.items()} if dados else dados
 
 
 class Insuficiente(Exception):
@@ -105,33 +112,46 @@ def preparar_exemplos(retrato):
             excluidos["texto_repetido"] += 1
             continue
         unicos.append(x)
-    # Um processo não passa de 10% dos exemplos: amostra só os automáticos.
+    # Um processo não passa de 10% da base final: o teto acompanha o total que
+    # sobra a cada corte, e só automáticos saem (humanos ficam sempre).
     total = len(unicos)
-    teto = max(1, int(total * FATIA_MAXIMA))
     por_grupo = Counter(x["grupo"] for x in unicos)
+    humanos = Counter(x["grupo"] for x in unicos if x["humana"])
     maior_antes = max(por_grupo.values(), default=0)
+    manter = dict(por_grupo)
+    while True:
+        teto = max(1, int(sum(manter.values()) * FATIA_MAXIMA))
+        novo = {g: min(n, max(teto, humanos[g])) for g, n in por_grupo.items()}
+        if novo == manter:
+            break
+        manter = novo
     sorteio = random.Random(42)
     retirar = set()
-    for grupo, n in por_grupo.items():
-        if n <= teto:
-            continue
-        automaticos = sorted(x["id"] for x in unicos if x["grupo"] == grupo and not x["humana"])
-        sobra = max(0, n - teto)
-        retirar.update(sorteio.sample(automaticos, min(sobra, len(automaticos))))
+    for grupo in sorted(por_grupo):
+        sobra = por_grupo[grupo] - manter[grupo]
+        if sobra:
+            automaticos = sorted(x["id"] for x in unicos if x["grupo"] == grupo and not x["humana"])
+            retirar.update(sorteio.sample(automaticos, sobra))
     exemplos = sorted((x for x in unicos if x["id"] not in retirar), key=lambda x: x["id"])
     if retirar:
         excluidos["limite_por_processo"] += len(retirar)
-    maior_depois = max(Counter(x["grupo"] for x in exemplos).values(), default=0)
+    maior_depois = max(manter.values(), default=0)
     fatias = dict(
         maior_processo_antes=round(maior_antes / total, 3) if total else 0,
         maior_processo_depois=round(maior_depois / len(exemplos), 3) if exemplos else 0,
+        # Processos que passam do teto só com decisões de pessoas (não se cortam).
+        acima_do_teto_por_humanos=sum(1 for g in manter if manter[g] > teto),
     )
     return exemplos, dict(excluidos), fatias
 
 
+NOME_OAB = ("nome", "oab", "nome+oab")
+
+
 def contagens(exemplos):
     classes = Counter(x["rotulo"] for x in exemplos)
-    humanos = Counter(x["rotulo"] for x in exemplos if x["humana"])
+    # Os mínimos de decisões de pessoas valem para a população da nota principal.
+    humanos = Counter(x["rotulo"] for x in exemplos if x["humana"] and x["via"] in NOME_OAB)
     processos_classe = {k: len({x["grupo"] for x in exemplos if x["rotulo"] == k}) for k in ("relevante", "irrelevante")}
     return dict(
         exemplos=len(exemplos),
@@ -151,8 +171,8 @@ def faltas(cont):
         ("processos", "processos distintos", cont["processos"], MINIMOS["processos"]),
         ("processos_interessa", "processos com interessa", cont["processos_interessa"], MINIMOS["processos_por_classe"]),
         ("processos_nao_interessa", "processos com não interessa", cont["processos_nao_interessa"], MINIMOS["processos_por_classe"]),
-        ("humanos_interessa", "decisões de pessoas com interessa", cont["humanos_interessa"], MINIMOS["humanos_por_classe"]),
-        ("humanos_nao_interessa", "decisões de pessoas com não interessa", cont["humanos_nao_interessa"], MINIMOS["humanos_por_classe"]),
+        ("humanos_interessa", "decisões de pessoas com interessa (por nome ou OAB)", cont["humanos_interessa"], MINIMOS["humanos_por_classe"]),
+        ("humanos_nao_interessa", "decisões de pessoas com não interessa (por nome ou OAB)", cont["humanos_nao_interessa"], MINIMOS["humanos_por_classe"]),
     ]
     return [dict(chave=k, descricao=d, atual=a, minimo=mn) for k, d, a, mn in itens if a < mn]
 
@@ -181,14 +201,13 @@ def medidas(itens):
     return dict(
         n=n, interessa=vp + fn, nao_interessa=fp + vn, vp=vp, fp=fp, fn=fn, vn=vn,
         precisao=dict(acertos=vp, de=vp + fp), cobertura=dict(acertos=vp, de=vp + fn),
-        poucos=n < POUCOS,
+        poucos=min(vp + fp, vp + fn) < POUCOS,
     )
 
 
 def _grupos_de_medida(exemplos, previsto):
     pares = lambda filtro: [(x["rotulo"] == "relevante", previsto[i]) for i, x in enumerate(exemplos) if filtro(x)]  # noqa: E731
-    nome_oab = ("nome", "oab", "nome+oab")
-    principal = pares(lambda x: x["humana"] and x["via"] in nome_oab)
+    principal = pares(lambda x: x["humana"] and x["via"] in NOME_OAB)
     prevalencia = dict(interessa=sum(r for r, _ in principal), de=len(principal))
     return dict(
         principal=medidas(principal),
@@ -196,7 +215,7 @@ def _grupos_de_medida(exemplos, previsto):
             precisao=dict(acertos=prevalencia["interessa"], de=prevalencia["de"]),
             cobertura=dict(acertos=prevalencia["interessa"], de=prevalencia["interessa"]),
         ),
-        automatico=medidas(pares(lambda x: not x["humana"] and x["via"] in nome_oab)),
+        automatico=medidas(pares(lambda x: not x["humana"] and x["via"] in NOME_OAB)),
         processo_cita_nome=medidas(pares(lambda x: x["via"] == "processo_cita_nome")),
         por_via={v: medidas(pares(lambda x, v=v: x["via"] == v)) for v in ("nome", "oab", "nome+oab", "processo_cita_nome")},
         por_origem={o: medidas(pares(lambda x, o=o: x["origem"] == o)) for o in ORIGENS_TREINO},
@@ -215,10 +234,10 @@ def validacao_cruzada(exemplos):
     grupos = [x["grupo"] for x in exemplos]
     cv = StratifiedGroupKFold(n_splits=DOBRAS, shuffle=True, random_state=42)
     dobras = [0] * len(exemplos)
-    for k, (_, teste) in enumerate(cv.split(textos, y, grupos)):
-        for i in teste:
-            dobras[i] = k
     try:
+        for k, (_, teste) in enumerate(cv.split(textos, y, grupos)):
+            for i in teste:
+                dobras[i] = k
         scores = cross_val_predict(pipeline(), textos, y, groups=grupos, cv=cv, method="predict_proba")[:, 1]
     except ValueError as exc:
         raise Insuficiente(
@@ -235,11 +254,17 @@ def teste_por_data(exemplos):
     datas = sorted({x["data"] for x in exemplos}, reverse=True)
     acumulado, corte = 0, None
     por_data = Counter(x["data"] for x in exemplos)
+    # As datas mais recentes, inteiras, até 20% dos exemplos (nunca acima).
     for d in datas:
+        if acumulado + por_data[d] > total * 0.2:
+            break
         acumulado += por_data[d]
         corte = d
-        if acumulado >= total * 0.2:
-            break
+    if corte is None:
+        return dict(
+            corte=None, ate=datas[0].isoformat() if datas else None, treino=0, teste=0, retirados_do_teste=0,
+            disponivel=False, motivo="A data mais recente sozinha tem mais de 20% dos exemplos; não há como separar um período de teste.",
+        )
     treino = [x for x in exemplos if x["data"] < corte]
     grupos_treino = {x["grupo"] for x in treino}
     posteriores = [x for x in exemplos if x["data"] >= corte]
@@ -307,7 +332,7 @@ class DjenSugestaoService(DjenSugestaoRepository):
         cont = self.contagens_sql(limite)
         novas = self.decisoes_humanas_desde(unidade, tentativa["corte_historico_id"] if tentativa else 0)
         return dict(
-            modelo=modelo,
+            modelo=_iso(modelo),
             treino_ativo=self._publico(self.treino_ativo(unidade)),
             treinos=[self._publico(x) for x in self.ultimos_treinos(unidade)],
             contagens=cont,
@@ -332,7 +357,7 @@ class DjenSugestaoService(DjenSugestaoRepository):
     def _publico(treino):
         if not treino:
             return None
-        return {k: v for k, v in dict(treino).items() if k not in ("token", "manifesto", "ativo")}
+        return _iso({k: v for k, v in dict(treino).items() if k not in ("token", "manifesto", "ativo")})
 
     def solicitar_manual(self, unidade, usuario):
         tid = self.solicitar(unidade, "manual", usuario)
@@ -443,6 +468,6 @@ class DjenSugestaoService(DjenSugestaoRepository):
         scores = dict(zip((x["id"] for x in com_texto), pontuar(modelo["artefato"], [x["texto_plano"] for x in com_texto]))) if com_texto else {}
         self.gravar_sugestoes(
             unidade, modelo["id"],
-            [dict(id_publicacao=x["id"], score=scores.get(x["id"]), texto_hash=hash_texto(x["texto_plano"]) if x["texto_plano"] else None) for x in lote],
+            [dict(id_publicacao=x["id"], score=scores.get(x["id"]), texto_hash=hash_do_texto(x["texto_plano"])) for x in lote],
         )
         return len(lote)

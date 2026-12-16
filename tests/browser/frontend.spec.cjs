@@ -3384,7 +3384,7 @@ test('DJEN: selo, filtro e ordem da sugestão; descarte sob filtro pede confirma
   await page.getByRole('checkbox', { name: 'Selecionar publicação 98002' }).check();
   await page.getByRole('button', { name: 'Descartar', exact: true }).click();
   const dialogo = page.getByRole('alertdialog');
-  await expect(dialogo).toContainText('Descartar 1 publicações?');
+  await expect(dialogo).toContainText('Descartar 1 publicação?');
   await expect(dialogo).toContainText('Cada descarte ensina o modelo no próximo treino.');
   await page.screenshot({ path: '/tmp/djen-sugestao-confirmacao.png' });
   await dialogo.getByRole('button', { name: 'Cancelar', exact: true }).click();
@@ -3453,8 +3453,11 @@ test('DJEN: sugestão de relevância com modelo explica resultados e histórico'
     finalizado_em: '2026-12-14T12:01:00', logs: [], metricas, erro: null };
   const falho = { ...treino, id: 2, motivo: 'manual', status: 'insuficiente', etapa: 'Exemplos insuficientes', solicitado_em: '2026-12-10T12:00:00',
     metricas: { insuficiente: { faltam: [{ chave: 'processos', descricao: 'processos distintos', atual: 20, minimo: 30 }] } } };
+  // Recusa pela distribuição nas rodadas: sem lista de faltas, vale a mensagem do log.
+  const semDobras = { ...falho, id: 1, solicitado_em: '2026-12-08T12:00:00', metricas: { insuficiente: { detalhe: 'n_splits' } },
+    logs: [{ horario: '2026-12-08T12:00:09', etapa: 'Exemplos insuficientes', mensagem: 'A separação por processo não deixou as duas classes em todas as rodadas.' }] };
   await page.route('**/api/djen/sugestao', route => route.fulfill({ json: { success: true, data: {
-    modelo: { id: 9, criado_em: '2026-12-14T12:01:00', treino_id: 3, metricas }, treino_ativo: null, treinos: [treino, falho], contagens: contagensSugestao,
+    modelo: { id: 9, criado_em: '2026-12-14T12:01:00', treino_id: 3, metricas }, treino_ativo: null, treinos: [treino, falho, semDobras], contagens: contagensSugestao,
     faltam: [], minimos: {}, decisoes_novas: 59, n_retreino: 100, atualizacao: { total: 10, feitas: 10 } } } }));
   await page.goto('/djen/sugestao');
   await expect(page.getByText(/^Modelo ativo desde 14\/12\/2026/)).toBeVisible();
@@ -3469,8 +3472,13 @@ test('DJEN: sugestão de relevância com modelo explica resultados e histórico'
   const historico = page.getByRole('region', { name: 'Histórico' });
   await expect(historico.getByRole('row', { name: /Automático Concluído 45 de 50 45 de 48/ })).toBeVisible();
   await expect(historico.getByText('Faltaram: processos distintos (20 de 30).')).toBeVisible();
+  await expect(historico.getByText('A separação por processo não deixou as duas classes em todas as rodadas.')).toBeVisible();
+  await expect(historico.getByText('14/12/2026', { exact: false })).toBeVisible();
   await expect(page.getByText(/F1/)).toHaveCount(0);
   await page.screenshot({ path: '/tmp/djen-sugestao-com-modelo.png', fullPage: true });
+  // Celular: as tabelas rolam dentro do cartão, a página não ganha rolagem lateral.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(state.errors).toEqual([]);
 });
 

@@ -16,11 +16,14 @@ from gestaolegal.database.tables import (
     djen_comunicacoes,
     djen_monitoramentos,
     djen_publicacao_origens,
+    djen_publicacoes as publicacoes,
     djen_sugestao_modelos,
     djen_sugestao_treinos,
     djen_sugestoes,
 )
+from gestaolegal.exceptions import ValidationException
 from gestaolegal.repositories.djen_acervo_repository import DjenAcervoRepository
+from gestaolegal.repositories.djen_sugestao_repository import hash_texto
 from gestaolegal.services import djen_sugestao_service as svc
 from gestaolegal.services.djen_sugestao_service import DjenSugestaoService
 from gestaolegal.utils.request_context import contexto_tenant
@@ -198,7 +201,9 @@ def test_um_processo_nao_passa_de_dez_por_cento_e_so_perde_automaticos():
     origens = {x["id"]: [dict(tipo="nome", estimada=False)] for x in rotulos}
     exemplos, excluidos, fatias = svc.preparar_exemplos(dict(monitores=[], rotulos=rotulos, origens=origens))
     do_500 = [x for x in exemplos if x["grupo"] == cnj(500)]
-    assert len(do_500) == int(135 * svc.FATIA_MAXIMA)
+    # O teto vale sobre a base final, não sobre o total antes do corte.
+    assert len(do_500) <= svc.FATIA_MAXIMA * len(exemplos)
+    assert fatias["maior_processo_depois"] <= svc.FATIA_MAXIMA
     assert sum(x["humana"] for x in do_500) == 5
     assert excluidos["limite_por_processo"] == 35 - len(do_500)
     assert fatias["maior_processo_antes"] > fatias["maior_processo_depois"]
@@ -257,6 +262,10 @@ def test_treino_completo_metricas_e_resposta_sem_manifesto(app, client, auth_hea
     assert "manifesto" not in r.get_data(as_text=True) and "token" not in r.get_data(as_text=True)
     dados = get_success_data(r)
     assert dados["modelo"] and dados["treino_ativo"] is None
+    # Datas em ISO: a tela não lê o formato HTTP do jsonify.
+    datetime.fromisoformat(dados["modelo"]["criado_em"])
+    for campo in ("solicitado_em", "iniciado_em", "finalizado_em"):
+        datetime.fromisoformat(dados["treinos"][0][campo])
     metricas = dados["modelo"]["metricas"]
     cont = metricas["contagens"]
     assert cont["exemplos"] == 240 and cont["processos"] == 40
@@ -343,12 +352,146 @@ def test_upsert_nao_rebaixa_sugestao_de_modelo_mais_novo(app, djen):
                 solicitado_em=datetime.now(), unidade_id=UNIDADE_BH, tenant_id=TENANT_DAJ))
             sessao.execute(insert(djen_sugestao_modelos).values(
                 id=mid, treino_id=mid, criado_em=datetime.now(), artefato={}, metricas={}, unidade_id=UNIDADE_BH, tenant_id=TENANT_DAJ))
+    linha = lambda score, texto=POSITIVO: dict(id_publicacao=pid, score=score, texto_hash=hash_texto(texto))  # noqa: E731
+    gravada = lambda sessao: sessao.execute(  # noqa: E731
+        select(djen_sugestoes.c.modelo_id, djen_sugestoes.c.score, djen_sugestoes.c.texto_hash)
+        .where(djen_sugestoes.c.tenant_id == TENANT_DAJ)).one()
     with Banco(app):
         repo = DjenSugestaoService()
-        repo.gravar_sugestoes(UNIDADE_BH, 2, [dict(id_publicacao=pid, score=0.9, texto_hash="b")])
-        repo.gravar_sugestoes(UNIDADE_BH, 1, [dict(id_publicacao=pid, score=0.1, texto_hash="a")])
+        assert repo.gravar_sugestoes(UNIDADE_BH, 2, [linha(0.9)]) == 1
+        repo.gravar_sugestoes(UNIDADE_BH, 1, [linha(0.1)])
     with Banco(app) as sessao:
-        assert sessao.execute(select(djen_sugestoes.c.modelo_id, djen_sugestoes.c.score).where(djen_sugestoes.c.tenant_id == TENANT_DAJ)).one() == (2, 0.9)
+        assert gravada(sessao) == (2, 0.9, hash_texto(POSITIVO))
+        # O texto mudou sem passar pela recaptura: o score do texto antigo é
+        # recusado, e o mesmo modelo pode regravar sobre o texto novo.
+        sessao.execute(update(publicacoes).where(publicacoes.c.id == pid, publicacoes.c.tenant_id == TENANT_DAJ).values(texto_plano=NEGATIVO))
+    with Banco(app):
+        repo = DjenSugestaoService()
+        assert repo.gravar_sugestoes(UNIDADE_BH, 2, [linha(0.7)]) == 0
+        assert repo.gravar_sugestoes(UNIDADE_BH, 2, [linha(0.2, NEGATIVO)]) == 1
+    with Banco(app) as sessao:
+        assert gravada(sessao) == (2, 0.2, hash_texto(NEGATIVO))
+
+
+def test_recaptura_preserva_a_sugestao_de_publicacao_decidida(app, djen):
+    """Texto novo apaga a sugestão só onde a publicação ainda espera decisão."""
+    with Banco(app) as sessao:
+        pids = [publicar(sessao, 20 + i, 9200 + i, f"{POSITIVO} {i}") for i in range(4)]
+        sessao.execute(insert(djen_sugestao_treinos).values(
+            id=1, token="1", motivo="manual", status="concluido", etapa="Concluído", logs=[],
+            solicitado_em=datetime.now(), unidade_id=UNIDADE_BH, tenant_id=TENANT_DAJ))
+        sessao.execute(insert(djen_sugestao_modelos).values(
+            id=1, treino_id=1, criado_em=datetime.now(), artefato={}, metricas={}, unidade_id=UNIDADE_BH, tenant_id=TENANT_DAJ))
+    with Banco(app):
+        DjenSugestaoService().gravar_sugestoes(
+            UNIDADE_BH, 1, [dict(id_publicacao=pid, score=0.9, texto_hash=hash_texto(f"{POSITIVO} {i}")) for i, pid in enumerate(pids)])
+    with Banco(app) as sessao:
+        decidir(sessao, pids[0], "irrelevante", "descarte")
+        decidir(sessao, pids[1], "relevante", "busca_parte")
+        DjenAcervoRepository().dar_acesso(pids[2], UNIDADE_NL, "parte")
+        decidir(sessao, pids[2], "irrelevante", "descarte", unidade=UNIDADE_NL)
+    with Banco(app):
+        for i in range(4):
+            DjenAcervoRepository().guardar(dict(id_djen=20 + i, numero_processo=cnj(9200 + i),
+                                                data_disponibilizacao=date(2026, 11, 1), texto_plano=f"{NEGATIVO} {i}"))
+    with Banco(app) as sessao:
+        restantes = set(sessao.execute(select(djen_sugestoes.c.id_publicacao).where(djen_sugestoes.c.tenant_id == TENANT_DAJ)).scalars())
+    assert restantes == set(pids[:3])
+
+
+def test_minimos_e_teto_na_base_final():
+    # 900 automáticos num processo, 100 decisões de pessoas em outros 100.
+    rotulos = [_linha(i + 1, processo=i + 1) for i in range(100)]
+    rotulos += [_linha(1000 + i, origem="vinculo_automatico", processo=500) for i in range(900)]
+    origens = {x["id"]: [dict(tipo="nome", estimada=False)] for x in rotulos}
+    exemplos, _, fatias = svc.preparar_exemplos(dict(monitores=[], rotulos=rotulos, origens=origens))
+    do_500 = sum(x["grupo"] == cnj(500) for x in exemplos)
+    assert do_500 <= svc.FATIA_MAXIMA * len(exemplos)
+    assert fatias["maior_processo_depois"] <= svc.FATIA_MAXIMA
+    assert sum(x["humana"] for x in exemplos) == 100 and fatias["acima_do_teto_por_humanos"] == 0
+    # Só decisões de pessoas acima do teto: ficam todas, e a fatia diz isso.
+    rotulos = [_linha(i + 1, origem="vinculo_automatico", processo=i + 1) for i in range(100)]
+    rotulos += [_linha(1000 + i, processo=500) for i in range(50)]
+    origens = {x["id"]: [dict(tipo="nome", estimada=False)] for x in rotulos}
+    exemplos, _, fatias = svc.preparar_exemplos(dict(monitores=[], rotulos=rotulos, origens=origens))
+    assert sum(x["grupo"] == cnj(500) for x in exemplos) == 50
+    assert fatias["acima_do_teto_por_humanos"] == 1
+
+
+@pytest.mark.parametrize("por_classe", [0, 9, 10])
+def test_minimo_de_pessoas_conta_so_a_populacao_da_nota_principal(por_classe):
+    """Decisões de pessoas por processo que cita o nome ficam fora da nota
+    principal e, por isso, fora do mínimo de 10 por classe."""
+    rotulos, origens, i = [], {}, 0
+    for rotulo in ("relevante", "irrelevante"):
+        humana = "busca_parte" if rotulo == "relevante" else "descarte"
+        for origem, tipo, n in (("vinculo_automatico", "nome", 120), (humana, "processo", 60), (humana, "nome", por_classe)):
+            for _ in range(n):
+                i += 1
+                rotulos.append(_linha(i, rotulo=rotulo, origem=origem, processo=1 + i % 90))
+                origens[i] = [dict(tipo=tipo, estimada=False)]
+    exemplos, _, _ = svc.preparar_exemplos(dict(monitores=[dict(id=1, valor=NOME)], rotulos=rotulos, origens=origens))
+    assert sum(x["via"] == "processo_cita_nome" and x["humana"] for x in exemplos) == 120
+    cont = svc.contagens(exemplos)
+    assert (cont["humanos_interessa"], cont["humanos_nao_interessa"]) == (por_classe, por_classe)
+    faltam = {f["chave"] for f in svc.faltas(cont)}
+    assert faltam == (set() if por_classe >= 10 else {"humanos_interessa", "humanos_nao_interessa"})
+    previsto = [True] * len(exemplos)
+    assert svc._grupos_de_medida(exemplos, previsto)["principal"]["n"] == 2 * por_classe
+
+
+def test_poucos_olha_o_denominador_e_classe_minoritaria_reprova():
+    assert svc.medidas([(True, True)] + [(False, False)] * 100)["poucos"] is True
+    assert svc.medidas([(True, True)] * 20 + [(False, True)] * 5 + [(False, False)] * 80)["poucos"] is False
+    cont = dict(exemplos=300, interessa=251, nao_interessa=49, processos=40, processos_interessa=35,
+                processos_nao_interessa=4, humanos_interessa=30, humanos_nao_interessa=30)
+    assert {f["chave"] for f in svc.faltas(cont)} == {"nao_interessa", "processos_nao_interessa"}
+
+
+def _exemplo(i, rotulo, grupo, texto=None, data=date(2026, 11, 1)):
+    return dict(id=i, texto=texto or f"{POSITIVO if rotulo == 'relevante' else NEGATIVO} {i}", rotulo=rotulo,
+                grupo=cnj(grupo), data=data, humana=True, via="nome", origem="busca_parte", exatidao="exata")
+
+
+def test_validacao_por_processo_recusa_distribuicao_ruim_e_aprende_vocabulario_por_dobra(monkeypatch):
+    # Todo o interessa num só processo: a rodada que o testa treina sem a classe.
+    concentrado = [_exemplo(i, "relevante", 1) for i in range(60)] + [_exemplo(100 + i, "irrelevante", 2 + i % 40) for i in range(160)]
+    with pytest.raises(svc.Insuficiente) as erro:
+        svc.validacao_cruzada(concentrado)
+    assert erro.value.contagens["detalhe"]
+    # Cada rodada aprende o vocabulário só com os textos de treino dela.
+    from sklearn.feature_extraction.text import TfidfVectorizer
+
+    vistos = []
+    original = TfidfVectorizer.fit_transform
+
+    def registrar(self, textos, y=None):
+        vistos.append(set(textos))
+        return original(self, textos, y)
+
+    monkeypatch.setattr(TfidfVectorizer, "fit_transform", registrar)
+    exemplos = [_exemplo(i, "relevante" if (i // 4) % 2 == 0 else "irrelevante", 1 + i // 4, texto=f"{POSITIVO if (i // 4) % 2 == 0 else NEGATIVO} exclusivo{i // 4}") for i in range(240)]
+    _, dobras = svc.validacao_cruzada(exemplos)
+    assert len(vistos) == svc.DOBRAS
+    for k in range(svc.DOBRAS):
+        teste = {x["texto"] for x, d in zip(exemplos, dobras) if d == k}
+        treino = {x["texto"] for x, d in zip(exemplos, dobras) if d != k}
+        assert treino in vistos and not (teste & treino)
+
+
+def test_teste_por_data_com_datas_empatadas_e_treino_curto():
+    empatadas = [_exemplo(i, "relevante" if i % 2 else "irrelevante", 1 + i // 4) for i in range(240)]
+    r = svc.teste_por_data(empatadas)
+    assert r["disponivel"] is False and r["treino"] == r["teste"] == 0 and "20%" in r["motivo"]
+    # Recorte: as datas mais recentes, inteiras, sem passar de 20%.
+    datas = [_exemplo(i, "relevante" if i % 2 else "irrelevante", 1 + i, data=date(2026, 6, 1) + timedelta(days=i // 4)) for i in range(266)]
+    r = svc.teste_por_data(datas)
+    recentes = sum(x["data"] >= date.fromisoformat(r["corte"]) for x in datas)
+    assert recentes <= 0.2 * len(datas) and recentes + 4 > 0.2 * len(datas)
+    curto = [_exemplo(i, "relevante" if i % 2 else "irrelevante", 1 + i // 4, data=date(2026, 6, 1)) for i in range(50)]
+    curto += [_exemplo(1000 + i, "relevante" if i % 2 else "irrelevante", 500 + i // 4, data=date(2026, 7, 1) + timedelta(days=i)) for i in range(30)]
+    r = svc.teste_por_data(curto)
+    assert r["disponivel"] is False and r["treino"] < 100
 
 
 def test_fencing_expiracao_e_fila_liberada(app, djen):
@@ -372,8 +515,29 @@ def test_fencing_expiracao_e_fila_liberada(app, djen):
         with pytest.raises(Exception):
             servico.registrar_etapa(tid, token, "x", 1, "x")
         assert servico.finalizar(tid, token, "erro", "x") is False
+        # Conclusão tardia não publica modelo.
+        with pytest.raises(ValidationException):
+            servico.concluir(tid, token, UNIDADE_BH, {}, {}, {}, 0)
+        assert servico.modelo_ativo(UNIDADE_BH) is None
         # A unidade aceita novo pedido.
         assert servico.solicitar(UNIDADE_BH, "manual") != tid
+
+
+def test_worker_finaliza_treino_que_estoura_o_tempo(app, client, auth_headers, djen):
+    import subprocess
+
+    with Banco(app):
+        tid = DjenSugestaoService().solicitar(UNIDADE_BH, "manual")
+
+    def estourar(comando, check, timeout):
+        raise subprocess.TimeoutExpired(comando, timeout)
+
+    worker.ciclo(app, executar=estourar)
+    [treino] = get_success_data(situacao(client, auth_headers))["treinos"]
+    assert treino["id"] == tid and treino["status"] == "erro"
+    assert "interrompido" in treino["logs"][-1]["mensagem"]
+    with Banco(app):
+        assert DjenSugestaoService().treino_ativo(UNIDADE_BH) is None
 
 
 def test_gatilho_conta_cem_decisoes_distintas(app, djen):

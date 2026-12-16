@@ -357,7 +357,7 @@ export type ExecucoesMonitoramento = {
 	retencao_dias: number;
 };
 
-/** Medidas de um grupo: matriz e frações com denominador (`poucos`: menos de 20). */
+/** Medidas de um grupo: matriz e frações com denominador (`poucos`: precisão ou cobertura com denominador abaixo de 20). */
 export interface MedidasSugestao {
 	n: number;
 	interessa: number;
@@ -402,7 +402,11 @@ export interface MetricasSugestao {
 	algoritmo: string;
 	contagens: ContagensSugestao;
 	excluidos: Record<string, number>;
-	fatias: { maior_processo_antes: number; maior_processo_depois: number };
+	fatias: {
+		maior_processo_antes: number;
+		maior_processo_depois: number;
+		acima_do_teto_por_humanos?: number;
+	};
 	origens: Record<string, number>;
 	vias: Record<string, number>;
 	exatidao: Record<string, number>;

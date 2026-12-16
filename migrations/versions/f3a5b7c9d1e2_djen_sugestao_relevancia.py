@@ -2,8 +2,9 @@
 
 docs/plano-djen-sugestao-relevancia.md, seção 7.
 
-Upgrade (cada passo confere `has_table`, então repetir depois de uma falha no
-meio continua de onde parou; DDL no MySQL não é transacional):
+Upgrade (cada passo confere `has_table` e os índices de cada tabela, então
+repetir depois de uma falha no meio continua de onde parou; DDL no MySQL não é
+transacional):
 
 1. imprime, por tenant, quantas linhas há nas cinco tabelas de contextos;
 2. remove `djen_contexto_historico`, `djen_publicacao_contextos`,
@@ -285,6 +286,18 @@ def _contagens(bind):
         print(f"{nome}: {total} linha(s)" + (f" ({detalhe})" if detalhe else ""))
 
 
+def _criar(bind, tabela):
+    """Cria a tabela e, à parte, cada índice que falte: o MySQL roda os
+    CREATE INDEX depois do CREATE TABLE, e uma queda entre eles deixaria a
+    tabela sem índice numa retomada que só olhasse `has_table`."""
+    if not sa.inspect(bind).has_table(tabela.name):
+        tabela.create(bind)
+    existentes = {i["name"] for i in sa.inspect(bind).get_indexes(tabela.name)}
+    for indice in tabela.indexes:
+        if indice.name not in existentes:
+            indice.create(bind)
+
+
 def upgrade():
     bind = op.get_bind()
     print("Sugestão de relevância: linhas que serão removidas com os contextos")
@@ -293,8 +306,7 @@ def upgrade():
         if sa.inspect(bind).has_table(nome):
             op.drop_table(nome)
     for tabela in tabelas_novas():
-        if not sa.inspect(bind).has_table(tabela.name):
-            tabela.create(bind)
+        _criar(bind, tabela)
 
 
 def downgrade():
@@ -303,5 +315,4 @@ def downgrade():
         if sa.inspect(bind).has_table(nome):
             op.drop_table(nome)
     for tabela in tabelas_antigas():
-        if not sa.inspect(bind).has_table(tabela.name):
-            tabela.create(bind)
+        _criar(bind, tabela)

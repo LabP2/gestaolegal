@@ -39,6 +39,11 @@ def hash_texto(texto):
     return hashlib.sha256(" ".join((texto or "").split()).encode()).hexdigest()
 
 
+def hash_do_texto(texto):
+    """Hash gravado com a sugestão; sem texto, None (o score também é None)."""
+    return hash_texto(texto) if texto else None
+
+
 class DjenSugestaoRepository(BaseRepository):
     # --- leitura do retrato do treino ------------------------------------
 
@@ -370,32 +375,59 @@ class DjenSugestaoRepository(BaseRepository):
         return dict(total=total, feitas=feitas)
 
     def gravar_sugestoes(self, unidade, modelo_id, linhas):
-        """Upsert que nunca rebaixa a sugestão de um modelo mais novo e que
-        nunca cria sugestão para publicação decidida enquanto o lote rodava."""
+        """Grava o lote só para publicação ainda não decidida e cujo texto
+        atual tem o hash pontuado; nunca rebaixa sugestão de modelo mais novo.
+
+        Leituras com bloqueio enxergam o que já foi confirmado (o retrato do
+        REPEATABLE READ não serve) e seguram até o commit a recaptura (UPDATE da
+        publicação, que apaga a sugestão) e a decisão (UPDATE da comunicação;
+        INSERT dela, pela FK na publicação). Publicação antes de comunicação,
+        a mesma ordem da captura e do descarte pelo acervo.
+        """
         if not linhas:
             return 0
-        ainda = set(
+        ids = sorted({x["id_publicacao"] for x in linhas})
+        textos = dict(
             self.session.execute(
-                self._candidatas(unidade).where(p.c.id.in_([x["id_publicacao"] for x in linhas]))
+                self.escopo(select(p.c.id, p.c.texto_plano).where(p.c.id.in_(ids)), p).with_for_update()
+            ).all()
+        )
+        comunicacoes = self.session.execute(
+            self.escopo(
+                select(o.c.id_publicacao, o.c.unidade_id, o.c.situacao).where(o.c.id_publicacao.in_(ids)), o
+            ).with_for_update(read=True)
+        ).all()
+        decididas = {pid for pid, uni, situacao in comunicacoes if not (uni == unidade and situacao == "pendente")}
+        por_nome = set(
+            self.session.execute(
+                self.escopo(select(p.c.id).where(p.c.id.in_(ids), self._por_nome_ou_oab(unidade)), p)
             ).scalars()
         )
         valores = [
             self.valores(dict(x, unidade_id=unidade, modelo_id=modelo_id, calculada_em=agora_utc()))
-            for x in linhas if x["id_publicacao"] in ainda
+            for x in linhas
+            if x["id_publicacao"] in por_nome and x["id_publicacao"] not in decididas
+            and x.get("texto_hash") == hash_do_texto(textos.get(x["id_publicacao"]))
         ]
         if not valores:
+            self.session.commit()
             return 0
         if self.session.get_bind().dialect.name == "mysql":
             from sqlalchemy.dialects.mysql import insert as ins
 
             stmt = ins(s).values(valores)
-            novo = stmt.inserted.modelo_id > s.c.modelo_id
-            stmt = stmt.on_duplicate_key_update(
-                score=func.if_(novo, stmt.inserted.score, s.c.score),
-                texto_hash=func.if_(novo, stmt.inserted.texto_hash, s.c.texto_hash),
-                calculada_em=func.if_(novo, stmt.inserted.calculada_em, s.c.calculada_em),
-                modelo_id=func.greatest(stmt.inserted.modelo_id, s.c.modelo_id),
+            # Mesmo modelo com outro texto também troca. A ordem importa: no
+            # MySQL cada atribuição já vê as anteriores, e `novo` lê o hash e o
+            # modelo antigos, por isso os dois vão por último.
+            novo = (stmt.inserted.modelo_id > s.c.modelo_id) | (
+                (stmt.inserted.modelo_id == s.c.modelo_id) & ~stmt.inserted.texto_hash.is_not_distinct_from(s.c.texto_hash)
             )
+            stmt = stmt.on_duplicate_key_update([
+                ("score", func.if_(novo, stmt.inserted.score, s.c.score)),
+                ("calculada_em", func.if_(novo, stmt.inserted.calculada_em, s.c.calculada_em)),
+                ("texto_hash", func.if_(novo, stmt.inserted.texto_hash, s.c.texto_hash)),
+                ("modelo_id", func.greatest(stmt.inserted.modelo_id, s.c.modelo_id)),
+            ])
         else:
             from sqlalchemy.dialects.sqlite import insert as ins
 
@@ -404,14 +436,28 @@ class DjenSugestaoRepository(BaseRepository):
                 index_elements=["tenant_id", "unidade_id", "id_publicacao"],
                 set_=dict(score=stmt.excluded.score, texto_hash=stmt.excluded.texto_hash,
                           calculada_em=stmt.excluded.calculada_em, modelo_id=stmt.excluded.modelo_id),
-                where=stmt.excluded.modelo_id > s.c.modelo_id,
+                where=(stmt.excluded.modelo_id > s.c.modelo_id) | (
+                    (stmt.excluded.modelo_id == s.c.modelo_id) & ~stmt.excluded.texto_hash.is_not_distinct_from(s.c.texto_hash)
+                ),
             )
         self.session.execute(stmt)
         self.session.commit()
         return len(valores)
 
     def apagar_sugestoes_de(self, pid):
-        self.session.execute(self.escopo(delete(s).where(s.c.id_publicacao == pid), s))
+        """Texto novo: apaga a sugestão das unidades onde a publicação ainda
+        espera decisão. A de publicação decidida fica: é o registro do que se
+        sugeriu antes da decisão."""
+        decidida = exists(
+            self.escopo(
+                select(o.c.id).where(
+                    o.c.id_publicacao == pid,
+                    not_(and_(o.c.unidade_id == s.c.unidade_id, o.c.situacao == "pendente")),
+                ),
+                o,
+            )
+        )
+        self.session.execute(self.escopo(delete(s).where(s.c.id_publicacao == pid, ~decidida), s))
 
     # --- leitura na lista de Publicações ----------------------------------
 
