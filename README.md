@@ -46,7 +46,7 @@ O laboratório desenvolve e integra tecnologias livres e abertas para atender à
   vínculo aos processos e casos
 - Dashboard de carga por estagiário, com casos em andamento e divisão por área
 - Busca e filtro de casos por descrição, parte envolvida e estagiário responsável
-- Indeferimento de casos em massa, com justificativa, para o administrador
+- Indeferimento de casos em massa, com justificativa, para administrador e professor
 - Etiquetas em processos, com cores, filtro na lista e gestão do catálogo por NPJ
 - Número CNJ com máscara na digitação e na exibição
 - Vários NPJs na mesma instalação, com dados isolados entre eles
@@ -111,12 +111,16 @@ Ambos usam `docker-compose.yml`; mudam o `.env`, o projeto, os volumes e a
 versão publicada. Defina `IMAGE_TAG` com uma tag ou SHA disponível **nas duas
 imagens** (`gestaolegal-api` e `gestaolegal-web`). Não há build no servidor.
 
-Para uma **instalação nova**, crie os volumes cujos nomes foram definidos no
-`.env` (exemplo: `gestaolegal_mysql_data` e `gestaolegal_uploads`):
+Para uma **instalação nova**, suba antes a [stack do antivírus](#antivírus-compartilhado),
+que cria a rede `clamav_shared`, e crie os volumes externos cujos nomes foram
+definidos no `.env` (`MYSQL_VOLUME_NAME`, `UPLOADS_VOLUME_NAME` e
+`SECURITY_LOG_VOLUME_NAME`; com o profile `mail`, também `MAIL_DKIM_VOLUME_NAME`).
+Com os nomes do `.env.example`:
 
 ```bash
 docker volume create gestaolegal_mysql_data
 docker volume create gestaolegal_uploads
+docker volume create gestaolegal_security_logs
 docker compose -f docker-compose.yml config --quiet
 docker compose -f docker-compose.yml pull
 docker compose -f docker-compose.yml up -d
@@ -329,7 +333,7 @@ O script não instala o cron automaticamente.
 ## Rotina do DJEN
 
 A integração com o DJEN (Comunica PJe, `docs/plano-djen.md`) captura as
-publicações de OABs, nomes de partes e números CNJ cadastrados em **DJEN > Monitoramento**.
+publicações de OABs, nomes de partes e números CNJ cadastrados em **DJEN > Busca e monitoramento**.
 O serviço `djen-worker` do Docker Compose executa todos os dias, no fuso
 `America/Sao_Paulo`: 04h com `DJEN_JANELA_DIAS=7`, e 10h/16h com
 `DJEN_JANELA_DIURNA_DIAS=3`. As janelas incluem hoje. Não instale também o

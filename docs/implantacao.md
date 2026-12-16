@@ -14,9 +14,10 @@ O Compose da fusão pertence ao repositório `gestaolegal-fusao`.
    sido publicado com sucesso nas duas imagens do GHCR. Antes do deploy, rode
    a suíte inteira no GitHub sobre a master (`gh workflow run build_image.yml
    --ref master`), porque commits com `[ci-local]` pulam os testes no CI.
-3. Apenas para uma instalação vazia, crie os dois volumes com `docker volume
-   create NOME`. Um volume existente deve ser reutilizado, nunca substituído por
-   um vazio. O Compose não cria os volumes de implantação automaticamente.
+3. Apenas para uma instalação vazia, crie com `docker volume create NOME` os
+   volumes de `MYSQL_VOLUME_NAME`, `UPLOADS_VOLUME_NAME` e
+   `SECURITY_LOG_VOLUME_NAME` (este, citado no passo 4). Um volume existente
+   deve ser reutilizado, nunca substituído por um vazio. O Compose não cria os volumes de implantação automaticamente.
 4. Suba primeiro a [stack independente do antivírus](../deploy/antivirus/README.md)
    e aguarde healthy. Ela cria a rede interna `clamav_shared`, externa ao Compose
    da aplicação. Provisionar também `SECURITY_LOG_VOLUME_NAME` para os logs.
