@@ -59,6 +59,7 @@
 	let importando = $state(false);
 	let historico = $state<HistoricoCriados>();
 	let passo = $state('');
+	let anuncio = $state('');
 	let fechar = $state<HTMLElement | null>(null);
 	const prontas = $derived(
 		linhas.filter(
@@ -249,7 +250,7 @@
 	}
 </script>
 
-<HistoricoCriados bind:this={historico} bind:passo painel={!aberto} />
+<HistoricoCriados bind:this={historico} bind:passo bind:anuncio painel={!aberto} />
 
 <svelte:window
 	onbeforeunload={(evento) => {
@@ -319,7 +320,7 @@
 		</fieldset>
 		<!-- Sempre no DOM, para o leitor de tela anunciar cada etapa. -->
 		<p role="status" aria-live="polite">
-			{passo || (preparando || importando ? progresso || 'Preparando lote…' : '')}
+			{preparando || importando ? progresso || 'Preparando lote…' : anuncio}
 		</p>
 		{#if !preparando}
 			<p class="text-sm">

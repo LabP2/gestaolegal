@@ -977,9 +977,14 @@ test('DJEN: rotina em execução avisa e conta os processos que ficaram para ela
   const state = await acervoSetup(page, { criados: [71, 72], rotinaEmExecucao: true });
   await page.goto('/djen');
   await page.getByRole('checkbox', { name: 'Selecionar publicação 98001' }).check();
-  await importarSemParte(page);
+  await page.getByRole('button',{name:'Importar',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox',{name:/^Parte da publicação/}).click();
+  await page.getByRole('option',{name:'Sem parte',exact:true}).click();
+  await dialog.getByRole('button',{name:/^Confirmar importação/}).click();
   const aviso = 'A rotina do DJEN está em execução agora: 2 processo(s) criado(s) ficaram para ela. Histórico completo buscado em 0 de 2 processo(s) criado(s).';
-  await expect(page.getByText(aviso).first()).toBeVisible();
+  // Com o diálogo aberto, o aviso chega à região de status dele (a de fora fica calada).
+  await expect(dialog.getByRole('status').filter({ hasText: aviso })).toBeAttached();
   // Parou no 1º: o 72 não é enviado com a trava ocupada.
   expect(state.buscas).toEqual([71]);
   expect(state.errors).toEqual([]);
@@ -1006,6 +1011,8 @@ test('DJEN: região de status do histórico anuncia cada etapa no mesmo nó (uma
   await page.getByRole('dialog').getByRole('button', { name: 'Confirmar parte e importar', exact: true }).click();
   const resumo = 'Histórico completo buscado em 2 de 2 processo(s) criado(s).';
   await expect(page.getByText(resumo).first()).toBeVisible();
+  // O resumo entra na região no ritmo da fala, depois do toast.
+  await expect.poll(() => page.evaluate(() => window.__falas.at(-1)?.[1])).toBe(resumo);
   const { falas, mesmos } = await page.evaluate(() => ({
     falas: window.__falas,
     mesmos: window.__regioes.every((r, i) => r === document.querySelectorAll('[data-historico-djen]')[i] && r.isConnected)
@@ -1018,6 +1025,33 @@ test('DJEN: região de status do histórico anuncia cada etapa no mesmo nó (uma
     'Buscando o histórico completo do processo criado 2 de 2.',
     resumo,
   ]);
+  expect(state.errors).toEqual([]);
+});
+
+// Respostas mais rápidas que a fala: as etapas podem nem ser escritas, mas o resumo
+// chega à região por último, depois da última etapa e com intervalo para ser lido.
+test('DJEN: com respostas rápidas o resumo do histórico chega por último à região', async ({ page }) => {
+  const state = await acervoSetup(page, { criados: [71, 72, 73] });
+  state.items[0].atendidos_sugeridos = [{ id: 42, nome: 'Parte Fictícia' }];
+  await page.goto('/djen');
+  await expect(page.getByRole('button', { name: 'Importar publicação', exact: true }).first()).toBeVisible();
+  await page.evaluate(() => {
+    window.__falas = [];
+    for (const r of document.querySelectorAll('[data-historico-djen]'))
+      new MutationObserver(() => { const t = r.textContent.trim(); if (t) window.__falas.push([t, performance.now()]); })
+        .observe(r, { childList: true, characterData: true, subtree: true });
+  });
+  await page.getByRole('button', { name: 'Importar publicação', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar parte e importar', exact: true }).click();
+  const resumo = 'Histórico completo buscado em 3 de 3 processo(s) criado(s).';
+  await expect(page.getByText(resumo).first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__falas.at(-1)?.[0])).toBe(resumo);
+  await page.waitForTimeout(1600);
+  const falas = await page.evaluate(() => window.__falas);
+  expect(state.buscas).toEqual([71, 72, 73]);
+  expect(falas.at(-1)[0]).toBe(resumo);
+  expect(falas.filter(([t]) => t === resumo)).toHaveLength(1);
+  for (let i = 1; i < falas.length; i++) expect(falas[i][1] - falas[i - 1][1]).toBeGreaterThanOrEqual(1400);
   expect(state.errors).toEqual([]);
 });
 

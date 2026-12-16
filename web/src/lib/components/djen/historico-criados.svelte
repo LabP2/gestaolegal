@@ -6,49 +6,68 @@
 
 	/**
 	 * Histórico completo dos processos criados por uma importação. `passo` é a
-	 * etapa em curso; `painel` false esconde o painel flutuante e cala a região
-	 * daqui (o diálogo do lote mostra e anuncia a etapa nele mesmo).
+	 * etapa em curso (painel); `anuncio` é o texto da região de status, com ritmo
+	 * de fala. `painel` false esconde o painel flutuante e cala a região daqui: o
+	 * diálogo do lote mostra `anuncio` na região dele.
 	 */
-	let { passo = $bindable(''), painel = true }: { passo?: string; painel?: boolean } = $props();
-	let anuncio = $state('');
+	let {
+		passo = $bindable(''),
+		anuncio = $bindable(''),
+		painel = true
+	}: { passo?: string; anuncio?: string; painel?: boolean } = $props();
+
+	// Ritmo dos anúncios: o leitor de tela descarta o que muda mais rápido que a fala.
+	// A 1ª escrita espera o toast da importação e a mudança de foco; depois, no máximo
+	// uma a cada INTERVALO, sempre a mais recente. O resumo segue a mesma fila, por
+	// último, e substitui a etapa ainda não escrita: nunca é engolido por ela.
+	const ATRASO_INICIAL = 1000;
+	const INTERVALO = 1500;
+	let ultimaEscrita = 0;
+	let pendente: string | null = null;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	function anunciar(texto: string) {
+		pendente = texto;
+		clearTimeout(timer);
+		timer = setTimeout(
+			() => {
+				if (pendente === null) return;
+				anuncio = pendente;
+				pendente = null;
+				ultimaEscrita = Date.now();
+			},
+			Math.max(0, ultimaEscrita + INTERVALO - Date.now())
+		);
+	}
+
 	// Sair da tela interrompe a fila; o que faltar fica pendente para a rotina.
 	const saida = new AbortController();
-	let atraso: ReturnType<typeof setTimeout> | undefined;
 	onDestroy(() => {
 		saida.abort();
-		clearTimeout(atraso);
+		clearTimeout(timer);
 	});
 
 	export async function buscar(ids: number[]) {
 		if (!ids.length) return;
 		// Esvazia antes: a etapa repetida de uma busca anterior também é anunciada.
 		anuncio = '';
-		let primeira = true;
+		ultimaEscrita = Date.now() - INTERVALO + ATRASO_INICIAL;
 		const resumo = await buscarHistoricoDosCriados(
 			ids,
 			(t) => {
 				passo = t;
-				if (!primeira) {
-					clearTimeout(atraso);
-					anuncio = t;
-					return;
-				}
-				primeira = false;
-				// A 1ª etapa sai junto com o toast da importação e a mudança de foco, que o
-				// leitor de tela fala primeiro e descartavam o anúncio; ela vem um pouco depois.
-				atraso = setTimeout(() => {
-					if (passo === t) anuncio = t;
-				}, 1000);
+				anunciar(t);
 			},
 			saida.signal
 		);
-		clearTimeout(atraso);
 		passo = '';
-		if (resumo) {
-			anuncio = resumo.texto;
-			if (resumo.rotinaEmExecucao) toast.warning(resumo.texto);
-			else toast.info(resumo.texto);
+		if (!resumo) {
+			pendente = null;
+			clearTimeout(timer);
+			return;
 		}
+		anunciar(resumo.texto);
+		if (resumo.rotinaEmExecucao) toast.warning(resumo.texto);
+		else toast.info(resumo.texto);
 	}
 </script>
 
