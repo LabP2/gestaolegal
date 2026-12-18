@@ -157,6 +157,7 @@ const scenarios = [
     field: "descricao",
     value: "Caso revisado",
     key: "caso",
+    rico: true,
   },
   {
     name: "parceiro",
@@ -178,6 +179,7 @@ const scenarios = [
     field: "descricao",
     value: "Orientação revisada",
     key: "orientacao",
+    rico: true,
   },
   {
     name: "usuário",
@@ -204,7 +206,8 @@ for (const s of scenarios)
     await field.fill(s.value);
     await page.locator("button[type=submit]").first().click();
     await expect.poll(() => writes.length).toBe(1);
-    expect(writes[0].body[s.field]).toBe(s.value);
+    // Descrição rica: o editor grava HTML.
+    expect(writes[0].body[s.field]).toBe(s.rico ? `<p>${s.value}</p>` : s.value);
     if (s.key === "caso")
       expect(writes[0].body.situacao_deferimento).toBe("ativo");
     if (s.key === "user") {
@@ -215,9 +218,12 @@ for (const s of scenarios)
     }
     await expect(page).not.toHaveURL(/\/editar$/);
     await page.goto(s.url);
-    await expect(page.locator(`[name="${s.field}"]`).first()).toHaveValue(
-      db[s.key][s.field],
-    );
+    if (s.rico)
+      await expect(page.locator(`[name="${s.field}"]`).first()).toHaveText(s.value);
+    else
+      await expect(page.locator(`[name="${s.field}"]`).first()).toHaveValue(
+        db[s.key][s.field],
+      );
     expect(errors).toEqual([]);
   });
 test("assistido: valores com centavos e ano do veículo no limite da coluna", async ({
@@ -526,7 +532,7 @@ test("casos: Mediação aparece com rótulo e selo e é aceita na edição", asy
   await page.locator("[name=descricao]").fill("Acordo em mediação");
   await page.locator("button[type=submit]").first().click();
   await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0].body).toMatchObject({ area_direito: "mediacao", descricao: "Acordo em mediação" });
+  expect(writes[0].body).toMatchObject({ area_direito: "mediacao", descricao: "<p>Acordo em mediação</p>" });
   expect(errors).toEqual([]);
 });
 test("casos: área fora da lista pede área em português, sem listar valores internos", async ({ page }) => {
@@ -4580,7 +4586,7 @@ test("todas: tela de edição leva ao aviso e volta, com a query, ao escolher a 
 
   await escolherUnidade(page, "Nova Lima");
   await expect(page).toHaveURL(/\/casos\/21\/editar\?origem=lista&x=1$/);
-  await expect(page.locator('[name="descricao"]')).toHaveValue("Descrição original");
+  await expect(page.locator('[name="descricao"]')).toHaveText("Descrição original");
   expect(new Set(pedidos)).toEqual(new Set(["2"]));
   // O aviso não fica no histórico: voltar não devolve o usuário a ele.
   await page.goBack();
@@ -4907,11 +4913,11 @@ test("#326 orientação nova: 401 ao salvar leva ao login e volta com o texto", 
   await page.locator("[name=descricao]").fill(texto);
   await vencerSessaoERelogar(page, db, url);
   expect(gravacoes).toEqual([]);
-  await expect(page.locator("[name=descricao]")).toHaveValue(texto);
+  await expect(page.locator("[name=descricao]")).toHaveText(texto);
   await page.locator("button[type=submit]").last().click();
   await expect.poll(() => gravacoes.length).toBe(1);
   expect(gravacoes[0].body).toMatchObject({
-    descricao: texto,
+    descricao: `<p>${texto}</p>`,
     area_direito: "penal",
   });
   await expect(page).toHaveURL(/\/orientacoes-juridicas\/77$/);
@@ -4930,12 +4936,12 @@ test("#326 caso novo: 401 ao salvar leva ao login e volta com o texto", async ({
   const texto = "Relato do caso digitado antes de a sessão vencer.";
   await page.locator("[name=descricao]").fill(texto);
   await vencerSessaoERelogar(page, db, url);
-  await expect(page.locator("[name=descricao]")).toHaveValue(texto);
+  await expect(page.locator("[name=descricao]")).toHaveText(texto);
   await page.locator("button[type=submit]").last().click();
   await expect.poll(() => gravacoes.length).toBe(1);
   expect(gravacoes[0]).toMatchObject({
     path: "/api/caso",
-    body: { descricao: texto, area_direito: "penal" },
+    body: { descricao: `<p>${texto}</p>`, area_direito: "penal" },
   });
   await expect(page).toHaveURL(/\/casos\/77$/);
   expect(await rascunhosGuardados(page)).toEqual([]);
@@ -4982,12 +4988,12 @@ test("#326 descartar rascunho volta ao registro salvo; cancelar apaga", async ({
   const url = "/plantao/orientacoes-juridicas/41/editar";
   await page.goto(url);
   const campo = page.locator("[name=descricao]");
-  await expect(campo).toHaveValue("Orientação original");
+  await expect(campo).toHaveText("Orientação original");
   await campo.fill("Texto que vai ser descartado");
   await page.reload();
-  await expect(campo).toHaveValue("Texto que vai ser descartado");
+  await expect(campo).toHaveText("Texto que vai ser descartado");
   await page.getByRole("button", { name: "Descartar rascunho" }).click();
-  await expect(campo).toHaveValue("Orientação original");
+  await expect(campo).toHaveText("Orientação original");
   await expect(page.getByTestId("aviso-rascunho")).toHaveCount(0);
   expect(await rascunhosGuardados(page)).toEqual([]);
   await campo.fill("Texto abandonado no cancelar");
@@ -5447,7 +5453,7 @@ for (const [situacao, texto] of [
 }
 
 test("caso abas: cabeçalho, descrição com justificativa, responsáveis e clientes sem o card antigo", async ({ page }) => {
-  const { errors } = await setup(page, { caso: { ...caso, sub_area: "familia", descricao: "Linha 1\nLinha 2",
+  const { errors } = await setup(page, { caso: { ...caso, sub_area: "familia", descricao: "<p>Linha 1</p><p>Linha 2</p>",
     justif_indeferimento: "Renda acima do limite", orientador: orientadora, estagiario: null, colaborador: null,
     clientes: [atendido] } });
   await page.goto("/casos/21");
@@ -5456,7 +5462,8 @@ test("caso abas: cabeçalho, descrição com justificativa, responsáveis e clie
   await expect(page.getByText("Informações do Caso")).toHaveCount(0);
   await expect(page.getByText("Justificativa de Indeferimento")).toBeVisible();
   await expect(page.getByText("Renda acima do limite")).toBeVisible();
-  await expect(page.getByText("Linha 1")).toHaveCSS("white-space", "pre-line");
+  // A API entrega o texto antigo com cada linha num parágrafo.
+  await expect(page.locator(".texto-rico p")).toHaveText(["Linha 1", "Linha 2"]);
   const responsaveis = page.locator("dl");
   await expect(responsaveis.getByRole("link", { name: "Admin Teste" })).toHaveAttribute("href", "/usuarios/1?caso=21");
   await expect(responsaveis.getByRole("link", { name: "Orientadora Fictícia" })).toHaveAttribute("href", "/usuarios/2?caso=21");
@@ -5592,7 +5599,7 @@ test("caso abas: retorno à aba de origem a partir de evento, edição e perfil"
   await page.locator('[name="descricao"]').fill("Descrição revisada");
   await page.getByRole("button", { name: "Salvar Alterações" }).click();
   await expect(page).toHaveURL(/\/casos\/21\?aba=lembretes$/);
-  expect(writes.at(-1).body.descricao).toBe("Descrição revisada");
+  expect(writes.at(-1).body.descricao).toBe("<p>Descrição revisada</p>");
 
   // Responsáveis ficam na aba Caso; o perfil completo (admin) volta a ela.
   await abrirAbaCaso(page, "Caso");
@@ -7066,7 +7073,7 @@ test("orientação: cabeçalho no padrão do caso; Editar → Cancelar/Salvar vo
   await page.getByRole("button", { name: "Salvar Alterações" }).click();
   await expect(page).toHaveURL(/\/orientacoes-juridicas\/41$/);
   await expect(page.getByText("Descrição revisada")).toBeVisible();
-  expect(writes.at(-1).body.descricao).toBe("Descrição revisada");
+  expect(writes.at(-1).body.descricao).toBe("<p>Descrição revisada</p>");
   await page.getByRole("link", { name: "Voltar" }).click();
   await expect(page).toHaveURL(/\/orientacoes-juridicas$/);
   expect(errors).toEqual([]);
@@ -7104,7 +7111,7 @@ test("nova orientação: Cadastrar novo atendido preserva o preenchido e associa
   await expect(page).toHaveURL(/novo-atendido\?retorno=/);
   await page.getByRole("link", { name: "Cancelar" }).click();
   await expect(page).toHaveURL(/nova-orientacao-juridica$/);
-  await expect(page.locator("[name=descricao]")).toHaveValue("Dúvida sobre pensão");
+  await expect(page.locator("[name=descricao]")).toHaveText("Dúvida sobre pensão");
 
   // Salvar o cadastro volta com a descrição e o atendido associado.
   // O cadastro chega preenchido pelo próprio rascunho (#326), sem digitar campo a campo.
@@ -7120,7 +7127,7 @@ test("nova orientação: Cadastrar novo atendido preserva o preenchido e associa
   await page.getByRole("button", { name: "Criar Atendido" }).click();
   await expect.poll(() => criados.length, { message: "POST /atendido" }).toBe(1);
   await expect(page).toHaveURL(/nova-orientacao-juridica$/);
-  await expect(page.locator("[name=descricao]")).toHaveValue("Dúvida sobre pensão");
+  await expect(page.locator("[name=descricao]")).toHaveText("Dúvida sobre pensão");
   await expect(page.getByText("Pessoa Nova", { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -7573,4 +7580,89 @@ test('DJEN: Descartar no detalhe da publicação explica a ação no botão e na
   const confirmar = page.getByRole('alertdialog').getByRole('button', { name: 'Descartar', exact: true });
   await expect(confirmar).toHaveAccessibleDescription(/descartada.*continua no acervo/);
   expect(state.errors).toEqual([]);
+});
+
+// Descrição em texto rico (editor Tiptap) no caso e na orientação jurídica.
+const editorDescricao = (page) => page.getByRole("textbox", { name: "Descrição" });
+async function colarHtml(page, html) {
+  await editorDescricao(page).evaluate((el, conteudo) => {
+    const dados = new DataTransfer();
+    dados.setData("text/html", conteudo);
+    dados.setData("text/plain", "colado");
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dados, bubbles: true, cancelable: true }));
+  }, html);
+}
+for (const alvo of [
+  { nome: "caso", url: "/casos/21", chave: "caso" },
+  { nome: "orientação", url: "/plantao/orientacoes-juridicas/41", chave: "orientacao" },
+])
+  test(`${alvo.nome}: descrição rica formata, cola só o permitido, salva e reabre`, async ({ page }) => {
+    const { db, writes, errors } = await setup(page);
+    await page.goto(`${alvo.url}/editar`);
+    const editor = editorDescricao(page);
+    await expect(editor).toHaveText(/original/);
+    const barra = page.getByRole("toolbar", { name: "Formatação de Descrição" });
+    for (const rotulo of [/Negrito/, /Itálico/, /Sublinhado/, "Subtítulo", "Lista com marcadores", "Lista numerada", "Citação", "Link"])
+      await expect(barra.getByRole("button", { name: rotulo })).toBeVisible();
+
+    // Teclado: Ctrl+A e Ctrl+B põem tudo em negrito; o botão fica pressionado.
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("ControlOrMeta+b");
+    await expect(barra.getByRole("button", { name: /Negrito/ })).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await barra.getByRole("button", { name: "Lista numerada" }).click();
+    await page.keyboard.type("primeiro item");
+
+    // Link: javascript: é recusado; endereço sem protocolo ganha https://.
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await barra.getByRole("button", { name: "Link" }).click();
+    const endereco = page.getByLabel("Endereço do link");
+    await endereco.fill("javascript:alert(1)");
+    await page.getByRole("button", { name: "Aplicar" }).click();
+    await expect(page.getByText("Use um endereço http, https ou e-mail.")).toBeVisible();
+    await endereco.fill("exemplo.org");
+    await page.getByRole("button", { name: "Aplicar" }).click();
+    await expect(page.getByLabel("Endereço do link")).toHaveCount(0);
+    await expect(editor).toBeFocused();
+
+    // Colar de Word/sites: fica a estrutura permitida, sem imagem, estilo ou script.
+    await page.keyboard.press("Enter");
+    await colarHtml(page, '<h1>Título colado</h1><p style="color:red"><span class="x">Trecho</span> <b>forte</b>'
+      + '<img src="https://exemplo.org/x.png"></p><script>alert(1)</script><table><tr><td>célula</td></tr></table>');
+    await expect(editor.locator("img, table, h1, script, span[style]")).toHaveCount(0);
+    await expect(editor).toContainText("Trecho forte");
+
+    await page.getByRole("button", { name: "Salvar Alterações" }).click();
+    await expect.poll(() => writes.length).toBe(1);
+    const html = writes[0].body.descricao;
+    expect(html).toMatch(/^<p><strong>.*original<\/strong><\/p>/);
+    expect(html).toContain("<ol><li><p>primeiro item</p></li></ol>");
+    expect(html).toContain('href="https://exemplo.org"');
+    expect(html).toContain("<strong>forte</strong>");
+    expect(html).not.toMatch(/<(img|table|h1|script|span)|style=|javascript:/);
+
+    // Exibição usa o HTML (a API devolveria o mesmo, já limpo); reabrir mantém a formatação.
+    await expect(page).toHaveURL(new RegExp(`${alvo.url}$`));
+    const exibicao = page.locator(".texto-rico").first();
+    await expect(exibicao.locator("strong").first()).toContainText("original");
+    await expect(exibicao.locator("ol li")).toHaveText("primeiro item");
+    await expect(exibicao.getByRole("link", { name: "exemplo.org" })).toHaveAttribute("href", "https://exemplo.org");
+    await page.goto(`${alvo.url}/editar`);
+    await expect(editor.locator("ol li")).toHaveText("primeiro item");
+    await expect(editor.locator("strong").first()).toContainText("original");
+    expect(db[alvo.chave].descricao).toBe(html);
+    expect(errors).toEqual([]);
+  });
+
+test("orientação: descrição longa não tem mais limite de 5000 caracteres na tela", async ({ page }) => {
+  const { writes } = await setup(page);
+  await page.goto("/plantao/orientacoes-juridicas/41/editar");
+  const longo = "a".repeat(6000);
+  await editorDescricao(page).fill(longo);
+  await page.getByRole("button", { name: "Salvar Alterações" }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0].body.descricao).toBe(`<p>${longo}</p>`);
 });

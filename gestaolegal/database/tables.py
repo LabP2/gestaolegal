@@ -295,13 +295,17 @@ assistidos_pessoa_juridica = Table(
     fk_tenant("assistidos_pessoa_juridica", "id_assistido", "assistidos"),
 )
 
+# MEDIUMTEXT (16 MB) no MySQL. Nas descrições de caso e orientação, o limite
+# de gravação fica em gestaolegal/utils/texto_rico.py.
+TEXTO_LONGO = Text().with_variant(MEDIUMTEXT(), "mysql")
+
 orientacao_juridica = Table(
     "orientacao_juridica",
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("area_direito", String(50), nullable=False),
     Column("sub_area", String(50), nullable=True),
-    Column("descricao", Text, nullable=False),
+    Column("descricao", TEXTO_LONGO, nullable=False),
     Column("data_criacao", DateTime, nullable=True),
     Column("status", Integer, nullable=False),
     Column("id_usuario", Integer, nullable=True),
@@ -346,7 +350,7 @@ casos = Table(
     Column("situacao_deferimento", String(50), nullable=False),
     Column("justif_indeferimento", String(280), nullable=True),
     Column("status", Boolean, nullable=False),
-    Column("descricao", Text, nullable=True),
+    Column("descricao", TEXTO_LONGO, nullable=True),
     Column("numero_ultimo_processo", Integer, nullable=True),
     coluna_unidade(),
     coluna_tenant(),
@@ -805,8 +809,6 @@ password_reset_tokens = Table(
 
 
 # --- DJEN (docs/plano-djen.md, §3) -------------------------------------------
-
-TEXTO_LONGO = Text().with_variant(MEDIUMTEXT(), "mysql")
 
 # Publicações capturadas do Diário de Justiça Eletrônico Nacional. Uma OAB
 # cadastrada em dois NPJs recebe a mesma publicação nos dois, como registros

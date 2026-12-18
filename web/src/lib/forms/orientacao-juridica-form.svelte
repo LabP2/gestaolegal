@@ -8,7 +8,7 @@
 		orientacaoJuridicaCreateFormSchema,
 		type OrientacaoJuridicaCreateFormSchema
 	} from './schemas/orientacao-juridica-schema';
-	import { AvisoRascunho, SimpleSelect, SimpleTextArea } from '#lib/components/forms/index.ts';
+	import { AvisoRascunho, SimpleEditorRico, SimpleSelect } from '#lib/components/forms/index.ts';
 	import { usarRascunho } from './rascunho.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -167,13 +167,12 @@
 				/>
 			{/if}
 
-			<SimpleTextArea
+			<SimpleEditorRico
 				label="Descrição"
 				name="descricao"
 				{form}
 				bind:value={$formData.descricao}
 				placeholder="Descreva detalhadamente a orientação jurídica prestada..."
-				rows={6}
 			/>
 		</Card.Content>
 	</Card.Root>

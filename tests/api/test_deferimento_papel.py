@@ -37,7 +37,7 @@ def test_estagiario_nao_altera_situacao_do_deferimento(
         situacao_deferimento="indeferido",
         justif_indeferimento="Sem competência",
     )
-    assert caso["descricao"] == "Editado pelo estagiário"
+    assert caso["descricao"] == "<p>Editado pelo estagiário</p>"
     assert caso["situacao_deferimento"] == "aguardando_deferimento"
     assert caso["justif_indeferimento"] is None
 
