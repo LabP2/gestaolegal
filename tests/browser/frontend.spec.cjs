@@ -8104,3 +8104,52 @@ for (const tela of [
     expect(writes[0]).toEqual({ path: tela.api(99), body: { descricao: "<p>Descrição do outro registro</p>" } });
     expect(errors).toEqual([]);
   });
+
+test('documentos: em 390 px a linha de ações das fichas cabe na tela', async ({ page }) => {
+  const declaracao = { tipo: 'declaracao_veracidade', titulo: 'Declaração de veracidade', descricao: '', donos: ['atendido', 'caso', 'processo'] };
+  const { errors } = await setupDocumentos(page, { tipos: [tipoProcuracao, declaracao] });
+  const processo = { id: 91, especie: 'Ação de alimentos com pedido liminar', numero: '0000001-00.2026.8.13.0000',
+    id_caso: 21, unidade_id: 1, status: true, id_criado_por: 1, partes: [], etiquetas: [], total_publicacoes: 2 };
+  await page.route('**/api/processos/91', r => r.fulfill({ json: { success: true, data: processo } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const rota of ['/casos/21', '/processos/91', '/plantao/atendidos-assistidos/11']) {
+    await page.goto(rota);
+    const gerar = page.getByTestId('gerar-documento');
+    await expect(gerar, rota).toBeVisible();
+    const fichaCabe = await page.evaluate(() => {
+      const fora = [...document.querySelectorAll('main button, main a')]
+        .filter(el => el.offsetParent && el.getBoundingClientRect().right > window.innerWidth + 0.5)
+        // Abas ficam num contêiner com rolagem horizontal própria: passar da tela ali é o esperado.
+        .filter(el => ![...(function* (n) { while ((n = n.parentElement)) yield n; })(el)]
+          .some(p => ['auto', 'scroll'].includes(getComputedStyle(p).overflowX)))
+        .map(el => el.textContent.trim());
+      return { fora, rola: document.documentElement.scrollWidth > window.innerWidth };
+    });
+    expect(fichaCabe, rota).toEqual({ fora: [], rola: false });
+  }
+  expect(errors).toEqual([]);
+});
+
+test('documentos: em 390 px o menu lateral fecha ao navegar, com Esc e com clique fora', async ({ page }) => {
+  const { errors } = await setupDocumentos(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/casos');
+  const abrir = page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).first();
+  const menu = page.locator('[data-sidebar=sidebar][data-mobile=true]');
+  for (const [destino, url] of [['Documentos', /\/documentos$/], ['Sobre', /\/sobre$/]]) {
+    await abrir.click();
+    await expect(menu).toBeVisible();
+    await menu.locator(`[data-sidebar=menu-button]`, { hasText: destino }).click();
+    await expect(page).toHaveURL(url);
+    await expect(menu).toBeHidden();
+  }
+  await abrir.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await abrir.click();
+  await expect(menu).toBeVisible();
+  await page.mouse.click(380, 400);
+  await expect(menu).toBeHidden();
+  expect(errors).toEqual([]);
+});
