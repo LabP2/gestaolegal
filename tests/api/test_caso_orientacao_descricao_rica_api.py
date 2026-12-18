@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 from flask.testing import FlaskClient
-from sqlalchemy import update
+from sqlalchemy import create_engine, insert, select, text, update
 
 from gestaolegal.database.session import get_session
 from gestaolegal.database.tables import casos, orientacao_juridica
@@ -179,17 +179,116 @@ def test_busca_ve_o_texto_puro_e_nao_as_tags(client: FlaskClient, auth_headers, 
         assert (orientacao["id"] in orient_achadas) is acha, termo
 
 
-def test_busca_acha_linha_sem_texto_de_busca(client: FlaskClient, auth_headers, sample_caso_data):
-    """Linha gravada direto (seed, carga antiga) sem `descricao_busca` cai na descrição."""
-    caso = _criar_caso(client, auth_headers, sample_caso_data, "provisório")
-    with get_session() as session, sem_tenant("teste: linha sem coluna de busca"):
+HTML_BUSCA = "<p>Pedido de <strong>alimentos</strong> &amp; guarda</p>"
+
+
+def _item(client, headers, sample_caso_data, tipo) -> tuple[dict[str, Any], Any, str]:
+    if tipo == "caso":
+        return _criar_caso(client, headers, sample_caso_data, "Texto anterior exclusivo"), casos, "/api/caso/"
+    item = _criar_orientacao(client, headers, "Texto anterior exclusivo")
+    return item, orientacao_juridica, "/api/orientacao_juridica/"
+
+
+def _sombra(tabela, id_: int) -> str | None:
+    with get_session() as session, sem_tenant("teste: leitura da sombra"):
+        return session.execute(
+            select(tabela.c.descricao_busca).where(tabela.c.id == id_)
+        ).scalar_one()
+
+
+def _acha(client, headers, rota, termo) -> set[int]:
+    return _ids(client.get(rota, query_string={"search": termo}, headers=headers))
+
+
+@pytest.mark.parametrize("tipo", ["caso", "orientacao"])
+@pytest.mark.parametrize(
+    "valores",
+    [
+        {"descricao": HTML_BUSCA},  # UPDATE direto: a sombra antiga não fica
+        {"descricao": HTML_BUSCA, "descricao_busca": None},
+        {"descricao": HTML_BUSCA, "descricao_busca": ""},
+        {"descricao": HTML_BUSCA, "descricao_busca": "valor errado"},
+    ],
+    ids=["sem-sombra", "sombra-nula", "sombra-vazia", "sombra-errada"],
+)
+def test_update_direto_recalcula_a_sombra(
+    client: FlaskClient, auth_headers, sample_caso_data, tipo, valores
+):
+    item, tabela, rota = _item(client, auth_headers, sample_caso_data, tipo)
+    with get_session() as session, sem_tenant("teste: UPDATE direto"):
+        session.execute(update(tabela).where(tabela.c.id == item["id"]).values(**valores))
+        session.commit()
+    assert _sombra(tabela, item["id"]) == "Pedido de alimentos & guarda"
+    assert item["id"] in _acha(client, auth_headers, rota, "Pedido de alimentos")
+    assert item["id"] not in _acha(client, auth_headers, rota, "anterior exclusivo")
+
+
+def test_insert_direto_e_descricao_vazia_gravam_a_sombra(client: FlaskClient, auth_headers):
+    modelo = _criar_orientacao(client, auth_headers, "Molde da linha")
+    with get_session() as session, sem_tenant("teste: INSERT direto"):
+        base = session.execute(
+            select(orientacao_juridica.c.tenant_id, orientacao_juridica.c.unidade_id)
+            .where(orientacao_juridica.c.id == modelo["id"])
+        ).one()
+        ids = [
+            session.execute(
+                insert(orientacao_juridica).values(
+                    area_direito="penal", status=1, descricao=descricao, **base._asdict()
+                )
+            ).inserted_primary_key[0]
+            for descricao in (HTML_BUSCA, "")
+        ]
+        session.commit()
+    assert _sombra(orientacao_juridica, ids[0]) == "Pedido de alimentos & guarda"
+    assert _sombra(orientacao_juridica, ids[1]) is None  # vazia vira NULL, nunca ''
+    assert ids[0] in _acha(client, auth_headers, "/api/orientacao_juridica/", "Pedido de alimentos")
+
+
+@pytest.mark.parametrize("tipo", ["caso", "orientacao"])
+@pytest.mark.parametrize("sombra", [None, ""], ids=["nula", "vazia"])
+@pytest.mark.parametrize("descricao", [HTML_BUSCA, "Pedido de alimentos & guarda"], ids=["html", "texto"])
+def test_sombra_ausente_de_carga_externa_ainda_e_achada(
+    client: FlaskClient, auth_headers, sample_caso_data, tipo, sombra, descricao
+):
+    """SQL textual (carga externa) passa por fora do listener e pode deixar a sombra ausente."""
+    item, tabela, rota = _item(client, auth_headers, sample_caso_data, tipo)
+    with get_session() as session, sem_tenant("teste: carga SQL externa"):
         session.execute(
-            update(casos).where(casos.c.id == caso["id"])
-            .values(descricao="Texto antigo de partilha", descricao_busca=None)
+            text(f"UPDATE {tabela.name} SET descricao = :d, descricao_busca = :b WHERE id = :id"),
+            {"d": descricao, "b": sombra, "id": item["id"]},
         )
         session.commit()
-    achados = _ids(client.get("/api/caso/", query_string={"search": "partilha"}, headers=auth_headers))
-    assert caso["id"] in achados
+    assert _sombra(tabela, item["id"]) == sombra
+    assert item["id"] in _acha(client, auth_headers, rota, "Pedido de alimentos")
+    assert item["id"] in _acha(client, auth_headers, rota, "ALIMENTOS & guarda")
+    assert item["id"] not in _acha(client, auth_headers, rota, "strong")
+
+
+def test_seed_database_grava_a_sombra_e_respeita_esquema_antigo():
+    from scripts.seed_database import MARCA, MARCA_ANTIGA, Seed
+
+    engine = create_engine("sqlite:///:memory:")
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE TABLE casos (id INTEGER PRIMARY KEY, tenant_id INTEGER, unidade_id INTEGER,"
+            " descricao TEXT, descricao_busca TEXT)"
+        )
+        conn.exec_driver_sql(
+            "CREATE TABLE orientacao_juridica (id INTEGER PRIMARY KEY, tenant_id INTEGER,"
+            " unidade_id INTEGER, descricao TEXT)"  # revisão anterior à coluna
+        )
+        conn.execute(
+            text("INSERT INTO casos VALUES (1, 1, 1, :d, :d)"),
+            {"d": f"[{MARCA_ANTIGA}] Pedido de alimentos"},
+        )
+        seed = Seed(conn, 1)
+        novo = f"[{MARCA}] Pedido de alimentos"
+        # Troca de marca (garantir → UPDATE) e INSERT novo recalculam a sombra.
+        assert seed.garantir("casos", {"unidade_id": 1, "descricao": novo}) == 1
+        outro = seed.garantir("casos", {"unidade_id": 1, "descricao": "<p>Outro <em>caso</em></p>"})
+        assert seed.garantir("orientacao_juridica", {"unidade_id": 1, "descricao": "Antiga"})
+        linhas = dict(conn.execute(text("SELECT id, descricao_busca FROM casos")).all())
+    assert linhas == {1: novo, outro: "Outro caso"}
 
 
 def test_descricao_em_texto_e_a_coluna_gravada():

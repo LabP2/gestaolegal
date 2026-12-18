@@ -5,6 +5,7 @@ from werkzeug.datastructures import FileStorage
 from gestaolegal.services.processo_service import ProcessoService
 from gestaolegal.common import PageParams, PaginatedResult
 from gestaolegal.database.session import get_session, transaction
+from gestaolegal.database.tables import casos
 from gestaolegal.exceptions import (
     DatabaseException,
     ForbiddenException,
@@ -224,9 +225,11 @@ class CasoService:
 
             # Também casa casos cujas partes envolvidas (clientes) ou cujo
             # estagiário responsável têm o nome buscado.
-            caso_ids = self.repository.find_ids_by_atendido_nome(
-                search
-            ) + self.repository.find_ids_by_estagiario_nome(search)
+            caso_ids = (
+                self.repository.find_ids_by_atendido_nome(search)
+                + self.repository.find_ids_by_estagiario_nome(search)
+                + self.repository.ids_sem_sombra_com(casos, search)
+            )
             if caso_ids:
                 search_clauses.append(
                     WhereClause(column="id", operator="in", value=caso_ids)

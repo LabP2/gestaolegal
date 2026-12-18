@@ -8,7 +8,7 @@ O editor do front grava HTML. O backend é quem garante a segurança:
   antigo, em texto simples, vira parágrafos escapados; HTML passa de novo
   pelo filtro. A API só entrega HTML limpo, sem conversão em massa no banco.
 - `descricao_em_texto` é a descrição em texto puro: a busca usa (coluna
-  `descricao_busca`, mantida na gravação) e serve onde não cabe formatação
+  `descricao_busca`, mantida na gravação por utils/sombra_descricao.py) e serve onde não cabe formatação
   (notificação, relatórios). Função pública e estável: aceita HTML do editor
   ou texto antigo e devolve sempre o mesmo texto que a busca vê.
 """

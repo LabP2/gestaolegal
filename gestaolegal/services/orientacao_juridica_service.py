@@ -3,6 +3,7 @@ from typing import cast
 
 from gestaolegal.common import PageParams, PaginatedResult
 from gestaolegal.database.session import transaction
+from gestaolegal.database.tables import orientacao_juridica
 from gestaolegal.exceptions import DatabaseException, NotFoundException
 from gestaolegal.models.orientacao_juridica import (
     OrientacaoJuridica,
@@ -124,7 +125,9 @@ class OrientacaoJuridicaService:
             search_clauses: list[WhereClause | ComplexWhereClause] = [
                 busca_descricao(search)
             ]
-            atendido_ids = self.repository.find_ids_by_atendido_nome(search)
+            atendido_ids = self.repository.find_ids_by_atendido_nome(
+                search
+            ) + self.repository.ids_sem_sombra_com(orientacao_juridica, search)
             if atendido_ids:
                 search_clauses.append(
                     WhereClause(column="id", operator="in", value=atendido_ids)

@@ -7,12 +7,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from gestaolegal.config import Config
 from gestaolegal.database.guarda_tenant import instalar_guarda
+from gestaolegal.utils.sombra_descricao import instalar_sombra
 
 engine = create_engine(
     Config.SQLALCHEMY_DATABASE_URI, **Config.SQLALCHEMY_ENGINE_OPTIONS, echo=False
 )
 # Recusa statements que escapem do tenant ativo (docs/plano-multitenant.md §2.3).
 instalar_guarda(engine)
+# Recalcula descricao_busca a cada gravação da descrição (utils/sombra_descricao.py).
+instalar_sombra(engine)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
