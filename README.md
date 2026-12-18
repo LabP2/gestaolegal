@@ -371,6 +371,52 @@ docker compose -f docker-compose.dev.yml up -d --build djen-worker
 
 ---
 
+## Modelos de documento
+
+O menu **Documentos** e o botão **Gerar documento** das fichas de caso,
+processo e atendido preenchem um modelo DOCX com os dados do cadastro
+(docxtpl, em sandbox e com autoescape). O documento gerado é sempre anexado
+ao registro de origem, na aba Arquivos, e o histórico do caso registra o tipo e
+o sha256 do modelo usado. Editar um campo no formulário vale só para aquele
+documento: o cadastro não muda.
+
+Os modelos não ficam no repositório. Cada NPJ tem os seus no volume privado,
+em `PRIVATE_FILES_ROOT/<tenant_id>/modelos/<tipo>.docx`, e um tipo só aparece
+para o NPJ que tiver o arquivo instalado. O catálogo (tipos, campos e
+variáveis) está em `gestaolegal/services/documentos/catalogo.py`.
+
+### Instalar ou atualizar um modelo
+
+No contêiner da API (precisa do volume e do ClamAV):
+
+```bash
+docker compose exec api uv run python scripts/instalar_modelo.py \
+  --tenant <slug> --tipo procuracao /caminho/procuracao.docx --so-validar
+docker compose exec api uv run python scripts/instalar_modelo.py \
+  --tenant <slug> --tipo procuracao /caminho/procuracao.docx
+```
+
+O script recusa o arquivo se ele não for um DOCX válido, se tiver macro, se o
+antivírus não o liberar, se pedir uma variável que o catálogo do tipo não
+tem ou se não puder ser preenchido no sandbox. A versão anterior fica ao lado,
+como `<tipo>.<sha256 curto>.anterior.docx`, e o script imprime o sha256 da
+nova. `--so-validar` faz as mesmas checagens sem instalar.
+
+### Variáveis por tipo
+
+Texto fixo do NPJ (nome, rodapé, logos, lista de advogados) fica no próprio
+DOCX. Datas chegam por extenso ("18 de dezembro de 2026"), CPF como
+`000.000.000-00`, OAB como `123.456` e número de processo no padrão CNJ quando
+tiver 20 dígitos. Variável opcional não preenchida chega como texto vazio.
+
+**Procuração** (`procuracao`; sai de caso ou processo): `nome_assistido`,
+`num_cpf`, `sigla_identidade`, `sigla_estado_identidade`, `num_rg`,
+`nome_orientador`, `uf_oab_orientador`, `num_oab_orientador`,
+`nome_estagiario`, `uf_oab_estagiario`, `num_oab_estagiario`, `tipo_acao`,
+`num_acao` (opcional; o modelo escolhe o texto com `{%p if num_acao %}`),
+`cidade_assinatura`, `data_assinatura`. O `procuracao.docx` do docsdaj
+funciona sem ajuste.
+
 ## Antivírus compartilhado
 
 Em produção/QA, suba a [stack independente antivirus](deploy/antivirus/README.md)
