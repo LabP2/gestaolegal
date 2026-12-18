@@ -160,3 +160,6 @@ from gestaolegal.services.anexo_politicas import POLITICAS_ANEXO
 from gestaolegal.services.anexo_service import AnexoService
 registrar_rotas_anexos(processo_controller, POLITICAS_ANEXO["processo"],
                        lambda: AnexoService(POLITICAS_ANEXO["processo"]))
+
+from gestaolegal.controllers.documento_controller import registrar_rotas_documentos
+registrar_rotas_documentos(processo_controller, "processo")

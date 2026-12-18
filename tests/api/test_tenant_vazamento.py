@@ -547,6 +547,17 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ),
     # --- etiquetas de processo (catálogo por NPJ) ---
     ("GET", "/api/etiquetas"): Rota("colecao"),
+    # --- documentos gerados (modelo por tenant; o isolamento do dono com modelo
+    # instalado nos dois NPJs está em test_documentos_api.py) ---
+    ("GET", "/api/documentos"): Rota("colecao"),
+    **{
+        (metodo, f"/api/{prefixo}/<int:dono_id>/documentos/{acao}"): Rota(
+            "id", {"dono_id": dono}, query="tipo=procuracao",
+            json=(lambda _: {"tipo": "procuracao", "valores": {}}) if metodo == "POST" else None,
+        )
+        for prefixo, dono in (("caso", "caso"), ("processos", "processo"), ("atendido", "atendido"))
+        for metodo, acao in (("GET", "campos"), ("POST", "gerar"))
+    },
     # A unicidade por NPJ está em test_etiquetas.py; aqui, só não tocar na DAJ.
     ("POST", "/api/etiquetas"): Rota("escrita", json=lambda _: {"nome": "Etiqueta do outro NPJ"}),
     ("PUT", "/api/etiquetas/<int:id>"): Rota("id", {"id": "etiqueta"}, json=lambda _: {"nome": "Outro"}),

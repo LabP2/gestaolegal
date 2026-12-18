@@ -24,6 +24,7 @@ dependencies = [
     "nh3>=0.2.17",
     "scikit-learn>=1.5,<2",
     "olefile==0.47",
+    "docxtpl>=0.20.2",
 ]
 
 [tool.setuptools]

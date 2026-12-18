@@ -503,3 +503,6 @@ def get_historico_by_caso(caso_id: int):
         caso_id, page_params=PageParams(page=page, per_page=per_page)
     )
     return success_response(data=result.to_dict())
+
+from gestaolegal.controllers.documento_controller import registrar_rotas_documentos
+registrar_rotas_documentos(caso_controller, "caso")

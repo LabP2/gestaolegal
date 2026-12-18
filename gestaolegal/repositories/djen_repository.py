@@ -405,6 +405,16 @@ class DjenOabRepository(BaseRepository):
             self.escopo(sql_delete(djen_oabs).where(djen_oabs.c.id == id), djen_oabs)
         )
 
+    def por_usuarios(self, ids: list[int]) -> dict[int, tuple[str, str]]:
+        """(UF, número) da OAB ativa de cada usuário; a de menor id se houver mais de uma."""
+        stmt = self.escopo(
+            select(djen_oabs.c.id_usuario, djen_oabs.c.uf_oab, djen_oabs.c.numero_oab)
+            .where(djen_oabs.c.id_usuario.in_(ids), djen_oabs.c.ativo.is_(True))
+            .order_by(djen_oabs.c.id.desc()),
+            djen_oabs,
+        )
+        return {r.id_usuario: (r.uf_oab, r.numero_oab) for r in self.session.execute(stmt)}
+
     def usuarios_com_oab(
         self, unidade_id: int, papeis: tuple[str, ...]
     ) -> list[dict[str, Any]]:

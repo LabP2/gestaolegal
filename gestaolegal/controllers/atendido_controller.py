@@ -276,3 +276,6 @@ def arvore_arquivos(id: int):
     per_page = min(max(request.args.get("per_page", default=50, type=int), 1), 100)
     return success_response(data=AnexoArvoreService().atendido(
         id, request.args.get("no", ""), PageParams(page=page, per_page=per_page)))
+
+from gestaolegal.controllers.documento_controller import registrar_rotas_documentos
+registrar_rotas_documentos(atendido_controller, "atendido")

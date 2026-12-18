@@ -1,0 +1,193 @@
+"""Catálogo dos documentos: um registro por tipo, com os campos do modelo.
+
+Cada campo diz a variável do DOCX, o rótulo da tela, o tipo, se é
+obrigatório e de onde vem o valor sugerido. `origem` lê do cadastro (grupo
+"Dados do cadastro"); sem `origem`, o campo é "A preencher", com `padrao`
+opcional (hoje, "RG"...). As funções só leem o `Contexto` já montado pelo
+service, sem SQL próprio.
+
+Fica em código nesta etapa. Um modelo instalado só pode pedir variáveis que
+o catálogo do tipo dele conhece (`variaveis_do_tipo`): é o que o script de
+instalação e a geração conferem.
+"""
+
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Callable
+
+from gestaolegal.models.assistido import Assistido
+from gestaolegal.models.atendido import Atendido
+from gestaolegal.models.caso import Caso
+from gestaolegal.models.endereco import Endereco
+from gestaolegal.models.processo import Processo
+from gestaolegal.models.user import User
+from gestaolegal.services.documentos import formatacao as fmt
+from gestaolegal.utils.tempo import hoje_brasilia
+
+TIPOS_CAMPO = ("texto", "cpf", "uf", "data", "hora", "cnj", "cidade", "numero", "lista", "colaboradores")
+SIGLAS_IDENTIDADE = ("RG", "CNH", "CTPS", "Passaporte", "RNE", "Carteira funcional")
+LISTA_MAX = 10
+
+
+@dataclass
+class Contexto:
+    """Registros do dono, lidos uma vez e já filtrados por tenant e unidade."""
+
+    usuario: User
+    caso: Caso | None = None
+    processo: Processo | None = None
+    atendido: Atendido | None = None
+    assistido: Assistido | None = None
+    endereco: Endereco | None = None
+    orientador: User | None = None
+    estagiario: User | None = None
+    oabs: dict[int, tuple[str, str]] = field(default_factory=dict)  # id_usuario -> (UF, número)
+    cidade_unidade: str = ""
+    hoje: date = field(default_factory=hoje_brasilia)
+
+    def oab(self, usuario: User | None) -> tuple[str, str]:
+        if usuario is None or usuario.id is None:
+            return "", ""
+        return self.oabs.get(usuario.id) or fmt.oab(usuario.oab)
+
+
+Origem = Callable[[Contexto], Any]
+
+
+@dataclass(frozen=True)
+class Campo:
+    nome: str
+    rotulo: str
+    tipo: str = "texto"
+    obrigatorio: bool = True
+    origem: Origem | None = None
+    descricao_origem: str = ""  # "do cadastro do atendido"
+    padrao: Origem | None = None
+    maximo: int = 200
+    sugestoes: tuple[str, ...] = ()
+    ajuda: str = ""
+    # Variáveis do DOCX que o campo preenche, quando não é só `nome`.
+    variaveis: tuple[str, ...] = ()
+    expandir: Callable[[Any], dict[str, Any]] | None = None
+
+    @property
+    def grupo(self) -> str:
+        return "cadastro" if self.origem else "preencher"
+
+    def nomes_no_modelo(self) -> tuple[str, ...]:
+        return self.variaveis or (self.nome,)
+
+
+@dataclass(frozen=True)
+class TipoDocumento:
+    tipo: str
+    titulo: str
+    descricao: str
+    donos: tuple[str, ...]  # caso, processo, atendido
+    campos: tuple[Campo, ...]
+
+
+# Origens comuns ------------------------------------------------------------
+
+def _nome(c: Contexto):
+    return c.atendido.nome if c.atendido else None
+
+
+def _cpf(c: Contexto):
+    return fmt.cpf(c.atendido.cpf) if c.atendido and c.atendido.cpf else None
+
+
+def _rg(c: Contexto):
+    return c.assistido.rg if c.assistido and c.assistido.rg else None
+
+
+def _uf_endereco(c: Contexto):
+    return fmt.uf(c.endereco.estado) if c.endereco else ""
+
+
+def _cidade_unidade(c: Contexto):
+    return c.cidade_unidade
+
+
+def _hoje(c: Contexto):
+    return c.hoje.isoformat()
+
+
+def _numero_processo(c: Contexto):
+    return fmt.cnj(c.processo.numero) if c.processo and c.processo.numero else None
+
+
+def _identificacao_processo(c: Contexto):
+    return (c.processo.identificacao or "")[:200] if c.processo else ""
+
+
+def _num_caso(c: Contexto):
+    return str(c.caso.id) if c.caso else None
+
+
+def _usuario_nome(qual: str) -> Origem:
+    return lambda c: getattr(c, qual).nome if getattr(c, qual) else None
+
+
+def _usuario_oab(qual: str, parte: int) -> Origem:
+    return lambda c: c.oab(getattr(c, qual))[parte] or None
+
+
+# Blocos de campos reaproveitados entre modelos -------------------------------
+
+DO_ATENDIDO = "do cadastro do atendido"
+DA_TRIAGEM = "da triagem do assistido"
+
+
+def identificacao(*, nome_rg: str = "num_rg", nome_cpf: str = "num_cpf") -> tuple[Campo, ...]:
+    return (
+        Campo("nome_assistido", "Nome do(a) assistido(a)", origem=_nome, descricao_origem=DO_ATENDIDO, maximo=120),
+        Campo(nome_cpf, "CPF", "cpf", origem=_cpf, descricao_origem=DO_ATENDIDO),
+        Campo("sigla_identidade", "Tipo do documento de identidade", padrao=lambda c: "RG",
+              sugestoes=SIGLAS_IDENTIDADE, maximo=30),
+        Campo("sigla_estado_identidade", "UF de emissão do documento", "uf", padrao=_uf_endereco,
+              ajuda="Sugestão tirada do endereço do atendido."),
+        Campo(nome_rg, "Número do documento de identidade", origem=_rg, descricao_origem=DA_TRIAGEM, maximo=30),
+    )
+
+
+def local_e_data(*, cidade: str = "cidade_assinatura", data: str = "data_assinatura") -> tuple[Campo, ...]:
+    return (
+        Campo(cidade, "Local da assinatura", "cidade", padrao=_cidade_unidade, maximo=100),
+        Campo(data, "Data da assinatura", "data", padrao=_hoje),
+    )
+
+
+PROCURACAO = TipoDocumento(
+    tipo="procuracao",
+    titulo="Procuração",
+    descricao="Procuração do assistido para o orientador e o estagiário.",
+    donos=("caso", "processo"),
+    campos=(
+        *identificacao(),
+        Campo("nome_orientador", "Nome do(a) orientador(a)", origem=_usuario_nome("orientador"),
+              descricao_origem="do orientador do caso", maximo=120),
+        Campo("uf_oab_orientador", "UF da OAB do(a) orientador(a)", "uf", origem=_usuario_oab("orientador", 0),
+              descricao_origem="da OAB do orientador"),
+        Campo("num_oab_orientador", "Número da OAB do(a) orientador(a)", "numero",
+              origem=_usuario_oab("orientador", 1), descricao_origem="da OAB do orientador", maximo=15),
+        Campo("nome_estagiario", "Nome do(a) estagiário(a)", obrigatorio=False, origem=_usuario_nome("estagiario"),
+              descricao_origem="do estagiário do caso", maximo=120),
+        Campo("uf_oab_estagiario", "UF da OAB do(a) estagiário(a)", "uf", obrigatorio=False,
+              origem=_usuario_oab("estagiario", 0), descricao_origem="da OAB do estagiário"),
+        Campo("num_oab_estagiario", "Número da OAB do(a) estagiário(a)", "numero", obrigatorio=False,
+              origem=_usuario_oab("estagiario", 1), descricao_origem="da OAB do estagiário", maximo=15),
+        Campo("tipo_acao", "Tipo da ação", padrao=_identificacao_processo,
+              ajuda="Por exemplo: ação de alimentos."),
+        Campo("num_acao", "Número do processo", "cnj", obrigatorio=False, origem=_numero_processo,
+              descricao_origem="do processo", maximo=25,
+              ajuda="Sem número, a procuração cita só o tipo da ação."),
+        *local_e_data(),
+    ),
+)
+
+CATALOGO: dict[str, TipoDocumento] = {t.tipo: t for t in (PROCURACAO,)}
+
+
+def variaveis_do_tipo(tipo: TipoDocumento) -> set[str]:
+    return {nome for campo in tipo.campos for nome in campo.nomes_no_modelo()}

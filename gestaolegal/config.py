@@ -125,7 +125,7 @@ class Config:
         "PRIVATE_FILES_ROOT", "/data/gestaolegal/uploads"
     )
     # Subpastas da raiz privada, uma por fluxo de anexo.
-    PRIVATE_FILE_CATEGORIES: ClassVar[tuple[str, ...]] = ("casos", "eventos", "arquivos", "processos", "orientacoes", "atendidos")
+    PRIVATE_FILE_CATEGORIES: ClassVar[tuple[str, ...]] = ("casos", "eventos", "arquivos", "processos", "orientacoes", "atendidos", "modelos")
     # Teto por arquivo, separado do corpo HTTP limitado pelo Flask (413).
     MAX_FILE_SIZE: ClassVar[int] = 100 * 1024 * 1024  # MB na interface = MiB
     # Um arquivo por pedido, com 1 MiB para campos e envelope multipart.

@@ -7,6 +7,7 @@ from .auth_controller import auth_controller
 from .caso_controller import caso_controller
 from .evento_controller import evento_controller
 from .djen_controller import djen_controller
+from .documento_controller import documento_controller
 from .etiqueta_controller import etiqueta_controller
 from .fila_atendimento_controller import fila_atendimento_controller
 from .notificacao_controller import notificacao_controller
@@ -50,4 +51,5 @@ routes = [
     (processo_controller, "/api/processos"),
     (parte_controller, "/api/partes"),
     (etiqueta_controller, "/api/etiquetas"),
+    (documento_controller, "/api/documentos"),
 ]

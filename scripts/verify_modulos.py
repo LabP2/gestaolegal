@@ -69,6 +69,10 @@ MODULOS = {
             r"#326 usuário|escolher-unidade|todas guardado|todas: tela|sino:|notificacoes\.ts|etapa 2: datas"
         ),
     },
+    "documentos": {
+        "caminhos": r"documento|instalar_modelo",
+        "navegador": r"documentos:",
+    },
     # Testes transversais (tenant, ambiente, scripts de seed/reset, config).
     "nucleo": {
         "caminhos": (
