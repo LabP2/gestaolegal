@@ -40,8 +40,10 @@ def test_instala_no_tenant_e_aparece_na_lista(app, client, auth_headers, arquivo
 
 def test_nova_versao_guarda_a_anterior(app, arquivo, limpar):
     with app.app_context():
-        primeira = instalar(TENANT_DAJ, "procuracao", arquivo())
-        instalar(TENANT_DAJ, "procuracao", arquivo())  # mesma versão: nada a guardar
+        # O mesmo arquivo duas vezes: gerar de novo mudaria a data gravada no DOCX.
+        original = arquivo()
+        primeira = instalar(TENANT_DAJ, "procuracao", original)
+        instalar(TENANT_DAJ, "procuracao", original)  # mesma versão: nada a guardar
         segunda = instalar(TENANT_DAJ, "procuracao", arquivo([*PROCURACAO, "Versão 2"], nome="v2.docx"))
     assert primeira != segunda
     assert set(os.listdir(pasta_modelos(app))) == {
