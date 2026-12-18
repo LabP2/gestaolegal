@@ -31,6 +31,13 @@ def numero_oab(digitos: str | None) -> str:
     return f"{int(digitos):,}".replace(",", ".")
 
 
+def numero_oab_digitado(texto: str) -> str:
+    """Número digitado na tela: só dígitos (com ponto ou espaço) ganha a máscara; o resto, como veio."""
+    if texto and all(c.isdigit() or c in ". " for c in texto):
+        return numero_oab(so_digitos(texto))
+    return texto
+
+
 def oab(valor: str | None) -> tuple[str, str]:
     """(UF, número formatado) de um `usuarios.oab` em texto livre; senão vazio."""
     separada = separar_oab(valor)

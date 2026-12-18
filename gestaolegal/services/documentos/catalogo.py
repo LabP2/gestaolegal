@@ -24,7 +24,7 @@ from gestaolegal.models.user import User
 from gestaolegal.services.documentos import formatacao as fmt
 from gestaolegal.utils.tempo import hoje_brasilia
 
-TIPOS_CAMPO = ("texto", "cpf", "uf", "data", "hora", "cnj", "cidade", "numero", "lista", "colaboradores")
+TIPOS_CAMPO = ("texto", "cpf", "uf", "data", "hora", "cnj", "cidade", "numero", "oab", "lista", "colaboradores")
 SIGLAS_IDENTIDADE = ("RG", "CNH", "CTPS", "Passaporte", "RNE", "Carteira funcional")
 LISTA_MAX = 10
 
@@ -193,13 +193,13 @@ PROCURACAO = TipoDocumento(
               descricao_origem="do orientador do caso", maximo=120),
         Campo("uf_oab_orientador", "UF da OAB do(a) orientador(a)", "uf", origem=_usuario_oab("orientador", 0),
               descricao_origem="da OAB do orientador"),
-        Campo("num_oab_orientador", "Número da OAB do(a) orientador(a)", "numero",
+        Campo("num_oab_orientador", "Número da OAB do(a) orientador(a)", "oab",
               origem=_usuario_oab("orientador", 1), descricao_origem="da OAB do orientador", maximo=15),
         Campo("nome_estagiario", "Nome do(a) estagiário(a)", obrigatorio=False, origem=_usuario_nome("estagiario"),
               descricao_origem="do estagiário do caso", maximo=120),
         Campo("uf_oab_estagiario", "UF da OAB do(a) estagiário(a)", "uf", obrigatorio=False,
               origem=_usuario_oab("estagiario", 0), descricao_origem="da OAB do estagiário"),
-        Campo("num_oab_estagiario", "Número da OAB do(a) estagiário(a)", "numero", obrigatorio=False,
+        Campo("num_oab_estagiario", "Número da OAB do(a) estagiário(a)", "oab", obrigatorio=False,
               origem=_usuario_oab("estagiario", 1), descricao_origem="da OAB do estagiário", maximo=15),
         TIPO_ACAO,
         Campo("num_acao", "Número do processo", "cnj", obrigatorio=False, origem=_numero_processo,
@@ -254,7 +254,7 @@ COMPARECIMENTO = TipoDocumento(
               descricao_origem="do seu cadastro", maximo=120),
         Campo("uf_oab", "UF da OAB de quem assina", "uf", obrigatorio=False, origem=_usuario_oab("usuario", 0),
               descricao_origem="da sua OAB"),
-        Campo("num_oab", "Número da OAB de quem assina", "numero", obrigatorio=False,
+        Campo("num_oab", "Número da OAB de quem assina", "oab", obrigatorio=False,
               origem=_usuario_oab("usuario", 1), descricao_origem="da sua OAB", maximo=15),
     ),
 )
@@ -311,7 +311,7 @@ def patrono_e_colaboradores() -> tuple[Campo, ...]:
               descricao_origem="do orientador do caso", maximo=120),
         Campo("patrono_estadooab", "UF da OAB de quem substabelece", "uf", origem=_usuario_oab("orientador", 0),
               descricao_origem="da OAB do orientador"),
-        Campo("patrono_numoab", "Número da OAB de quem substabelece", "numero",
+        Campo("patrono_numoab", "Número da OAB de quem substabelece", "oab",
               origem=_usuario_oab("orientador", 1), descricao_origem="da OAB do orientador", maximo=15),
         Campo("colaboradores", "Substabelecidos", "colaboradores", opcoes=lambda c: c.pessoas_com_oab,
               ajuda="Escolha entre as pessoas da unidade com OAB ou digite nome e OAB."),

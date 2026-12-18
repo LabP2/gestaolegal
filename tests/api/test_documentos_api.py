@@ -4,6 +4,7 @@ Os modelos são DOCX neutros montados aqui, sem texto de tenant.
 """
 
 import io
+import json
 import os
 import zipfile
 
@@ -310,6 +311,8 @@ def test_gerar_em_processo_sem_caso_nao_escreve_historico(client, auth_headers, 
     resposta = _gerar(client, auth_headers, dono, valores)
     assert resposta.status_code == 201, resposta.get_json()
     assert get_success_data(resposta)["arquivo"]["id_processo"] == processo["id"]
+    # Sem caso não há histórico, mas a geração fica na auditoria do processo.
+    assert [r["depois"]["tipo"] for r in _auditoria_de_documentos("processo", processo["id"])] == ["procuracao"]
 
 
 def test_outro_npj_com_modelo_nao_ve_o_caso(client, cenario, instalar, headers_outro):
@@ -441,6 +444,19 @@ def test_substabelecimento_oferece_pessoas_com_oab_e_aceita_colaboradores(client
     texto = texto_docx(client.get(f"/api/caso/{cenario['caso']}/arquivos/{arquivo['id']}/download",
                                   headers=auth_headers).data)
     assert "Professor Teste OAB SP98.765" in texto and "ANA & BIA (MG 1.234); " in texto
+    # Número digitado só com dígitos sai com a mesma máscara do cadastro; `oab` junta "UF número".
+    valores["colaboradores"] = [{"nome": "Caio", "uf_oab": "sp", "num_oab": "345678"},
+                                {"nome": "Dora", "uf_oab": "", "num_oab": "12345-E"}]
+    valores["patrono_numoab"] = "98765"
+    instalar("substabelecimento", [
+        "{{ patrono_numoab }}", "{% for colaborador in colaboradores %}{{ colaborador.oab }}|{% endfor %}"])
+    gerado = client.post(f"{_rota(dono)}/gerar", headers=auth_headers,
+                         json={"tipo": "substabelecimento", "valores": valores})
+    assert gerado.status_code == 201, gerado.get_json()
+    arquivo = get_success_data(gerado)["arquivo"]
+    texto = texto_docx(client.get(f"/api/caso/{cenario['caso']}/arquivos/{arquivo['id']}/download",
+                                  headers=auth_headers).data)
+    assert texto.split("\n") == ["98.765", "SP 345.678|12345-E|"]
     valores["colaboradores"] = [{"nome": "X", "uf_oab": "ZZ", "num_oab": "1"}]
     erro = client.post(f"{_rota(dono)}/gerar", headers=auth_headers, json={"tipo": "substabelecimento", "valores": valores})
     assert erro.status_code == 400 and "UF da OAB inválida" in erro.get_json()["error"]["message"]
@@ -478,3 +494,44 @@ def test_local_da_assinatura_vem_da_cidade_da_unidade(client, auth_headers, cena
         assert valores["cidade_assinatura"] == "Cidade da Unidade"
     finally:
         _sql("UPDATE unidades SET cidade = NULL WHERE id = 1")
+
+
+def _auditoria_de_documentos(entidade: str, id_entidade: int) -> list[dict]:
+    with get_session() as session, sem_tenant("teste: ler auditoria"):
+        linhas = session.execute(text(
+            "SELECT id_usuario, unidade_id, id_parte, acao, depois FROM auditoria_cadastro "
+            "WHERE entidade = :e AND id_entidade = :i AND origem = 'documento' ORDER BY id"),
+            {"e": entidade, "i": id_entidade}).mappings().all()
+    return [{**l, "depois": json.loads(l["depois"]) if isinstance(l["depois"], str) else l["depois"]}
+            for l in linhas]
+
+
+def test_gerar_pela_ficha_do_atendido_registra_no_caso_e_na_auditoria(client, auth_headers, cenario, instalar):
+    instalar("declaracao_veracidade", ["{{ nome_assistido }}"])
+    atendido = cenario["atendido"]["id"]
+    rota = f"/api/atendido/{atendido}/documentos"
+    valores = _valores(client.get(f"{rota}/campos", headers=auth_headers,
+                                  query_string={"tipo": "declaracao_veracidade"}))
+    valores = {**valores, "cidade_assinatura": "X", "tipo_acao": "ação", "num_cpf": valores["num_cpf"] or cpf_novo(),
+               "num_rg": valores["num_rg"] or "1", "sigla_identidade": valores["sigla_identidade"] or "SSP",
+               "sigla_estado_identidade": "MG"}
+    gerado = client.post(f"{rota}/gerar", headers=auth_headers,
+                         json={"tipo": "declaracao_veracidade", "valores": valores})
+    assert gerado.status_code == 201, gerado.get_json()
+    dados = get_success_data(gerado)
+    sha = dados["modelo_sha256"]
+
+    historico = get_success_data(client.get(f"/api/caso/{cenario['caso']}/historico?per_page=50",
+                                            headers=auth_headers))["items"]
+    descricoes = [h["descricao"] for h in historico if h["acao"] == "documento_gerado"]
+    assert descricoes == [
+        f"Documento gerado pela ficha do atendido #{atendido}: Declaração de veracidade e responsabilidade (modelo {sha[:12]})"]
+
+    auditoria = _auditoria_de_documentos("atendido", atendido)
+    assert len(auditoria) == 1
+    registro = auditoria[0]
+    assert registro["acao"] == "documento_gerado" and registro["id_parte"] is None
+    assert registro["unidade_id"] == 1 and registro["id_usuario"]
+    assert registro["depois"] == {"tipo": "declaracao_veracidade", "arquivo_id": dados["arquivo"]["id"],
+                                  "modelo_sha256": sha}
+

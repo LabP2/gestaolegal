@@ -406,8 +406,11 @@ nova. `--so-validar` faz as mesmas checagens sem instalar.
 
 Texto fixo do NPJ (nome, rodapé, logos, lista de advogados) fica no próprio
 DOCX. Datas chegam por extenso ("18 de dezembro de 2026"), CPF como
-`000.000.000-00`, OAB como `123.456` e número de processo no padrão CNJ quando
-tiver 20 dígitos. Variável opcional não preenchida chega como texto vazio.
+`000.000.000-00` e número de processo no padrão CNJ quando tiver 20 dígitos.
+O número da OAB chega como `123.456`, venha do cadastro ou da digitação (número
+digitado só com dígitos ganha a mesma máscara; com letra, como `12345-E`, passa
+como veio), e a UF em variável própria: o modelo põe o espaço entre as duas, como
+em `{{ uf_oab }} {{ num_oab }}`, para sair `MG 123.456`. Variável opcional não preenchida chega como texto vazio.
 O local da assinatura vem sugerido pela cidade da unidade ativa (campo
 "Cidade" na tela de unidades); sem ela, o navegador sugere o último local
 usado. Quem gera pode trocar o texto antes de gerar.
@@ -440,7 +443,7 @@ pela última passagem do atendido na fila da unidade), `data_comparecimento`,
 `cidade`, `data_assinatura`, `nome_colaborador`, `uf_oab`, `num_oab` (quem
 gera). Ajuste no DOCX do docsdaj: trocar `{{ format_time(hora_inicial) }}` e
 `{{ format_time(hora_final) }}` por `{{ hora_inicial }}` e `{{ hora_final }}`.
-Vale também pôr um espaço em `OAB: {{ uf_oab }}{{ num_oab }}`.
+Pôr também um espaço em `OAB: {{ uf_oab }}{{ num_oab }}`, para sair `MG 123.456`.
 
 **Substabelecimento** (`substabelecimento`; processo ou caso) e **Petição de
 juntada de substabelecimento** (`peticao_juntada_substabelecimento`; processo
@@ -453,6 +456,10 @@ usa `cidade_assinatura` e `data_assinatura`, a petição usa `juizo_competente`
 docsdaj: `colaborador.name.full()` vira `colaborador.nome`,
 `colaborador.estadooab` vira `colaborador.uf_oab` e `colaborador.numoab` vira
 `colaborador.num_oab`. Sem o ajuste, o script de instalação recusa o modelo.
+Cada colaborador traz também `colaborador.oab`, já no formato `MG 123.456`
+(UF, espaço, número); o mais simples é trocar `{{ colaborador.estadooab }}{{
+colaborador.numoab }}` do docsdaj por `{{ colaborador.oab }}`. Sem isso, os dois
+campos colados saem como `MG123.456`.
 
 **Recibo de documentos** (`recibo_documentos`; atendido ou caso):
 `nome_recebedor`, `num_cpf_recebedor`, `num_rg_recebedor` (quem gera),
@@ -478,6 +485,18 @@ identificação completa, endereço com `cidade_assistido`, `num_caso`,
 `razoes_desarquivamento`, `data_arquivamento`, `motivos_arquivamento`,
 `num_acao` e `decisao` (verdadeiro quando há número de processo),
 `cidade_assinatura`, `data_assinatura`. Sem ajuste.
+
+Pontos a ajustar nos DOCX do docsdaj, vistos no ensaio de 18/12/2026 com os
+modelos abertos no LibreOffice Writer (o código não muda nada disso):
+
+- **Procuração**: com a OAB do estagiário em branco (é opcional), o texto fixo
+  do modelo deixa `OAB -E` solto. Envolver o trecho em
+  `{% if num_oab_estagiario %}…{% endif %}`.
+- **Recibo de documentos**: com 10 itens, a segunda página sai só com cabeçalho
+  e rodapé. Rever as quebras e o espaçamento depois da lista.
+- **Pedido de isenção de custas**: com 3 itens na lista, a linha do RG da
+  assinatura vai sozinha para a segunda página. Manter o bloco da assinatura
+  junto (propriedade "manter com o próximo" nos parágrafos).
 
 A `declaracao-de-ciencia-e-comparecimento.yml` do docsdaj aponta para um DOCX
 que não existe e ficou fora do catálogo; o DOCX

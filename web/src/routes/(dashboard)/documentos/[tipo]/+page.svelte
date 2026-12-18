@@ -173,10 +173,19 @@
 				{/if}
 			</div>
 		{:else if c.tipo === 'colaboradores'}
-			<div class="space-y-2">
+			<!-- Estreito: nome numa linha inteira, UF, número e remover embaixo. -->
+			<div class="@container space-y-2">
 				{#each pessoas(c.nome) as pessoa, i (i)}
-					<div class="grid grid-cols-[1fr_7rem_8rem_auto] gap-2">
-						<Input aria-label="Nome {i + 1}" maxlength={120} bind:value={pessoa.nome} />
+					<div
+						class="grid grid-cols-[6rem_minmax(0,1fr)_auto] gap-2 rounded-md border p-2 @2xl:grid-cols-[minmax(0,1fr)_7rem_8rem_auto] @2xl:border-0 @2xl:p-0"
+						data-testid="pessoa-{i + 1}"
+					>
+						<Input
+							aria-label="Nome {i + 1}"
+							class="col-span-3 @2xl:col-span-1"
+							maxlength={120}
+							bind:value={pessoa.nome}
+						/>
 						<select aria-label="UF da OAB {i + 1}" class={classeSelect} bind:value={pessoa.uf_oab}>
 							<option value="">UF</option>
 							{#each BRAZILIAN_STATES_OPTIONS as uf (uf.value)}
@@ -200,7 +209,7 @@
 						{#if c.opcoes?.length}
 							<select
 								aria-label="Adicionar pessoa do cadastro"
-								class="{classeSelect} w-auto"
+								class="{classeSelect} w-full min-w-0 @md:w-auto"
 								value=""
 								onchange={(e) => {
 									const escolhida = c.opcoes?.[Number(e.currentTarget.value)];

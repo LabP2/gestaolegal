@@ -22,6 +22,7 @@ export type TipoCampoDocumento =
 	| 'cnj'
 	| 'cidade'
 	| 'numero'
+	| 'oab'
 	| 'lista'
 	| 'colaboradores';
 

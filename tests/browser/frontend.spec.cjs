@@ -7800,3 +7800,30 @@ test('documentos: cidade da unidade é editada na tela de unidades', async ({ pa
   await expect.poll(() => enviados).toEqual([{ nome: 'Belo Horizonte', sigla: 'BH', cidade: 'Cidade Exemplo', ativa: true }]);
   expect(errors).toEqual([]);
 });
+
+test('documentos: substabelecidos legíveis em 390, 768 e 1280 px', async ({ page }) => {
+  const longo = 'Maria Aparecida dos Santos';
+  const formulario = formularioProcuracao({
+    campos: [campoDoc('colaboradores', 'Substabelecidos', [], { tipo: 'colaboradores', grupo: 'preencher', origem: '',
+      opcoes: [{ nome: longo, uf_oab: 'MG', num_oab: '234.567' }] })],
+  });
+  const { errors } = await setupDocumentos(page, { formulario });
+  for (const largura of [390, 768, 1280]) {
+    await page.setViewportSize({ width: largura, height: 900 });
+    await page.goto('/documentos/procuracao?dono=caso:21');
+    await page.getByLabel('Adicionar pessoa do cadastro').selectOption({ index: 1 });
+    const campo = await page.locator('[data-campo=colaboradores]').boundingBox();
+    const nome = await page.getByLabel('Nome 1').boundingBox();
+    // O nome inteiro cabe no campo: largura do texto menor que a do input.
+    const cabe = await page.getByLabel('Nome 1').evaluate(el => el.scrollWidth <= el.clientWidth);
+    expect(cabe, `nome truncado em ${largura}px`).toBe(true);
+    expect(nome.width, `nome estreito em ${largura}px`).toBeGreaterThan(Math.min(260, campo.width * 0.5));
+    for (const rotulo of ['UF da OAB 1', 'Número da OAB 1', 'Remover pessoa 1', 'Adicionar pessoa do cadastro']) {
+      const caixa = await page.getByLabel(rotulo).boundingBox();
+      expect(caixa.x, `${rotulo} em ${largura}px`).toBeGreaterThanOrEqual(campo.x - 1);
+      expect(caixa.x + caixa.width, `${rotulo} em ${largura}px`).toBeLessThanOrEqual(campo.x + campo.width + 1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  expect(errors).toEqual([]);
+});

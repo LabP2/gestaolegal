@@ -41,6 +41,7 @@ from gestaolegal.services.documentos import render
 from gestaolegal.services.documentos.catalogo import (
     CATALOGO, LISTA_MAX, Campo, Contexto, TipoDocumento, variaveis_do_tipo,
 )
+from gestaolegal.repositories.parte_repository import PartesRepository
 from gestaolegal.services.historico_service import HistoricoService
 from gestaolegal.utils.cpf import cpf_valido
 from gestaolegal.utils.request_context import RequestContext
@@ -120,6 +121,14 @@ class DocumentoService:
             raise NotFoundException(resource=politica.rotulo, resource_id=dono_id)
         return registro
 
+    def _casos_ativos(self, atendido_id: int) -> list:
+        """Casos ativos do atendido que quem gera enxerga na unidade."""
+        casos = (
+            self.casos.find_by_id(i, unidade_id=RequestContext.get_unidades_visiveis())
+            for i in self.casos.find_caso_ids_by_atendido_id(atendido_id)
+        )
+        return [c for c in casos if c and c.status]
+
     def _contexto(
         self, dono_tipo: str, dono_id: int, atendido_id: int | None, processo_id: int | None
     ) -> tuple[Contexto, dict[str, Any]]:
@@ -161,12 +170,7 @@ class DocumentoService:
             candidatos = self.atendidos.get_by_ids(list(dict.fromkeys(ids)))
         else:
             candidatos = [registro]
-            casos = [
-                c for c in (
-                    self.casos.find_by_id(i, unidade_id=RequestContext.get_unidades_visiveis())
-                    for i in self.casos.find_caso_ids_by_atendido_id(dono_id)
-                ) if c and c.status
-            ]
+            casos = self._casos_ativos(dono_id)
             # Só sugestão: com um caso só, o número dele vem preenchido.
             ctx.caso = casos[0] if len(casos) == 1 else None
 
@@ -292,7 +296,8 @@ class DocumentoService:
                     continue
                 if uf and not fmt.uf(uf):
                     raise ValidationException(f"{campo.rotulo}: UF da OAB inválida", field=campo.nome)
-                valor.append({"nome": nome, "uf_oab": uf, "num_oab": self._texto(campo, item.get("num_oab"))[:15]})
+                numero = fmt.numero_oab_digitado(self._texto(campo, item.get("num_oab"))[:15])
+                valor.append({"nome": nome, "uf_oab": uf, "num_oab": numero, "oab": f"{uf} {numero}".strip()})
         else:
             valor = self._texto(campo, bruto)
             if valor and campo.tipo == "cpf":
@@ -310,6 +315,8 @@ class DocumentoService:
                     raise ValidationException(f"{campo.rotulo}: data inválida", field=campo.nome)
             elif valor and campo.tipo == "hora" and not _HORA.match(valor):
                 raise ValidationException(f"{campo.rotulo}: hora inválida (HH:MM)", field=campo.nome)
+            elif valor and campo.tipo == "oab":
+                valor = fmt.numero_oab_digitado(valor)
             elif valor and campo.tipo == "cnj":
                 valor = fmt.cnj(valor)
         if campo.obrigatorio and valor in ("", []):
@@ -346,12 +353,24 @@ class DocumentoService:
             dono_id, FileStorage(io.BytesIO(conteudo), filename=nome, content_type=MIME_DOCX)
         )
         user_id = RequestContext.get_current_user().id
-        caso_id = dono_id if dono_tipo == "caso" else getattr(registro, "id_caso", None)
-        if caso_id:
-            with transaction():
+        if dono_tipo == "atendido":
+            casos = [c.id for c in self._casos_ativos(dono_id)]
+            origem = f" pela ficha do atendido #{dono_id}"
+        else:
+            caso_id = dono_id if dono_tipo == "caso" else getattr(registro, "id_caso", None)
+            casos = [caso_id] if caso_id else []
+            origem = ""
+        with transaction():
+            # Registro de toda geração, com ou sem caso: auditoria_cadastro já guarda quem, quando
+            # e o quê por entidade; sem id_parte, não entra no histórico de identidade da parte.
+            PartesRepository().auditar(
+                dono_tipo, dono_id, None, "documento", "documento_gerado",
+                depois={"tipo": tipo_doc.tipo, "arquivo_id": arquivo.id, "modelo_sha256": sha},
+            )
+            for caso_id in casos:
                 HistoricoService().registrar(
                     caso_id, user_id, "documento_gerado",
-                    f"Documento gerado: {tipo_doc.titulo} (modelo {sha[:12]})",
+                    f"Documento gerado{origem}: {tipo_doc.titulo} (modelo {sha[:12]})",
                 )
         logger.info(
             f"Documento {tipo_doc.tipo} gerado: {dono_tipo} {dono_id}, arquivo {arquivo.id}, "
