@@ -38,3 +38,15 @@ def test_reexecutar_caso_nao_duplica(client, auth_headers, sample_caso_data):
     assert posts == ["caso/"]
     gravado = get_success_data(client.get(f"/api/caso/{primeiro}", headers=auth_headers))
     assert gravado["descricao"] == "<p>Caso do seed com &lt;sinais&gt; &amp; acentuação (seed BH)</p>"
+    # O seed_local grava pela API, então o repositório grava a sombra de busca.
+    from sqlalchemy import select
+
+    from gestaolegal.database.session import get_session
+    from gestaolegal.database.tables import casos
+    from gestaolegal.utils.request_context import sem_tenant
+
+    with get_session() as session, sem_tenant("teste: sombra do seed_local"):
+        sombra = session.execute(
+            select(casos.c.descricao_busca).where(casos.c.id == primeiro)
+        ).scalar_one()
+    assert sombra == desc

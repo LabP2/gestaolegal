@@ -50,11 +50,12 @@ brasilia_para_utc = _tempo["brasilia_para_utc"]
 utc_para_brasilia = _tempo["utc_para_brasilia"]
 intervalo_utc_do_dia = _tempo["intervalo_utc_do_dia"]
 dia_util_anterior = _tempo["dia_util_anterior"]
-# A sombra de busca da descrição (descricao_busca) não passa pelo listener do
-# engine da API: o seed calcula com a mesma função. Esse módulo não lê a
-# configuração.
+# O seed grava direto, fora dos repositórios: calcula a sombra de busca da
+# descrição com a mesma função. Esse módulo não lê a configuração.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from gestaolegal.utils.sombra_descricao import TABELAS as TABELAS_COM_SOMBRA, sombra  # noqa: E402
+from gestaolegal.utils.texto_rico import descricao_busca  # noqa: E402
+
+TABELAS_COM_SOMBRA = ("casos", "orientacao_juridica")
 
 TENANT_PADRAO_SLUG = "daj-ufmg"
 
@@ -230,7 +231,7 @@ class Seed:
     def _reais(self, tabela: Table, dados: dict) -> dict:
         """Só as colunas que existem no banco, com a sombra da descrição em dia."""
         if tabela.name in TABELAS_COM_SOMBRA and "descricao" in dados:
-            dados = {**dados, "descricao_busca": sombra(dados["descricao"])}
+            dados = {**dados, "descricao_busca": descricao_busca(dados["descricao"])}
         reais = {c.name for c in self._colunas(tabela)}
         return {k: v for k, v in dados.items() if k in reais}
 

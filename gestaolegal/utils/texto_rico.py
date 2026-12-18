@@ -8,7 +8,7 @@ O editor do front grava HTML. O backend é quem garante a segurança:
   antigo, em texto simples, vira parágrafos escapados; HTML passa de novo
   pelo filtro. A API só entrega HTML limpo, sem conversão em massa no banco.
 - `descricao_em_texto` é a descrição em texto puro: a busca usa (coluna
-  `descricao_busca`, mantida na gravação por utils/sombra_descricao.py) e serve onde não cabe formatação
+  `descricao_busca`, ver `descricao_busca` abaixo) e serve onde não cabe formatação
   (notificação, relatórios). Função pública e estável: aceita HTML do editor
   ou texto antigo e devolve sempre o mesmo texto que a busca vê.
 """
@@ -21,7 +21,7 @@ import nh3
 from gestaolegal.exceptions import ValidationException
 from gestaolegal.integrations.djen_html import texto_plano
 
-__all__ = ["descricao_em_texto", "html_descricao", "limpar_descricao", "texto_plano", "LIMITE_BYTES"]
+__all__ = ["descricao_busca", "descricao_em_texto", "html_descricao", "limpar_descricao", "texto_plano", "LIMITE_BYTES"]
 
 # Igual à barra do editor (web/src/lib/components/editor-rico.svelte).
 TAGS = frozenset(
@@ -78,3 +78,13 @@ def descricao_em_texto(texto: str | None) -> str:
     repetidos viram um. Texto antigo sai como foi gravado (linha por linha).
     """
     return "\n".join(linha for linha in texto_plano(html_descricao(texto)).splitlines() if linha)
+
+
+def descricao_busca(descricao: str | None) -> str | None:
+    """Valor da coluna `descricao_busca` (sombra de busca): NULL se a descrição for vazia.
+
+    Gravada pelos repositórios de caso e de orientação (`com_sombra`) e pelo
+    seed. Quem gravar `descricao` por SQL fora deles deve preencher a coluna
+    com esta função ou rodar `scripts/recalcular_descricao_busca.py`.
+    """
+    return (descricao_em_texto(descricao) if descricao else "") or None

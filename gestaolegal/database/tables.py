@@ -306,8 +306,9 @@ orientacao_juridica = Table(
     Column("area_direito", String(50), nullable=False),
     Column("sub_area", String(50), nullable=True),
     Column("descricao", TEXTO_LONGO, nullable=False),
-    # Texto puro da descrição, para a busca; mantida em toda gravação por
-    # utils/sombra_descricao.py. Carga SQL externa precisa preenchê-la.
+    # Texto puro da descrição, para a busca (texto_rico.descricao_busca), gravado
+    # pelos repositórios e pelo seed. Gravação por SQL fora deles deve preencher
+    # a coluna ou rodar scripts/recalcular_descricao_busca.py.
     Column("descricao_busca", TEXTO_LONGO, nullable=True),
     Column("data_criacao", DateTime, nullable=True),
     Column("status", Integer, nullable=False),
@@ -354,8 +355,9 @@ casos = Table(
     Column("justif_indeferimento", String(280), nullable=True),
     Column("status", Boolean, nullable=False),
     Column("descricao", TEXTO_LONGO, nullable=True),
-    # Texto puro da descrição, para a busca; mantida em toda gravação por
-    # utils/sombra_descricao.py. Carga SQL externa precisa preenchê-la.
+    # Texto puro da descrição, para a busca (texto_rico.descricao_busca), gravado
+    # pelos repositórios e pelo seed. Gravação por SQL fora deles deve preencher
+    # a coluna ou rodar scripts/recalcular_descricao_busca.py.
     Column("descricao_busca", TEXTO_LONGO, nullable=True),
     Column("numero_ultimo_processo", Integer, nullable=True),
     coluna_unidade(),

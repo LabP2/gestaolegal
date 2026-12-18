@@ -4,11 +4,15 @@ from typing import Any
 
 import pytest
 from flask.testing import FlaskClient
-from sqlalchemy import create_engine, insert, select, text, update
+from sqlalchemy import create_engine, select, text, update
 
 from gestaolegal.database.session import get_session
 from gestaolegal.database.tables import casos, orientacao_juridica
+from gestaolegal.repositories.caso_repository import CasoRepository
+from gestaolegal.repositories.orientacao_juridica_repository import OrientacaoJuridicaRepository
 from gestaolegal.utils import texto_rico
+from gestaolegal.utils.request_context import contexto_tenant
+from gestaolegal.utils.texto_rico import descricao_busca
 from gestaolegal.utils.request_context import sem_tenant
 from tests.api.conftest import get_success_data
 
@@ -200,48 +204,104 @@ def _acha(client, headers, rota, termo) -> set[int]:
     return _ids(client.get(rota, query_string={"search": termo}, headers=headers))
 
 
+def _gravar_por_fora(tabela, id_: int, descricao: str, sombra: str | None) -> None:
+    """SQL fora dos repositórios (carga externa): grava o que vier."""
+    with get_session() as session, sem_tenant("teste: carga SQL externa"):
+        session.execute(
+            text(f"UPDATE {tabela.name} SET descricao = :d, descricao_busca = :b WHERE id = :id"),
+            {"d": descricao, "b": sombra, "id": id_},
+        )
+        session.commit()
+
+
 @pytest.mark.parametrize("tipo", ["caso", "orientacao"])
-@pytest.mark.parametrize(
-    "valores",
-    [
-        {"descricao": HTML_BUSCA},  # UPDATE direto: a sombra antiga não fica
-        {"descricao": HTML_BUSCA, "descricao_busca": None},
-        {"descricao": HTML_BUSCA, "descricao_busca": ""},
-        {"descricao": HTML_BUSCA, "descricao_busca": "valor errado"},
-    ],
-    ids=["sem-sombra", "sombra-nula", "sombra-vazia", "sombra-errada"],
-)
-def test_update_direto_recalcula_a_sombra(
-    client: FlaskClient, auth_headers, sample_caso_data, tipo, valores
+def test_api_grava_a_sombra_no_create_no_put_e_no_lapis(
+    client: FlaskClient, auth_headers, sample_caso_data, tipo
 ):
     item, tabela, rota = _item(client, auth_headers, sample_caso_data, tipo)
-    with get_session() as session, sem_tenant("teste: UPDATE direto"):
-        session.execute(update(tabela).where(tabela.c.id == item["id"]).values(**valores))
-        session.commit()
+    assert _sombra(tabela, item["id"]) == "Texto anterior exclusivo"
+    # PUT só com a descrição (o lápis), com uma sombra enviada de fora, que é ignorada.
+    resposta = client.put(
+        f"{rota}{item['id']}",
+        json={"descricao": HTML_BUSCA, "descricao_busca": "valor de fora"},
+        headers=auth_headers,
+    )
+    assert resposta.status_code == 200, resposta.json
+    assert _sombra(tabela, item["id"]) == "Pedido de alimentos & guarda"
+    # PUT sem a descrição preserva a sombra.
+    resposta = client.put(f"{rota}{item['id']}", json={"area_direito": "civel"}, headers=auth_headers)
+    assert resposta.status_code == 200, resposta.json
     assert _sombra(tabela, item["id"]) == "Pedido de alimentos & guarda"
     assert item["id"] in _acha(client, auth_headers, rota, "Pedido de alimentos")
     assert item["id"] not in _acha(client, auth_headers, rota, "anterior exclusivo")
 
 
-def test_insert_direto_e_descricao_vazia_gravam_a_sombra(client: FlaskClient, auth_headers):
-    modelo = _criar_orientacao(client, auth_headers, "Molde da linha")
-    with get_session() as session, sem_tenant("teste: INSERT direto"):
-        base = session.execute(
-            select(orientacao_juridica.c.tenant_id, orientacao_juridica.c.unidade_id)
-            .where(orientacao_juridica.c.id == modelo["id"])
-        ).one()
-        ids = [
-            session.execute(
-                insert(orientacao_juridica).values(
-                    area_direito="penal", status=1, descricao=descricao, **base._asdict()
-                )
-            ).inserted_primary_key[0]
-            for descricao in (HTML_BUSCA, "")
-        ]
-        session.commit()
-    assert _sombra(orientacao_juridica, ids[0]) == "Pedido de alimentos & guarda"
-    assert _sombra(orientacao_juridica, ids[1]) is None  # vazia vira NULL, nunca ''
-    assert ids[0] in _acha(client, auth_headers, "/api/orientacao_juridica/", "Pedido de alimentos")
+@pytest.mark.parametrize(
+    "repositorio,tabela",
+    [(CasoRepository, casos), (OrientacaoJuridicaRepository, orientacao_juridica)],
+)
+def test_repositorio_calcula_a_sombra_e_ignora_a_recebida(
+    app, client: FlaskClient, auth_headers, sample_caso_data, repositorio, tabela
+):
+    tipo = "caso" if tabela is casos else "orientacao"
+    item, _, _ = _item(client, auth_headers, sample_caso_data, tipo)
+    with app.test_request_context(), contexto_tenant(1):
+        repo = repositorio()
+        repo.update(item["id"], {"descricao": HTML_BUSCA, "descricao_busca": "errada"})
+        repo.session.commit()
+    assert _sombra(tabela, item["id"]) == "Pedido de alimentos & guarda"
+    with app.test_request_context(), contexto_tenant(1):
+        repo = repositorio()
+        repo.update(item["id"], {"descricao": "", "descricao_busca": "errada"})
+        repo.session.commit()
+    assert _sombra(tabela, item["id"]) is None  # vazia vira NULL, nunca ''
+
+
+def test_comando_de_reparo_recalcula_todas_as_linhas_e_e_idempotente(
+    client: FlaskClient, auth_headers, sample_caso_data
+):
+    from scripts.recalcular_descricao_busca import recalcular
+    from tests.api.conftest import test_engine
+
+    recalcular(test_engine)  # linhas deixadas por outros testes no banco compartilhado
+    caso = _criar_caso(client, auth_headers, sample_caso_data, "Caso certo")
+    errada = _criar_orientacao(client, auth_headers, "Molde")
+    nula = _criar_orientacao(client, auth_headers, "Molde")
+    vazia = _criar_orientacao(client, auth_headers, "Molde")
+    _gravar_por_fora(orientacao_juridica, errada["id"], HTML_BUSCA, "sombra antiga não vazia")
+    _gravar_por_fora(orientacao_juridica, nula["id"], HTML_BUSCA, None)
+    _gravar_por_fora(orientacao_juridica, vazia["id"], "", "")
+
+    assert recalcular(test_engine, lote=2) == {"casos": 0, "orientacao_juridica": 3}
+    assert _sombra(orientacao_juridica, errada["id"]) == "Pedido de alimentos & guarda"
+    assert _sombra(orientacao_juridica, nula["id"]) == "Pedido de alimentos & guarda"
+    assert _sombra(orientacao_juridica, vazia["id"]) is None
+    assert _sombra(casos, caso["id"]) == "Caso certo"
+    assert recalcular(test_engine, lote=2) == {"casos": 0, "orientacao_juridica": 0}
+
+
+@pytest.mark.parametrize("tipo", ["caso", "orientacao"])
+@pytest.mark.parametrize("sombra", ["preenchida", None, ""], ids=["sombra", "nula", "vazia"])
+def test_curingas_sao_literais_com_e_sem_sombra(
+    client: FlaskClient, auth_headers, sample_caso_data, tipo, sombra
+):
+    item, tabela, rota = _item(client, auth_headers, sample_caso_data, tipo)
+    texto = "<p>Desconto de 50% no item a_b de AuditWildcard alimentos</p>"
+    valor = descricao_busca(texto) if sombra == "preenchida" else sombra
+    _gravar_por_fora(tabela, item["id"], texto, valor)
+    for termo, acha in (
+        ("50%", True),
+        ("a_b", True),
+        ("desconto DE 50% no", True),
+        ("AuditWildcard%alimentos", False),  # % não é curinga
+        ("50%no", False),
+        ("a_b de", True),
+        ("_b", True),
+        ("ax_b", False),
+        ("item a_", True),
+        ("item _", False),  # _ não casa um caractere qualquer
+    ):
+        assert (item["id"] in _acha(client, auth_headers, rota, termo)) is acha, (termo, sombra)
 
 
 @pytest.mark.parametrize("tipo", ["caso", "orientacao"])
@@ -250,14 +310,9 @@ def test_insert_direto_e_descricao_vazia_gravam_a_sombra(client: FlaskClient, au
 def test_sombra_ausente_de_carga_externa_ainda_e_achada(
     client: FlaskClient, auth_headers, sample_caso_data, tipo, sombra, descricao
 ):
-    """SQL textual (carga externa) passa por fora do listener e pode deixar a sombra ausente."""
+    """SQL fora dos repositórios pode deixar a sombra ausente; a busca confere em Python."""
     item, tabela, rota = _item(client, auth_headers, sample_caso_data, tipo)
-    with get_session() as session, sem_tenant("teste: carga SQL externa"):
-        session.execute(
-            text(f"UPDATE {tabela.name} SET descricao = :d, descricao_busca = :b WHERE id = :id"),
-            {"d": descricao, "b": sombra, "id": item["id"]},
-        )
-        session.commit()
+    _gravar_por_fora(tabela, item["id"], descricao, sombra)
     assert _sombra(tabela, item["id"]) == sombra
     assert item["id"] in _acha(client, auth_headers, rota, "Pedido de alimentos")
     assert item["id"] in _acha(client, auth_headers, rota, "ALIMENTOS & guarda")
