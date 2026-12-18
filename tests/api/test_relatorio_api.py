@@ -1,4 +1,5 @@
 from datetime import date, datetime, time
+from io import BytesIO
 
 import pytest
 from flask.testing import FlaskClient
@@ -9,8 +10,10 @@ from gestaolegal.utils.request_context import sem_tenant
 TABELAS = (
     "registro_entrada",
     "dias_marcados_plantao",
+    "processos",
     "casos_atendidos",
     "casos",
+    "atendidos",
     "atendido_xOrientacaoJuridica",
     "orientacao_juridica",
 )
@@ -200,3 +203,155 @@ class TestRelatorioPorUnidade:
         nl = get_success_data(_horarios(client, auth_headers_nl, "2024-03-01", "2024-03-30"))
         assert [p["data"] for p in nl["presencas"]] == ["2024-03-05"]
         assert [p["data"] for p in nl["plantoes"]] == ["2024-03-07"]
+
+
+def _inserir_caso(
+    app,
+    descricao: str | None = None,
+    unidade_id: int = 1,
+    assistidos: tuple[str, ...] = (),
+    processos: tuple[str | None, ...] = (),
+    situacao: str = "aguardando_deferimento",
+    area: str = "civel",
+    criado: datetime = datetime(2024, 3, 10, 12),
+    id_orientador: int | None = None,
+    id_estagiario: int | None = None,
+    status: bool = True,
+) -> int:
+    from sqlalchemy import insert
+
+    from gestaolegal.database.session import get_session
+    from gestaolegal.database.tables import atendidos, casos, casos_atendidos
+    from gestaolegal.database.tables import processos as t_processos
+
+    with app.app_context(), sem_tenant("teste: acesso direto ao banco"):
+        session = get_session()
+        comum = {"tenant_id": 1, "unidade_id": unidade_id}
+        id_caso = session.execute(
+            insert(casos).values(
+                **comum,
+                id_usuario_responsavel=1,
+                area_direito=area,
+                data_criacao=criado,
+                id_criado_por=1,
+                situacao_deferimento=situacao,
+                status=status,
+                descricao=descricao,
+                id_orientador=id_orientador,
+                id_estagiario=id_estagiario,
+            )
+        ).lastrowid
+        for nome in assistidos:
+            id_atendido = session.execute(
+                insert(atendidos).values(**comum, nome=nome, status=1)
+            ).lastrowid
+            session.execute(
+                insert(casos_atendidos).values(tenant_id=1, id_caso=id_caso, id_atendido=id_atendido)
+            )
+        for i, numero in enumerate(processos):
+            session.execute(
+                insert(t_processos).values(
+                    **comum,
+                    especie="judicial",
+                    numero=numero,
+                    # O último de três é excluído (soft delete) e não aparece.
+                    status=not (len(processos) == 3 and i == 2),
+                    id_caso=id_caso,
+                    id_criado_por=1,
+                )
+            )
+        session.commit()
+        return id_caso
+
+
+def _relacao(client: FlaskClient, headers, query: str = ""):
+    inicio, fim = PERIODO_AMPLO
+    return client.get(
+        f"/api/relatorio/casos-relacao?data_inicio={inicio}&data_final={fim}{query}",
+        headers=headers,
+    )
+
+
+class TestRelacaoDeCasos:
+    def test_uma_linha_por_caso_com_as_colunas(self, client, auth_headers, app):
+        importado = _inserir_caso(
+            app,
+            descricao="Antigo caso #550 — Minha DAJ.\n\nInterdição.",
+            assistidos=("Bruna", "Ana"),
+            processos=("50039755220258130188", "1007099-77.2026.8.13.0188", "0000000-00.2020.8.13.0001"),
+            situacao="deferido",
+            id_orientador=1,
+            id_estagiario=1,
+        )
+        novo = _inserir_caso(app, descricao="Cita o antigo caso #12 — Minha DAJ. no meio", situacao="arquivado")
+        _inserir_caso(app, status=False)  # excluído
+        _inserir_caso(app, criado=datetime(2019, 1, 1))  # fora do período
+
+        data = get_success_data(_relacao(client, auth_headers))
+
+        assert data["total"] == 2
+        primeiro, segundo = data["items"]
+        assert primeiro["caso"] == importado
+        assert primeiro["caso_original"] == "550 (Minha DAJ)"
+        assert primeiro["unidade"] == "Belo Horizonte"
+        assert primeiro["deferimento"] == "Ativo"
+        assert primeiro["assistidos"] == "Ana; Bruna"
+        assert primeiro["orientadores"] and primeiro["orientadores"] == primeiro["estagiarios"]
+        assert primeiro["processos"] == "1007099-77.2026.8.13.0188; 5003975-52.2025.8.13.0188"
+        assert segundo == {
+            "caso": novo,
+            "caso_original": "",
+            "unidade": "Belo Horizonte",
+            "deferimento": "Arquivado",
+            "assistidos": "",
+            "orientadores": "",
+            "estagiarios": "",
+            "processos": "",
+        }
+
+    def test_caso_original_de_nova_lima(self):
+        from gestaolegal.services.relatorio_service import caso_original
+
+        assert caso_original("Antigo caso #7 — Nova Lima.\n\nGUARDA") == "7 (Nova Lima)"
+        assert caso_original(None) == ""
+        assert caso_original("Antigo caso 7 do Minha DAJ") == ""
+
+    def test_filtra_por_area_e_unidade_ativa(self, client, auth_headers, auth_headers_nl, app):
+        civel = _inserir_caso(app, area="civel")
+        _inserir_caso(app, area="penal")
+        nl = _inserir_caso(app, unidade_id=2)
+
+        assert [i["caso"] for i in get_success_data(_relacao(client, auth_headers, "&areas=civel"))["items"]] == [civel]
+        assert [i["caso"] for i in get_success_data(_relacao(client, auth_headers_nl))["items"]] == [nl]
+
+    def test_baixa_xlsx_com_as_linhas(self, client, auth_headers, app):
+        from openpyxl import load_workbook
+
+        _inserir_caso(app, descricao="Antigo caso #550 — Minha DAJ.", assistidos=("=1+1",))
+        response = _relacao(client, auth_headers, "&formato=xlsx")
+
+        assert response.status_code == 200
+        assert response.mimetype.endswith("spreadsheetml.sheet")
+        assert "relacao-casos_2020-01-01_2099-12-31.xlsx" in response.headers["Content-Disposition"]
+        linhas = list(load_workbook(BytesIO(response.data)).active.values)
+        assert linhas[0][:2] == ("Nº do caso", "Nº do caso original")
+        assert linhas[1][1:5] == ("550 (Minha DAJ)", "Belo Horizonte", "Aguardando Deferimento", "=1+1")
+        assert len(linhas) == 2
+
+    def test_baixa_pdf(self, client, auth_headers, app):
+        _inserir_caso(app, descricao="Antigo caso #550 — Minha DAJ.", assistidos=("José Ñandú 😀",))
+        response = _relacao(client, auth_headers, "&formato=pdf")
+
+        assert response.status_code == 200
+        assert response.mimetype == "application/pdf"
+        assert response.data.startswith(b"%PDF")
+
+    def test_formato_invalido(self, client, auth_headers):
+        assert _relacao(client, auth_headers, "&formato=csv").status_code == 400
+
+    def test_estagiario_nao_acessa(self, client, estagiario_auth_headers):
+        assert _relacao(client, estagiario_auth_headers).status_code == 403
+        assert _relacao(client, estagiario_auth_headers, "&formato=xlsx").status_code == 403
+
+    def test_orientador_acessa(self, client, non_admin_auth_headers):
+        assert _relacao(client, non_admin_auth_headers).status_code == 200

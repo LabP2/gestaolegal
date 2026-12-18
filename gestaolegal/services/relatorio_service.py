@@ -1,4 +1,5 @@
 import logging
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -6,6 +7,8 @@ from decimal import Decimal
 
 from gestaolegal.exceptions import ValidationException
 from gestaolegal.repositories.relatorio_repository import RelatorioRepository
+from gestaolegal.services.relatorio_exportacao import para_pdf, para_xlsx
+from gestaolegal.utils.cnj import mascarar_cnj, normalizar_cnj
 from gestaolegal.utils.request_context import RequestContext
 from gestaolegal.utils.tempo import brasilia_para_utc, utc_para_brasilia
 
@@ -64,6 +67,47 @@ PAPEIS_CARGA = {
     "colaborador": ("id_colaborador", ("colab_proj", "colab_ext")),
 }
 _SEM_PERFIL = {"ficha": None, "pj": False}
+
+# --- relação de casos ---------------------------------------------------------
+
+SEPARADOR = "; "
+ROTULOS_SITUACAO = {
+    "aguardando_deferimento": "Aguardando Deferimento",
+    "ativo": "Ativo",
+    "deferido": "Ativo",  # valor legado, normalizado para "ativo"
+    "indeferido": "Indeferido",
+    "arquivado": "Arquivado",
+    "solucionado": "Solucionado",
+}
+# Os casos importados (Minha DAJ e Nova Lima) não têm coluna com o número de
+# origem: a importação gravou "Antigo caso #<n> — <sistema>." no começo da
+# descrição. Só essa marca, no começo, conta; menção solta no texto não.
+_MARCA_CASO_ORIGINAL = re.compile(r"\s*Antigo caso #(\d+) — ([^.\n]+)\.")
+COLUNAS_RELACAO = {
+    "caso": "Nº do caso",
+    "caso_original": "Nº do caso original",
+    "unidade": "Unidade",
+    "deferimento": "Deferimento",
+    "assistidos": "Assistido(s)",
+    "orientadores": "Orientador(es)",
+    "estagiarios": "Estagiário(s)",
+    "processos": "Processos vinculados",
+}
+
+
+# Largura de cada coluna: caracteres no XLSX, milímetros no PDF (A4 deitado).
+_LARGURAS_XLSX = [10, 22, 18, 22, 40, 30, 30, 30]
+_LARGURAS_PDF = [14, 24, 22, 22, 60, 38, 38, 63]
+FORMATOS = {
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pdf": "application/pdf",
+}
+
+
+def caso_original(descricao: str | None) -> str:
+    """"550 (Minha DAJ)" para "Antigo caso #550 — Minha DAJ. ..."; "" sem a marca."""
+    marca = _MARCA_CASO_ORIGINAL.match(descricao or "")
+    return f"{marca[1]} ({marca[2].strip()})" if marca else ""
 
 
 @dataclass
@@ -190,6 +234,55 @@ class RelatorioService:
             inicio, fim, self._parse_areas(areas), unidade_id=self._unidade()
         )
         return {"items": rows, "total": sum(r["quantidade"] for r in rows)}
+
+    def casos_relacao(
+        self, data_inicio: str, data_final: str, areas: str | None
+    ) -> dict:
+        """Uma linha por caso, com as colunas de COLUNAS_RELACAO."""
+        inicio, fim = self._parse_range(data_inicio, data_final)
+        linhas, assistidos, processos = self.repository.casos_relacao(
+            inicio, fim, self._parse_areas(areas), unidade_id=self._unidade()
+        )
+        nomes: dict[int, list[str]] = defaultdict(list)
+        for a in assistidos:
+            nomes[a["id_caso"]].append(a["nome"])
+        numeros: dict[int, list[str]] = defaultdict(list)
+        for p in processos:
+            if p["numero"]:
+                # Número CNJ gravado sem máscara sai com ela; fora do padrão, como digitado.
+                numeros[p["id_caso"]].append(mascarar_cnj(normalizar_cnj(p["numero"])) or p["numero"])
+        items = [
+            {
+                "caso": c["id"],
+                "caso_original": caso_original(c["inicio_descricao"]),
+                "unidade": c["unidade"],
+                "deferimento": ROTULOS_SITUACAO.get(
+                    c["situacao_deferimento"], c["situacao_deferimento"]
+                ),
+                "assistidos": SEPARADOR.join(nomes[c["id"]]),
+                "orientadores": c["orientador"] or "",
+                "estagiarios": c["estagiario"] or "",
+                "processos": SEPARADOR.join(numeros[c["id"]]),
+            }
+            for c in linhas
+        ]
+        return {"items": items, "total": len(items)}
+
+    def exportar_casos_relacao(
+        self, formato: str, data_inicio: str, data_final: str, areas: str | None
+    ) -> bytes:
+        if formato not in FORMATOS:
+            raise ValidationException("Formato inválido. Use xlsx ou pdf.", field="formato")
+        items = self.casos_relacao(data_inicio, data_final, areas)["items"]
+        colunas = list(COLUNAS_RELACAO.values())
+        linhas = [[item[chave] for chave in COLUNAS_RELACAO] for item in items]
+        if formato == "xlsx":
+            return para_xlsx(colunas, linhas, _LARGURAS_XLSX)
+        periodo = "Período: {} a {} - {} caso(s)".format(
+            *(date.fromisoformat(d).strftime("%d/%m/%Y") for d in (data_inicio, data_final)),
+            len(linhas),
+        )
+        return para_pdf("Relação de casos", periodo, colunas, linhas, _LARGURAS_PDF)
 
     # --- dashboard --------------------------------------------------------------
 

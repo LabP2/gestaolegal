@@ -4273,6 +4273,54 @@ test("dashboard: troca de unidade não mostra números antigos com o nome novo",
   await expect(page.getByText("Unidade: Nova Lima")).toBeVisible();
 });
 
+test("relatorios: relação de casos mostra a tabela e baixa XLSX e PDF", async ({ page }) => {
+  const { errors } = await setup(page);
+  const pedidos = [];
+  const linha = {
+    caso: 612,
+    caso_original: "1 (Nova Lima)",
+    unidade: "Nova Lima",
+    deferimento: "Ativo",
+    assistidos: "Ana; Bruna",
+    orientadores: "Olívia",
+    estagiarios: "Caio",
+    processos: "5003975-52.2025.8.13.0188; 1007099-77.2026.8.13.0188",
+  };
+  await page.route("**/api/relatorio/casos-relacao?**", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    pedidos.push(params);
+    const formato = params.get("formato");
+    if (!formato) return route.fulfill({ json: { success: true, data: { items: [linha], total: 1 } } });
+    await route.fulfill({
+      body: formato === "pdf" ? "%PDF-1.4 sintetico" : "PK sintetico",
+      contentType: formato === "pdf" ? "application/pdf" : "application/octet-stream",
+    });
+  });
+  await page.goto("/relatorios");
+  await page.getByText("Casos por Orientação Jurídica").click();
+  await page.getByRole("option", { name: "Relação de Casos" }).click();
+  await page.getByLabel("Data Inicial").fill("2024-01-01");
+  await page.getByLabel("Data Final").fill("2024-12-31");
+  await page.getByText("Cível", { exact: true }).click();
+  await page.getByRole("button", { name: "Gerar Relatório" }).click();
+  await expect(page.getByRole("row", { name: /^612 1 \(Nova Lima\) Nova Lima Ativo Ana; Bruna Olívia Caio 5003975/ })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Nº do caso original" })).toBeVisible();
+  expect(pedidos[0].get("areas")).toBe("civel");
+  for (const formato of ["xlsx", "pdf"]) {
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: `Baixar ${formato.toUpperCase()}` }).click();
+    expect((await download).suggestedFilename()).toBe(`relacao-casos_2024-01-01_2024-12-31.${formato}`);
+    const enviado = pedidos.at(-1);
+    expect(enviado.get("formato")).toBe(formato);
+    expect([enviado.get("data_inicio"), enviado.get("data_final"), enviado.get("areas")]).toEqual([
+      "2024-01-01",
+      "2024-12-31",
+      "civel",
+    ]);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("dashboard: digitar a data consulta uma vez e não avisa no meio", async ({ page }) => {
   const { consultas } = await dashboardSetup(page);
   await page.goto("/dashboard?aba=carga&data_inicio=2024-01-01&data_final=2026-06-30");
