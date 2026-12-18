@@ -16,9 +16,17 @@
 	import Edit from '@lucide/svelte/icons/edit';
 	import EncaminharAssistenciaDialog from '#lib/components/encaminhar-assistencia-dialog.svelte';
 	import { refreshAll } from '$app/navigation';
+	import { api } from '#lib/api-client.ts';
+	import { textoDoHtml } from '#lib/texto-rico.ts';
 
 	let { data }: { data: PageData } = $props();
 	let { orientacao, assistencias } = $derived(data);
+
+	// Lápis do card: mesmo PUT da tela de edição. A orientação não tem histórico de alterações.
+	async function salvarDescricao(descricao: string) {
+		await api.put(`orientacao_juridica/${orientacao.id}`, { descricao });
+		await refreshAll();
+	}
 
 	async function refreshEncaminhamentos() {
 		await refreshAll();
@@ -92,7 +100,13 @@
 	{#if !abaArquivos}
 		<div class="space-y-6">
 			<div class="grid gap-6 md:grid-cols-3">
-				<CardDescricao texto={orientacao.descricao} class="md:col-span-2" />
+				<CardDescricao
+					texto={orientacao.descricao}
+					class="md:col-span-2"
+					onSalvar={$soConsulta.disabled ? undefined : salvarDescricao}
+					validar={(html) =>
+						textoDoHtml(html).length < 10 ? 'Descrição deve ter pelo menos 10 caracteres' : null}
+				/>
 				<CardDefinicoes
 					titulo="Informações gerais"
 					itens={[

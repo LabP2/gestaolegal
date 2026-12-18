@@ -138,45 +138,55 @@
 
 <form method="POST" use:enhance class="space-y-6">
 	<AvisoRascunho {rascunho} />
-	<Card.Root>
-		<Card.Header>
-			<Card.Title>Informações da Orientação Jurídica</Card.Title>
-			<Card.Description>Preencha os dados sobre a orientação jurídica prestada</Card.Description>
-		</Card.Header>
-		<Card.Content class="grid gap-4">
-			<SimpleSelect
-				label="Área do Direito"
-				name="area_direito"
-				{form}
-				bind:value={$formData.area_direito}
-				options={AREA_DIREITO_OPTIONS}
-				placeholder="Selecione a área do direito"
-			/>
-
-			{#if showSubArea}
-				<SimpleSelect
-					label="Sub-área"
-					name="sub_area"
+	<!-- Mesma disposição do detalhe: descrição em 2 colunas, informações gerais ao lado, partes abaixo. -->
+	<div class="grid gap-6 md:grid-cols-3">
+		<Card.Root class="min-w-0 md:col-span-2" data-testid="card-descricao">
+			<Card.Header>
+				<Card.Title>Descrição</Card.Title>
+			</Card.Header>
+			<Card.Content>
+				<SimpleEditorRico
+					label="Descrição"
+					rotuloOculto
+					name="descricao"
 					{form}
-					bind:value={$formData.sub_area}
-					options={subAreaOptions}
-					placeholder="Selecione a sub-área"
+					bind:value={$formData.descricao}
+					placeholder="Descreva detalhadamente a orientação jurídica prestada..."
 				/>
-			{/if}
+			</Card.Content>
+		</Card.Root>
 
-			<SimpleEditorRico
-				label="Descrição"
-				name="descricao"
-				{form}
-				bind:value={$formData.descricao}
-				placeholder="Descreva detalhadamente a orientação jurídica prestada..."
-			/>
-		</Card.Content>
-	</Card.Root>
+		<Card.Root class="min-w-0" data-testid="card-informacoes">
+			<Card.Header>
+				<Card.Title>Informações gerais</Card.Title>
+			</Card.Header>
+			<Card.Content class="grid gap-4">
+				<SimpleSelect
+					label="Área do Direito"
+					name="area_direito"
+					{form}
+					bind:value={$formData.area_direito}
+					options={AREA_DIREITO_OPTIONS}
+					placeholder="Selecione a área do direito"
+				/>
 
-	<Card.Root>
+				{#if showSubArea}
+					<SimpleSelect
+						label="Sub-área"
+						name="sub_area"
+						{form}
+						bind:value={$formData.sub_area}
+						options={subAreaOptions}
+						placeholder="Selecione a sub-área"
+					/>
+				{/if}
+			</Card.Content>
+		</Card.Root>
+	</div>
+
+	<Card.Root data-testid="card-partes">
 		<Card.Header>
-			<Card.Title>Atendidos Associados</Card.Title>
+			<Card.Title>Partes Envolvidas</Card.Title>
 			<Card.Description>
 				Selecione os atendidos relacionados a esta orientação jurídica
 			</Card.Description>

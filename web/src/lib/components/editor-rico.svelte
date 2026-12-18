@@ -35,6 +35,7 @@
 		value = $bindable(),
 		label,
 		placeholder = '',
+		autofocus = false,
 		id,
 		class: className = '',
 		...attrs
@@ -42,6 +43,7 @@
 		value: string | null | undefined;
 		label: string;
 		placeholder?: string;
+		autofocus?: boolean;
 		id?: string;
 		class?: string;
 		[attr: string]: unknown;
@@ -91,6 +93,7 @@
 				Placeholder.configure({ placeholder })
 			],
 			content: value ?? '',
+			autofocus: autofocus ? 'end' : false,
 			editorProps: { attributes: atributos() },
 			// untrack: transação disparada dentro de um $effect não pode virar dependência dele.
 			onTransaction: () => untrack(() => versao++),

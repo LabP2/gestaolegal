@@ -16,15 +16,14 @@
 		<p class="text-muted-foreground">Cadastre um novo caso no sistema</p>
 	</div>
 
-	<div class="rounded-lg border bg-card p-6">
-		<CasoForm
-			data={data.form}
-			onError={handleError}
-			isCreateMode={true}
-			currentUserId={data.me?.id}
-			podeAnexar={CASO_PAPEIS_ANEXAM.includes(data.me?.urole ?? '')}
-			usuarios={data.usuarios}
-			assistidos={data.assistidos}
-		/>
-	</div>
+	<!-- O formulário já vem em cards, na disposição do detalhe. -->
+	<CasoForm
+		data={data.form}
+		onError={handleError}
+		isCreateMode={true}
+		currentUserId={data.me?.id}
+		podeAnexar={CASO_PAPEIS_ANEXAM.includes(data.me?.urole ?? '')}
+		usuarios={data.usuarios}
+		assistidos={data.assistidos}
+	/>
 </div>
