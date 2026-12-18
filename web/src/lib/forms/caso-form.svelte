@@ -238,7 +238,53 @@
 
 <form method="POST" use:enhance class="space-y-6">
 	<AvisoRascunho {rascunho} />
-	<!-- Mesma disposição do detalhe do caso: descrição em 2 colunas, dados e responsáveis ao lado, clientes abaixo. -->
+	<!-- Mesma ordem do detalhe: dados do caso (o cabeçalho do detalhe), descrição em 2 colunas com responsáveis ao lado, clientes abaixo. -->
+	<Card.Root data-testid="card-dados">
+		<Card.Header>
+			<Card.Title>Dados do Caso</Card.Title>
+		</Card.Header>
+		<Card.Content class="grid gap-6 md:grid-cols-3">
+			<SimpleSelect
+				label="Área do Direito"
+				name="area_direito"
+				form={casoForm}
+				bind:value={$formData.area_direito}
+				options={AREA_DIREITO_OPTIONS}
+				placeholder="Selecione a área do direito"
+			/>
+
+			{#if $formData.area_direito === AREA_DIREITO.ADMINISTRATIVO}
+				<SimpleSelect
+					label="Sub-área"
+					name="sub_area"
+					form={casoForm}
+					bind:value={$formData.sub_area}
+					options={SUB_AREA_DIREITO_ADMINISTRATIVO_OPTIONS}
+				/>
+			{/if}
+			{#if $formData.area_direito === AREA_DIREITO.CIVEL}
+				<SimpleSelect
+					label="Sub-área"
+					name="sub_area"
+					form={casoForm}
+					bind:value={$formData.sub_area}
+					options={SUB_AREA_DIREITO_CIVEL_OPTIONS}
+				/>
+			{/if}
+
+			{#if !isCreateMode && podeDeferir}
+				<SimpleSelect
+					label="Situação do Deferimento"
+					name="situacao_deferimento"
+					form={casoForm}
+					bind:value={$formData.situacao_deferimento}
+					options={SITUACAO_DEFERIMENTO_OPTIONS}
+					placeholder="Selecione a situação"
+				/>
+			{/if}
+		</Card.Content>
+	</Card.Root>
+
 	<div class="grid gap-6 md:grid-cols-3">
 		<Card.Root class="min-w-0 md:col-span-2" data-testid="card-descricao">
 			<Card.Header>
@@ -267,105 +313,57 @@
 			</Card.Content>
 		</Card.Root>
 
-		<div class="min-w-0 space-y-6">
-			<Card.Root data-testid="card-dados">
-				<Card.Header>
-					<Card.Title>Dados do Caso</Card.Title>
-				</Card.Header>
-				<Card.Content class="grid gap-6">
-					<SimpleSelect
-						label="Área do Direito"
-						name="area_direito"
-						form={casoForm}
-						bind:value={$formData.area_direito}
-						options={AREA_DIREITO_OPTIONS}
-						placeholder="Selecione a área do direito"
-					/>
-
-					{#if $formData.area_direito === AREA_DIREITO.ADMINISTRATIVO}
-						<SimpleSelect
-							label="Sub-área"
-							name="sub_area"
-							form={casoForm}
-							bind:value={$formData.sub_area}
-							options={SUB_AREA_DIREITO_ADMINISTRATIVO_OPTIONS}
-						/>
-					{/if}
-					{#if $formData.area_direito === AREA_DIREITO.CIVEL}
-						<SimpleSelect
-							label="Sub-área"
-							name="sub_area"
-							form={casoForm}
-							bind:value={$formData.sub_area}
-							options={SUB_AREA_DIREITO_CIVEL_OPTIONS}
-						/>
-					{/if}
-
-					{#if !isCreateMode && podeDeferir}
-						<SimpleSelect
-							label="Situação do Deferimento"
-							name="situacao_deferimento"
-							form={casoForm}
-							bind:value={$formData.situacao_deferimento}
-							options={SITUACAO_DEFERIMENTO_OPTIONS}
-							placeholder="Selecione a situação"
-						/>
-					{/if}
-				</Card.Content>
-			</Card.Root>
-
-			<Card.Root data-testid="card-responsaveis">
-				<Card.Header>
-					<Card.Title>Responsáveis</Card.Title>
-				</Card.Header>
-				<Card.Content class="grid gap-6">
-					{#if !isCreateMode}
-						<SimpleCombobox
-							label="Relator do Caso"
-							name="id_usuario_responsavel"
-							form={casoForm}
-							bind:value={$usuarioProxy}
-							options={usuariosOptions}
-							selectedLabel={nomeAtual($usuarioProxy)}
-							placeholder="Selecione o relator"
-						/>
-					{/if}
-
+		<Card.Root class="min-w-0" data-testid="card-responsaveis">
+			<Card.Header>
+				<Card.Title>Responsáveis</Card.Title>
+			</Card.Header>
+			<Card.Content class="grid gap-6">
+				{#if !isCreateMode}
 					<SimpleCombobox
-						label="Orientador"
-						name="id_orientador"
+						label="Relator do Caso"
+						name="id_usuario_responsavel"
 						form={casoForm}
-						bind:value={$orientadorProxy}
-						options={orientadoresOptions}
-						selectedLabel={nomeAtual($orientadorProxy)}
-						optional
-						placeholder="Selecione o orientador (opcional)"
+						bind:value={$usuarioProxy}
+						options={usuariosOptions}
+						selectedLabel={nomeAtual($usuarioProxy)}
+						placeholder="Selecione o relator"
 					/>
+				{/if}
 
-					<SimpleCombobox
-						label="Estagiário"
-						name="id_estagiario"
-						form={casoForm}
-						bind:value={$estagiarioProxy}
-						options={estagiariosOptions}
-						selectedLabel={nomeAtual($estagiarioProxy)}
-						optional
-						placeholder="Selecione o estagiário (opcional)"
-					/>
+				<SimpleCombobox
+					label="Orientador"
+					name="id_orientador"
+					form={casoForm}
+					bind:value={$orientadorProxy}
+					options={orientadoresOptions}
+					selectedLabel={nomeAtual($orientadorProxy)}
+					optional
+					placeholder="Selecione o orientador (opcional)"
+				/>
 
-					<SimpleCombobox
-						label="Colaborador"
-						name="id_colaborador"
-						form={casoForm}
-						bind:value={$colaboradorProxy}
-						options={colaboradoresOptions}
-						selectedLabel={nomeAtual($colaboradorProxy)}
-						optional
-						placeholder="Selecione o colaborador (opcional)"
-					/>
-				</Card.Content>
-			</Card.Root>
-		</div>
+				<SimpleCombobox
+					label="Estagiário"
+					name="id_estagiario"
+					form={casoForm}
+					bind:value={$estagiarioProxy}
+					options={estagiariosOptions}
+					selectedLabel={nomeAtual($estagiarioProxy)}
+					optional
+					placeholder="Selecione o estagiário (opcional)"
+				/>
+
+				<SimpleCombobox
+					label="Colaborador"
+					name="id_colaborador"
+					form={casoForm}
+					bind:value={$colaboradorProxy}
+					options={colaboradoresOptions}
+					selectedLabel={nomeAtual($colaboradorProxy)}
+					optional
+					placeholder="Selecione o colaborador (opcional)"
+				/>
+			</Card.Content>
+		</Card.Root>
 	</div>
 
 	<Card.Root data-testid="card-clientes">

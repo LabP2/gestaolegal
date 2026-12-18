@@ -14,7 +14,12 @@
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import AtendidoSelectorDialog from '#lib/components/atendido-selector-dialog.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
-	import type { Atendido, OrientacaoJuridica } from '#lib/types/index.ts';
+	import type {
+		Atendido,
+		ListAssistenciaJudiciaria,
+		OrientacaoJuridica
+	} from '#lib/types/index.ts';
+	import CardAssistencias from '#lib/components/detalhe/card-assistencias.svelte';
 	import X from '@lucide/svelte/icons/x';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
 	import UserRoundPlus from '@lucide/svelte/icons/user-round-plus';
@@ -36,7 +41,8 @@
 		orientacaoId,
 		onUpdate,
 		hideSubmitButton = false,
-		orientacao
+		orientacao,
+		assistencias
 	}: {
 		data: SuperValidated<Infer<OrientacaoJuridicaCreateFormSchema>>;
 		isCreateMode?: boolean;
@@ -44,6 +50,8 @@
 		onUpdate?: (responseData: any) => void;
 		hideSubmitButton?: boolean;
 		orientacao?: any;
+		/** Encaminhamentos, só para leitura (edição). */
+		assistencias?: ListAssistenciaJudiciaria[];
 	} = $props();
 
 	const form = superForm(data, {
@@ -245,6 +253,10 @@
 			{/if}
 		</Card.Content>
 	</Card.Root>
+
+	{#if assistencias}
+		<CardAssistencias {assistencias} />
+	{/if}
 
 	{#if !hideSubmitButton}
 		<div class="flex justify-end gap-4">

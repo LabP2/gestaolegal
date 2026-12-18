@@ -7676,10 +7676,12 @@ test("orientação: erro da API ao salvar o formulário mostra uma notificação
   await expect(page.getByText("Falha controlada ao salvar")).toHaveCount(1);
   await page.waitForTimeout(300);
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
+});
+
 // Edição com a disposição do detalhe e lápis no card da descrição (caso e orientação).
 const telasDeEdicao = [
-  { nome: "caso", url: "/casos/21/editar", lado: "card-dados", abaixo: "card-clientes" },
-  { nome: "orientação", url: "/plantao/orientacoes-juridicas/41/editar", lado: "card-informacoes", abaixo: "card-partes" },
+  { nome: "caso", url: "/casos/21/editar", lado: "card-responsaveis", abaixo: "card-clientes", antes: "card-dados" },
+  { nome: "orientação", url: "/plantao/orientacoes-juridicas/41/editar", lado: "card-informacoes", abaixo: "card-partes", depois: "card-assistencias" },
 ];
 for (const tela of telasDeEdicao)
   for (const largura of [390, 768, 1280])
@@ -7702,6 +7704,13 @@ for (const tela of telasDeEdicao)
         expect(desc.width).toBeGreaterThan(lado.width * 1.8);
       }
       expect(abaixo.y).toBeGreaterThan(Math.max(desc.y + desc.height, lado.y + lado.height) - 1);
+      // Caso: dados do caso no topo, onde o detalhe mostra área e situação (cabeçalho).
+      if (tela.antes) expect((await caixa(tela.antes)).y + 1).toBeLessThan(desc.y);
+      // Orientação: assistências encaminhadas depois das partes, como no detalhe, sem o botão de encaminhar.
+      if (tela.depois) {
+        expect((await caixa(tela.depois)).y).toBeGreaterThan(abaixo.y + abaixo.height - 1);
+        await expect(page.getByTestId(tela.depois).getByRole("button", { name: /Encaminhar/ })).toHaveCount(0);
+      }
       const larguraPagina = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(larguraPagina).toBeLessThanOrEqual(largura);
       expect(errors).toEqual([]);
@@ -7779,3 +7788,36 @@ test("orientação: lápis recusa descrição com menos de 10 caracteres sem cha
   await expect(page.getByText("Descrição deve ter pelo menos 10 caracteres")).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+for (const tela of [
+  { nome: "caso", url: (id) => `/casos/${id}`, api: (id) => `/api/caso/${id}`, base: caso },
+  { nome: "orientação", url: (id) => `/plantao/orientacoes-juridicas/${id}`, api: (id) => `/api/orientacao_juridica/${id}`, base: orientacao },
+])
+  test(`${tela.nome}: rascunho do lápis não passa para outro registro na navegação`, async ({ page }) => {
+    const { writes, errors } = await setup(page);
+    const outro = { ...tela.base, id: 99, descricao: "<p>Descrição do outro registro</p>" };
+    await page.route(`**${tela.api(99)}`, (r) =>
+      r.request().method() === "PUT"
+        ? (writes.push({ path: tela.api(99), body: r.request().postDataJSON() }),
+          r.fulfill({ json: { success: true, data: { ...outro, ...r.request().postDataJSON() } } }))
+        : r.fulfill({ json: { success: true, data: outro } }),
+    );
+    await page.goto(tela.url(tela.base.id));
+    await page.getByRole("button", { name: "Editar descrição" }).click();
+    await page.keyboard.type(" rascunho do primeiro");
+    // Navegação SPA (link interno) com o editor aberto.
+    await page.evaluate((href) => {
+      const a = Object.assign(document.createElement("a"), { href, textContent: "ir" });
+      document.body.append(a);
+      a.click();
+    }, tela.url(99));
+    await expect(page).toHaveURL(new RegExp(`${tela.url(99)}$`));
+    await expect(page.locator(".texto-rico")).toHaveText("Descrição do outro registro");
+    await expect(editorDescricao(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Editar descrição" }).click();
+    await expect(editorDescricao(page)).toHaveText("Descrição do outro registro");
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toEqual({ path: tela.api(99), body: { descricao: "<p>Descrição do outro registro</p>" } });
+    expect(errors).toEqual([]);
+  });
