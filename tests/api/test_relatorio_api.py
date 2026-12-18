@@ -333,6 +333,23 @@ class TestRelacaoDeCasos:
 
         assert caso_original(descricao) == ""
 
+    def test_caso_salvo_pelo_editor_rico_mantem_o_caso_original(self, client, auth_headers, sample_caso_data):
+        # Caminho real do #524: a API limpa o HTML e grava descricao e descricao_busca.
+        criados = [
+            client.post("/api/caso/", json={**sample_caso_data, "descricao": d}, headers=auth_headers)
+            for d in (
+                "<p><strong>Antigo caso</strong> #550 &mdash; <em>Minha DAJ</em>.</p><p>Inventário.</p>",
+                "Antigo caso #7 — Nova Lima.\nTexto antigo, sem HTML.",
+                "<p>Caso novo; cita o antigo caso #12 — Minha DAJ. no meio.</p>",
+            )
+        ]
+        assert [r.status_code for r in criados] == [201, 201, 201]
+        inicio, fim = PERIODO_AMPLO
+        items = get_success_data(
+            client.get(f"/api/relatorio/casos-relacao?data_inicio={inicio}&data_final={fim}", headers=auth_headers)
+        )["items"]
+        assert [i["caso_original"] for i in items] == ["550 (Minha DAJ)", "7 (Nova Lima)", ""]
+
     def test_marca_em_html_formatado_passa_pelo_corte_do_banco(self, client, auth_headers, app):
         # O banco devolve só o começo da descrição; as tags também gastam esse espaço.
         _inserir_caso(

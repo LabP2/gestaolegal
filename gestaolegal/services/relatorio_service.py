@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from gestaolegal.exceptions import ValidationException
-from gestaolegal.integrations.djen_html import texto_plano
+from gestaolegal.utils.texto_rico import descricao_em_texto
 from gestaolegal.repositories.relatorio_repository import (
     CORTE_DESCRICAO,
     RelatorioRepository,
@@ -113,7 +113,7 @@ FORMATOS = {
 
 def caso_original(descricao: str | None) -> str:
     """"550 (Minha DAJ)" para "Antigo caso #550 — Minha DAJ. ..."; "" sem a marca."""
-    marca = _MARCA_CASO_ORIGINAL.match(texto_plano(descricao))
+    marca = _MARCA_CASO_ORIGINAL.match(descricao_em_texto(descricao))
     return f"{marca[1]} ({marca[2].strip()})" if marca else ""
 
 
@@ -143,7 +143,7 @@ def marca_pode_estar_alem(prefixo: str | None) -> bool:
     """
     if len(prefixo or "") < CORTE_DESCRICAO or caso_original_do_prefixo(prefixo):
         return False
-    visivel = texto_plano(sem_tag_cortada(prefixo))
+    visivel = descricao_em_texto(sem_tag_cortada(prefixo))
     return visivel.startswith(_INICIO_MARCA) or _INICIO_MARCA.startswith(visivel)
 
 
