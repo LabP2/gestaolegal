@@ -5,7 +5,7 @@ import type { PageLoad } from './$types';
 import { api } from '#lib/api-client.ts';
 import { error } from '@sveltejs/kit';
 import { ApiException } from '#lib/types/index.ts';
-import type { OrientacaoJuridica } from '#lib/types/index.ts';
+import type { ListAssistenciaJudiciaria, OrientacaoJuridica } from '#lib/types/index.ts';
 import { exigirUnidade } from '#lib/stores/unidade.ts';
 
 export const load: PageLoad = async ({ params, fetch, url }) => {
@@ -31,7 +31,16 @@ export const load: PageLoad = async ({ params, fetch, url }) => {
 			typeof formData
 		>(formData, zod4(orientacaoJuridicaUpdateFormSchema));
 
-		return { form, orientacao };
+		// Só para leitura na edição, como no detalhe (encaminhar fica no detalhe).
+		const assistencias = await api
+			.get<ListAssistenciaJudiciaria[]>(
+				`assistencia_judiciaria?orientacao_id=${params.id}`,
+				{},
+				fetch
+			)
+			.catch(() => [] as ListAssistenciaJudiciaria[]);
+
+		return { form, orientacao, assistencias };
 	} catch (err) {
 		if (err instanceof ApiException) {
 			error(err.statusCode || 404, err.message);

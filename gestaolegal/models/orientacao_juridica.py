@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from gestaolegal.utils.texto_rico import html_descricao
+
 if TYPE_CHECKING:
     from gestaolegal.models.atendido import Atendido
     from gestaolegal.models.user import UsuarioResumo
@@ -20,6 +22,10 @@ class OrientacaoJuridica:
 
     atendidos: list["Atendido"] | None = None
     usuario: "UsuarioResumo | None" = None
+
+    def __post_init__(self):
+        # Texto antigo vira HTML; o HTML passa de novo pelo filtro.
+        self.descricao = html_descricao(self.descricao)
 
 
 @dataclass

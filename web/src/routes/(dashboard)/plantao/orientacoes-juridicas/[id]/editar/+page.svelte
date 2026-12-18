@@ -2,17 +2,8 @@
 	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import OrientacaoJuridicaForm from '#lib/forms/orientacao-juridica-form.svelte';
 	import type { PageData } from './$types';
-	import { toast } from 'svelte-sonner';
 
 	let { data }: { data: PageData } = $props();
-
-	function onError(error: App.Error | Error | string) {
-		if (typeof error === 'string') {
-			toast.error(error);
-			return;
-		}
-		toast.error(error.message as string);
-	}
 </script>
 
 <div class="min-h-screen bg-background">
@@ -35,8 +26,8 @@
 		<OrientacaoJuridicaForm
 			data={data.form}
 			orientacao={data.orientacao}
+			assistencias={data.assistencias}
 			orientacaoId={data.orientacao.id}
-			{onError}
 		/>
 	{/key}
 </div>

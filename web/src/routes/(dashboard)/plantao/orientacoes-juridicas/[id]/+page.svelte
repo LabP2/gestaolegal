@@ -12,13 +12,22 @@
 	import CabecalhoDetalhe from '#lib/components/detalhe/cabecalho-detalhe.svelte';
 	import CardDescricao from '#lib/components/detalhe/card-descricao.svelte';
 	import CardDefinicoes from '#lib/components/detalhe/card-definicoes.svelte';
+	import CardAssistencias from '#lib/components/detalhe/card-assistencias.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import Edit from '@lucide/svelte/icons/edit';
 	import EncaminharAssistenciaDialog from '#lib/components/encaminhar-assistencia-dialog.svelte';
 	import { refreshAll } from '$app/navigation';
+	import { api } from '#lib/api-client.ts';
+	import { textoDoHtml } from '#lib/texto-rico.ts';
 
 	let { data }: { data: PageData } = $props();
 	let { orientacao, assistencias } = $derived(data);
+
+	// Lápis do card: mesmo PUT da tela de edição. A orientação não tem histórico de alterações.
+	async function salvarDescricao(descricao: string) {
+		await api.put(`orientacao_juridica/${orientacao.id}`, { descricao });
+		await refreshAll();
+	}
 
 	async function refreshEncaminhamentos() {
 		await refreshAll();
@@ -92,7 +101,16 @@
 	{#if !abaArquivos}
 		<div class="space-y-6">
 			<div class="grid gap-6 md:grid-cols-3">
-				<CardDescricao texto={orientacao.descricao} class="md:col-span-2" />
+				<!-- Rascunho do lápis é de um registro só: trocar de registro (navegação SPA) recria o card. -->
+				{#key orientacao.id}
+					<CardDescricao
+						texto={orientacao.descricao}
+						class="md:col-span-2"
+						onSalvar={$soConsulta.disabled ? undefined : salvarDescricao}
+						validar={(html) =>
+							textoDoHtml(html).length < 10 ? 'Descrição deve ter pelo menos 10 caracteres' : null}
+					/>
+				{/key}
 				<CardDefinicoes
 					titulo="Informações gerais"
 					itens={[
@@ -126,47 +144,14 @@
 				</Card.Root>
 			{/if}
 
-			<Card.Root>
-				<Card.Header>
-					<div class="flex items-center justify-between">
-						<div>
-							<Card.Title>Assistências Judiciárias</Card.Title>
-							<Card.Description>
-								Encaminhamentos desta orientação para assistências judiciárias
-							</Card.Description>
-						</div>
-						<EncaminharAssistenciaDialog
-							orientacaoId={orientacao.id}
-							onEncaminhado={refreshEncaminhamentos}
-						/>
-					</div>
-				</Card.Header>
-				<Card.Content>
-					{#if assistencias && assistencias.length > 0}
-						<div class="space-y-2">
-							{#each assistencias as assistencia}
-								<div class="flex items-center justify-between rounded-md bg-muted p-3">
-									<div>
-										<p class="font-medium">{assistencia.nome}</p>
-										{#if assistencia.cidade}
-											<p class="text-sm text-muted-foreground">{assistencia.cidade}</p>
-										{/if}
-									</div>
-									<Button
-										variant="outline"
-										size="sm"
-										href="/plantao/assistencias-judiciarias/{assistencia.id}"
-									>
-										Ver Detalhes
-									</Button>
-								</div>
-							{/each}
-						</div>
-					{:else}
-						<p class="text-sm text-muted-foreground">Nenhuma assistência judiciária encaminhada</p>
-					{/if}
-				</Card.Content>
-			</Card.Root>
+			<CardAssistencias assistencias={assistencias ?? []}>
+				{#snippet acao()}
+					<EncaminharAssistenciaDialog
+						orientacaoId={orientacao.id}
+						onEncaminhado={refreshEncaminhamentos}
+					/>
+				{/snippet}
+			</CardAssistencias>
 		</div>
 	{/if}
 	<ArquivosDoDono base={`orientacao_juridica/${orientacao.id}`} visivel={abaArquivos} />

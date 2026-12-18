@@ -1,7 +1,7 @@
-from gestaolegal.models.base_model import BaseModel
+from gestaolegal.models.base_model import DescricaoRica
 
 
-class CasoCreateInput(BaseModel):
+class CasoCreateInput(DescricaoRica):
     id_usuario_responsavel: int
     area_direito: str
     sub_area: str | None = None
@@ -14,7 +14,7 @@ class CasoCreateInput(BaseModel):
     ids_clientes: list[int] = []
 
 
-class CasoUpdateInput(BaseModel):
+class CasoUpdateInput(DescricaoRica):
     id_usuario_responsavel: int | None = None
     area_direito: str | None = None
     sub_area: str | None = None

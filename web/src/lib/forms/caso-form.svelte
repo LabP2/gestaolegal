@@ -6,7 +6,13 @@
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import * as Form from '#lib/components/ui/form/index.js';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { FormSection, SimpleSelect, SimpleTextArea } from '#lib/components/forms/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import {
+		FormSection,
+		SimpleEditorRico,
+		SimpleSelect,
+		SimpleTextArea
+	} from '#lib/components/forms/index.ts';
 	import { casoCreateFormSchema } from './schemas/caso-schema';
 	import { intProxy, superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -230,160 +236,184 @@
 	}
 </script>
 
-<form method="POST" use:enhance class="space-y-8">
+<form method="POST" use:enhance class="space-y-6">
 	<AvisoRascunho {rascunho} />
-	<FormSection title="Dados do Caso" description="Informações principais sobre o caso" columns="2">
-		<SimpleSelect
-			label="Área do Direito"
-			name="area_direito"
-			form={casoForm}
-			bind:value={$formData.area_direito}
-			options={AREA_DIREITO_OPTIONS}
-			placeholder="Selecione a área do direito"
-		/>
-
-		{#if $formData.area_direito === AREA_DIREITO.ADMINISTRATIVO}
+	<!-- Mesma ordem do detalhe: dados do caso (o cabeçalho do detalhe), descrição em 2 colunas com responsáveis ao lado, clientes abaixo. -->
+	<Card.Root data-testid="card-dados">
+		<Card.Header>
+			<Card.Title>Dados do Caso</Card.Title>
+		</Card.Header>
+		<Card.Content class="grid gap-6 md:grid-cols-3">
 			<SimpleSelect
-				label="Sub-área"
-				name="sub_area"
+				label="Área do Direito"
+				name="area_direito"
 				form={casoForm}
-				bind:value={$formData.sub_area}
-				options={SUB_AREA_DIREITO_ADMINISTRATIVO_OPTIONS}
+				bind:value={$formData.area_direito}
+				options={AREA_DIREITO_OPTIONS}
+				placeholder="Selecione a área do direito"
 			/>
-		{/if}
-		{#if $formData.area_direito === AREA_DIREITO.CIVEL}
-			<SimpleSelect
-				label="Sub-área"
-				name="sub_area"
-				form={casoForm}
-				bind:value={$formData.sub_area}
-				options={SUB_AREA_DIREITO_CIVEL_OPTIONS}
-			/>
-		{/if}
 
-		{#if !isCreateMode && podeDeferir}
-			<SimpleSelect
-				label="Situação do Deferimento"
-				name="situacao_deferimento"
-				form={casoForm}
-				bind:value={$formData.situacao_deferimento}
-				options={SITUACAO_DEFERIMENTO_OPTIONS}
-				placeholder="Selecione a situação"
-			/>
-		{/if}
-	</FormSection>
-
-	<FormSection title="Assistidos" description="Selecione os assistidos para este caso" columns="1">
-		<div class="space-y-4">
-			<AssistidoSelectorDialog
-				form={casoForm}
-				name="ids_clientes"
-				bind:selectedAssistidosIds={$formData.ids_clientes}
-				onSelect={handleAssistidosSelected}
-				initialSelectedItems={selectedAssistidos}
-			>
-				{#snippet trigger()}
-					<UserPlus class="mr-2 h-4 w-4" />
-					Adicionar Assistidos
-				{/snippet}
-			</AssistidoSelectorDialog>
-
-			{#if selectedAssistidos.length > 0}
-				<div class="space-y-2">
-					<p class="text-sm font-medium">
-						{selectedAssistidos.length} assistido(s) selecionado(s):
-					</p>
-					<div class="flex flex-wrap gap-2">
-						{#each selectedAssistidos as assistido (assistido.id)}
-							<Badge variant="secondary" class="py-1 pr-1 pl-3">
-								<span class="mr-2">{assistido.nome}</span>
-								<Button
-									variant="ghost"
-									size="sm"
-									class="h-4 w-4 p-0 hover:bg-transparent"
-									onclick={() => removeAssistido(assistido.id)}
-									type="button"
-								>
-									<X class="h-3 w-3" />
-								</Button>
-							</Badge>
-						{/each}
-					</div>
-				</div>
-			{:else}
-				<p class="text-sm text-muted-foreground">Nenhum assistido selecionado</p>
+			{#if $formData.area_direito === AREA_DIREITO.ADMINISTRATIVO}
+				<SimpleSelect
+					label="Sub-área"
+					name="sub_area"
+					form={casoForm}
+					bind:value={$formData.sub_area}
+					options={SUB_AREA_DIREITO_ADMINISTRATIVO_OPTIONS}
+				/>
 			{/if}
-		</div>
-	</FormSection>
+			{#if $formData.area_direito === AREA_DIREITO.CIVEL}
+				<SimpleSelect
+					label="Sub-área"
+					name="sub_area"
+					form={casoForm}
+					bind:value={$formData.sub_area}
+					options={SUB_AREA_DIREITO_CIVEL_OPTIONS}
+				/>
+			{/if}
 
-	<FormSection title="Responsáveis" description="Defina os responsáveis pelo caso" columns="2">
-		{#if !isCreateMode}
-			<SimpleCombobox
-				label="Relator do Caso"
-				name="id_usuario_responsavel"
-				form={casoForm}
-				bind:value={$usuarioProxy}
-				options={usuariosOptions}
-				selectedLabel={nomeAtual($usuarioProxy)}
-				placeholder="Selecione o relator"
-			/>
-		{/if}
+			{#if !isCreateMode && podeDeferir}
+				<SimpleSelect
+					label="Situação do Deferimento"
+					name="situacao_deferimento"
+					form={casoForm}
+					bind:value={$formData.situacao_deferimento}
+					options={SITUACAO_DEFERIMENTO_OPTIONS}
+					placeholder="Selecione a situação"
+				/>
+			{/if}
+		</Card.Content>
+	</Card.Root>
 
-		<SimpleCombobox
-			label="Orientador"
-			name="id_orientador"
-			form={casoForm}
-			bind:value={$orientadorProxy}
-			options={orientadoresOptions}
-			selectedLabel={nomeAtual($orientadorProxy)}
-			optional
-			placeholder="Selecione o orientador (opcional)"
-		/>
+	<div class="grid gap-6 md:grid-cols-3">
+		<Card.Root class="min-w-0 md:col-span-2" data-testid="card-descricao">
+			<Card.Header>
+				<Card.Title>Descrição</Card.Title>
+			</Card.Header>
+			<Card.Content class="space-y-6">
+				<SimpleEditorRico
+					label="Descrição"
+					rotuloOculto
+					name="descricao"
+					form={casoForm}
+					bind:value={$formData.descricao}
+					placeholder="Descreva o caso..."
+				/>
 
-		<SimpleCombobox
-			label="Estagiário"
-			name="id_estagiario"
-			form={casoForm}
-			bind:value={$estagiarioProxy}
-			options={estagiariosOptions}
-			selectedLabel={nomeAtual($estagiarioProxy)}
-			optional
-			placeholder="Selecione o estagiário (opcional)"
-		/>
+				{#if podeDeferir && $formData.situacao_deferimento === 'indeferido'}
+					<SimpleTextArea
+						label="Justificativa de Indeferimento"
+						name="justif_indeferimento"
+						form={casoForm}
+						bind:value={$formData.justif_indeferimento}
+						placeholder="Justificativa (se aplicável)..."
+						rows={3}
+					/>
+				{/if}
+			</Card.Content>
+		</Card.Root>
 
-		<SimpleCombobox
-			label="Colaborador"
-			name="id_colaborador"
-			form={casoForm}
-			bind:value={$colaboradorProxy}
-			options={colaboradoresOptions}
-			selectedLabel={nomeAtual($colaboradorProxy)}
-			optional
-			placeholder="Selecione o colaborador (opcional)"
-		/>
-	</FormSection>
+		<Card.Root class="min-w-0" data-testid="card-responsaveis">
+			<Card.Header>
+				<Card.Title>Responsáveis</Card.Title>
+			</Card.Header>
+			<Card.Content class="grid gap-6">
+				{#if !isCreateMode}
+					<SimpleCombobox
+						label="Relator do Caso"
+						name="id_usuario_responsavel"
+						form={casoForm}
+						bind:value={$usuarioProxy}
+						options={usuariosOptions}
+						selectedLabel={nomeAtual($usuarioProxy)}
+						placeholder="Selecione o relator"
+					/>
+				{/if}
 
-	<FormSection title="Detalhes" description="Informações adicionais do caso" columns="1">
-		<SimpleTextArea
-			label="Descrição"
-			name="descricao"
-			form={casoForm}
-			bind:value={$formData.descricao}
-			placeholder="Descreva o caso..."
-			rows={5}
-		/>
+				<SimpleCombobox
+					label="Orientador"
+					name="id_orientador"
+					form={casoForm}
+					bind:value={$orientadorProxy}
+					options={orientadoresOptions}
+					selectedLabel={nomeAtual($orientadorProxy)}
+					optional
+					placeholder="Selecione o orientador (opcional)"
+				/>
 
-		{#if podeDeferir && $formData.situacao_deferimento === 'indeferido'}
-			<SimpleTextArea
-				label="Justificativa de Indeferimento"
-				name="justif_indeferimento"
-				form={casoForm}
-				bind:value={$formData.justif_indeferimento}
-				placeholder="Justificativa (se aplicável)..."
-				rows={3}
-			/>
-		{/if}
-	</FormSection>
+				<SimpleCombobox
+					label="Estagiário"
+					name="id_estagiario"
+					form={casoForm}
+					bind:value={$estagiarioProxy}
+					options={estagiariosOptions}
+					selectedLabel={nomeAtual($estagiarioProxy)}
+					optional
+					placeholder="Selecione o estagiário (opcional)"
+				/>
+
+				<SimpleCombobox
+					label="Colaborador"
+					name="id_colaborador"
+					form={casoForm}
+					bind:value={$colaboradorProxy}
+					options={colaboradoresOptions}
+					selectedLabel={nomeAtual($colaboradorProxy)}
+					optional
+					placeholder="Selecione o colaborador (opcional)"
+				/>
+			</Card.Content>
+		</Card.Root>
+	</div>
+
+	<Card.Root data-testid="card-clientes">
+		<Card.Header>
+			<Card.Title>Clientes</Card.Title>
+			<Card.Description>Selecione os assistidos para este caso</Card.Description>
+		</Card.Header>
+		<Card.Content>
+			<div class="space-y-4">
+				<AssistidoSelectorDialog
+					form={casoForm}
+					name="ids_clientes"
+					bind:selectedAssistidosIds={$formData.ids_clientes}
+					onSelect={handleAssistidosSelected}
+					initialSelectedItems={selectedAssistidos}
+				>
+					{#snippet trigger()}
+						<UserPlus class="mr-2 h-4 w-4" />
+						Adicionar Assistidos
+					{/snippet}
+				</AssistidoSelectorDialog>
+
+				{#if selectedAssistidos.length > 0}
+					<div class="space-y-2">
+						<p class="text-sm font-medium">
+							{selectedAssistidos.length} assistido(s) selecionado(s):
+						</p>
+						<div class="flex flex-wrap gap-2">
+							{#each selectedAssistidos as assistido (assistido.id)}
+								<Badge variant="secondary" class="py-1 pr-1 pl-3">
+									<span class="mr-2">{assistido.nome}</span>
+									<Button
+										variant="ghost"
+										size="sm"
+										class="h-4 w-4 p-0 hover:bg-transparent"
+										onclick={() => removeAssistido(assistido.id)}
+										type="button"
+									>
+										<X class="h-3 w-3" />
+									</Button>
+								</Badge>
+							{/each}
+						</div>
+					</div>
+				{:else}
+					<p class="text-sm text-muted-foreground">Nenhum assistido selecionado</p>
+				{/if}
+			</div>
+		</Card.Content>
+	</Card.Root>
 
 	{#if isCreateMode && podeAnexar}
 		<FormSection
