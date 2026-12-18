@@ -466,3 +466,15 @@ def test_desarquivamento_marca_decisao_pelo_numero_do_processo(client, auth_head
     texto = texto_docx(client.get(f"/api/caso/{cenario['caso']}/arquivos/{arquivo['id']}/download",
                                   headers=auth_headers).data)
     assert texto.split("\n") == ["Sem complemento", "Arquivado em 1 de março de 2025"]
+
+
+def test_local_da_assinatura_vem_da_cidade_da_unidade(client, auth_headers, cenario, instalar):
+    instalar("procuracao", PROCURACAO)
+    dono = f"caso:{cenario['caso']}"
+    assert _valores(_campos(client, auth_headers, dono))["cidade_assinatura"] == ""
+    _sql("UPDATE unidades SET cidade = 'Cidade da Unidade' WHERE id = 1")
+    try:
+        valores = _valores(_campos(client, auth_headers, dono))
+        assert valores["cidade_assinatura"] == "Cidade da Unidade"
+    finally:
+        _sql("UPDATE unidades SET cidade = NULL WHERE id = 1")

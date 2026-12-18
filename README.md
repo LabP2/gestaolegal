@@ -408,6 +408,9 @@ Texto fixo do NPJ (nome, rodapé, logos, lista de advogados) fica no próprio
 DOCX. Datas chegam por extenso ("18 de dezembro de 2026"), CPF como
 `000.000.000-00`, OAB como `123.456` e número de processo no padrão CNJ quando
 tiver 20 dígitos. Variável opcional não preenchida chega como texto vazio.
+O local da assinatura vem sugerido pela cidade da unidade ativa (campo
+"Cidade" na tela de unidades); sem ela, o navegador sugere o último local
+usado. Quem gera pode trocar o texto antes de gerar.
 
 **Procuração** (`procuracao`; sai de caso ou processo): `nome_assistido`,
 `num_cpf`, `sigla_identidade`, `sigla_estado_identidade`, `num_rg`,

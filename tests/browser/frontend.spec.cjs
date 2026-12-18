@@ -7782,3 +7782,21 @@ test('documentos: lista de documentos e substabelecidos com escolha de pessoa do
   });
   expect(errors).toEqual([]);
 });
+
+test('documentos: cidade da unidade é editada na tela de unidades', async ({ page }) => {
+  const { errors } = await setup(page);
+  const enviados = [];
+  const lista = [{ id: 1, nome: 'Belo Horizonte', sigla: 'BH', ativa: true, cidade: null, criado: '2026-01-01T00:00:00' }];
+  await page.route(/\/api\/unidades\/(\?.*)?$/, r => r.fulfill({ json: { success: true, data: lista } }));
+  await page.route('**/api/unidades/1', r => {
+    enviados.push(r.request().postDataJSON());
+    r.fulfill({ json: { success: true, data: { ...lista[0], cidade: 'Cidade Exemplo' } } });
+  });
+  await page.goto('/unidades');
+  await page.getByTitle('Editar').click();
+  await expect(page.getByText('Sugerida como local da assinatura')).toBeVisible();
+  await page.getByLabel('Cidade').fill('  Cidade Exemplo ');
+  await page.getByRole('button', { name: 'Salvar' }).click();
+  await expect.poll(() => enviados).toEqual([{ nome: 'Belo Horizonte', sigla: 'BH', cidade: 'Cidade Exemplo', ativa: true }]);
+  expect(errors).toEqual([]);
+});

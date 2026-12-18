@@ -31,6 +31,7 @@ from gestaolegal.repositories.djen_repository import DjenOabRepository
 from gestaolegal.repositories.endereco_repository import EnderecoRepository
 from gestaolegal.repositories.fila_atendimento_repository import FilaAtendimentoRepository
 from gestaolegal.repositories.processo_repository import ProcessoRepository
+from gestaolegal.repositories.unidade_repository import UnidadeRepository
 from gestaolegal.repositories.user_repository import UserRepository
 from gestaolegal.services import private_file_storage
 from gestaolegal.services.anexo_politicas import PAPEIS_ANEXAM, POLITICAS_ANEXO
@@ -127,7 +128,8 @@ class DocumentoService:
         usuario = self.usuarios.find_by_id(info.id)
         if usuario is None:
             raise NotFoundException(resource="Usuário", resource_id=info.id)
-        ctx = Contexto(usuario=usuario)
+        unidade = UnidadeRepository().find_by_id(RequestContext.get_unidade_ativa())
+        ctx = Contexto(usuario=usuario, cidade_unidade=(unidade.cidade or "") if unidade else "")
         registro = self._visivel(dono_tipo, dono_id)
         candidatos: list = []
         processos: list = []

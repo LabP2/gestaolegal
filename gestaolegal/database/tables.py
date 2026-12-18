@@ -769,6 +769,8 @@ unidades = Table(
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("nome", String(60), nullable=False),
     Column("sigla", String(10), nullable=False),
+    # Padrão do local de assinatura dos documentos gerados.
+    Column("cidade", String(100), nullable=True),
     # False = unidade desativada (some do seletor, mantém o histórico)
     Column("ativa", Boolean, nullable=False, default=True),
     Column("criado", DateTime, nullable=False),

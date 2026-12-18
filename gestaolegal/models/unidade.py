@@ -9,3 +9,4 @@ class Unidade:
     ativa: bool
     criado: datetime
     id: int | None = None
+    cidade: str | None = None
