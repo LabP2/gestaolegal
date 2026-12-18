@@ -201,6 +201,22 @@ class DocumentoService:
         }
         return ctx, escolhas
 
+    @staticmethod
+    def _pessoas_com_oab() -> list[dict[str, str]]:
+        """Usuários ativos da unidade com OAB: a monitorada no DJEN, senão a do cadastro."""
+        unidade = RequestContext.get_unidade_ativa()
+        repo = DjenOabRepository()
+        pessoas: dict[int, dict[str, str]] = {}
+        for u in repo.usuarios_com_oab(unidade, PAPEIS_GERAM):
+            uf, numero = fmt.oab(u["oab"])
+            if uf:
+                pessoas[u["id"]] = {"nome": u["nome"], "uf_oab": uf, "num_oab": numero}
+        for o in repo.listar(unidade_id=unidade, so_ativas=True):
+            if o.id_usuario and o.usuario_nome:
+                pessoas[o.id_usuario] = {"nome": o.usuario_nome, "uf_oab": o.uf_oab,
+                                         "num_oab": fmt.numero_oab(o.numero_oab)}
+        return sorted(pessoas.values(), key=lambda p: p["nome"])
+
     # Formulário -------------------------------------------------------------
 
     def campos(
@@ -212,6 +228,8 @@ class DocumentoService:
         ctx, escolhas = self._contexto(
             dono_tipo, dono_id, _id_opcional(atendido, "atendido"), _id_opcional(processo, "processo")
         )
+        if any(c.tipo == "colaboradores" for c in tipo_doc.campos):
+            ctx.pessoas_com_oab = self._pessoas_com_oab()
         campos = []
         for campo in tipo_doc.campos:
             valor = campo.origem(ctx) if campo.origem else None
@@ -228,6 +246,7 @@ class DocumentoService:
                 "maximo": campo.maximo,
                 "sugestoes": list(campo.sugestoes),
                 "ajuda": campo.ajuda,
+                **({"opcoes": campo.opcoes(ctx)} if campo.opcoes else {}),
             })
         return {
             "tipo": tipo_doc.tipo,

@@ -125,7 +125,11 @@ def _campos(client, headers, dono, tipo="procuracao", **extra):
 
 
 def _valores(resposta) -> dict:
-    return {c["nome"]: c["valor"] for c in get_success_data(resposta)["campos"]}
+    return _valores_de(get_success_data(resposta))
+
+
+def _valores_de(dados: dict) -> dict:
+    return {c["nome"]: c["valor"] for c in dados["campos"]}
 
 
 def _gerar(client, headers, dono, valores):
@@ -344,7 +348,9 @@ def test_cada_tipo_gera_com_modelo_que_usa_todas_as_variaveis(client, auth_heade
         resposta = client.get(f"{_rota(dono)}/campos", headers=auth_headers, query_string={"tipo": tipo})
         assert resposta.status_code == 200, resposta.get_json()
         campos = get_success_data(resposta)["campos"]
-        valores = {c["nome"]: c["valor"] if c["valor"] not in ("", []) else _valor_valido(c) for c in campos}
+        # CPF sempre novo: o das contas de teste não é válido.
+        valores = {c["nome"]: c["valor"] if c["valor"] not in ("", []) and c["tipo"] != "cpf" else _valor_valido(c)
+                   for c in campos}
         gerado = client.post(f"{_rota(dono)}/gerar", headers=auth_headers, json={"tipo": tipo, "valores": valores})
         assert gerado.status_code == 201, (dono, gerado.get_json())
         arquivo = get_success_data(gerado)["arquivo"]
@@ -388,3 +394,75 @@ def test_veracidade_pelo_atendido_sugere_o_unico_caso(client, auth_headers, cena
                                   headers=auth_headers, query_string={"tipo": "declaracao_veracidade"}))
     assert valores["num_caso"] == str(cenario["caso"])
     assert valores["sigla_estado_identidade"] == "MG"
+
+
+def test_recibo_expande_a_lista_de_documentos(client, auth_headers, cenario, instalar):
+    instalar("recibo_documentos", [
+        "{{ doc_1 }}", "{%p if decisao %}", "{{ doc_2 }}", "{%p if decisao2 %}", "{{ doc_3 }}", "{%p endif %}",
+        "{%p endif %}", "Fim {{ num_caso }}"])
+    dono = f"caso:{cenario['caso']}"
+    resposta = client.get(f"{_rota(dono)}/campos", headers=auth_headers, query_string={"tipo": "recibo_documentos"})
+    valores = _valores(resposta)
+    assert valores["documentos"] == [] and valores["nome_entregador"] == "Zuleica & <Cia>"
+    valores = {**valores, "num_cpf_recebedor": cpf_novo(), "num_rg_recebedor": "1", "cidade": "X",
+               "documentos": ["RG & CPF", "  ", "Comprovante <luz>"]}
+    gerado = client.post(f"{_rota(dono)}/gerar", headers=auth_headers,
+                         json={"tipo": "recibo_documentos", "valores": valores})
+    assert gerado.status_code == 201, gerado.get_json()
+    arquivo = get_success_data(gerado)["arquivo"]
+    texto = texto_docx(client.get(f"/api/caso/{cenario['caso']}/arquivos/{arquivo['id']}/download",
+                                  headers=auth_headers).data)
+    assert texto.split("\n") == ["RG & CPF", "Comprovante <luz>", f"Fim {cenario['caso']}"]
+    valores["documentos"] = [f"Doc {i}" for i in range(11)]
+    excesso = client.post(f"{_rota(dono)}/gerar", headers=auth_headers,
+                          json={"tipo": "recibo_documentos", "valores": valores})
+    assert excesso.status_code == 400 and "até 10 itens" in excesso.get_json()["error"]["message"]
+
+
+def test_substabelecimento_oferece_pessoas_com_oab_e_aceita_colaboradores(client, auth_headers, cenario, instalar):
+    instalar("substabelecimento", [
+        "{{ nome_patrono_atual }} OAB {{ patrono_estadooab.upper() }}{{ patrono_numoab }}",
+        "{% for colaborador in colaboradores %}{{ colaborador.nome.upper() }} ({{ colaborador.uf_oab }} "
+        "{{ colaborador.num_oab }}); {% endfor %}",
+        "{{ num_autos }} {{ tipo_acao }} {{ nome_assistido }} {{ num_cpf }} {{ cidade_assinatura }}",
+    ])
+    dono = f"caso:{cenario['caso']}"
+    dados = get_success_data(client.get(f"{_rota(dono)}/campos", headers=auth_headers,
+                                        query_string={"tipo": "substabelecimento"}))
+    colaboradores = next(c for c in dados["campos"] if c["nome"] == "colaboradores")
+    assert {"nome": "Professor Teste", "uf_oab": "SP", "num_oab": "98.765"} in colaboradores["opcoes"]
+    valores = {**_valores_de(dados), "tipo_acao": "ação", "cidade_assinatura": "X", "num_autos": "123",
+               "colaboradores": [{"nome": "Ana & Bia", "uf_oab": "mg", "num_oab": "1.234"},
+                                 {"nome": "", "uf_oab": "", "num_oab": ""}]}
+    gerado = client.post(f"{_rota(dono)}/gerar", headers=auth_headers,
+                         json={"tipo": "substabelecimento", "valores": valores})
+    assert gerado.status_code == 201, gerado.get_json()
+    arquivo = get_success_data(gerado)["arquivo"]
+    texto = texto_docx(client.get(f"/api/caso/{cenario['caso']}/arquivos/{arquivo['id']}/download",
+                                  headers=auth_headers).data)
+    assert "Professor Teste OAB SP98.765" in texto and "ANA & BIA (MG 1.234); " in texto
+    valores["colaboradores"] = [{"nome": "X", "uf_oab": "ZZ", "num_oab": "1"}]
+    erro = client.post(f"{_rota(dono)}/gerar", headers=auth_headers, json={"tipo": "substabelecimento", "valores": valores})
+    assert erro.status_code == 400 and "UF da OAB inválida" in erro.get_json()["error"]["message"]
+    valores["colaboradores"] = []
+    erro = client.post(f"{_rota(dono)}/gerar", headers=auth_headers, json={"tipo": "substabelecimento", "valores": valores})
+    assert erro.status_code == 400 and "obrigatório" in erro.get_json()["error"]["message"]
+
+
+def test_desarquivamento_marca_decisao_pelo_numero_do_processo(client, auth_headers, cenario, instalar):
+    instalar("requerimento_desarquivamento", [
+        "{%p if complemento %}", "Com complemento {{ complemento }}", "{%p else %}", "Sem complemento", "{%p endif %}",
+        "{%p if decisao %}", "Ação {{ num_acao }}", "{%p endif %}", "Arquivado em {{ data_arquivamento }}"])
+    dono = f"caso:{cenario['caso']}"
+    valores = {**_valores(client.get(f"{_rota(dono)}/campos", headers=auth_headers,
+                                     query_string={"tipo": "requerimento_desarquivamento"})),
+               "razoes_desarquivamento": "Novos fatos", "data_arquivamento": "2025-03-01",
+               "motivos_arquivamento": "Sem contato", "cidade_assinatura": "X", "complemento": ""}
+    assert valores["logradouro"] == "Rua Teste" and valores["sigla_estado"] == "MG"
+    gerado = client.post(f"{_rota(dono)}/gerar", headers=auth_headers,
+                         json={"tipo": "requerimento_desarquivamento", "valores": valores})
+    assert gerado.status_code == 201, gerado.get_json()
+    arquivo = get_success_data(gerado)["arquivo"]
+    texto = texto_docx(client.get(f"/api/caso/{cenario['caso']}/arquivos/{arquivo['id']}/download",
+                                  headers=auth_headers).data)
+    assert texto.split("\n") == ["Sem complemento", "Arquivado em 1 de março de 2025"]

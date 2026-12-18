@@ -439,6 +439,48 @@ gera). Ajuste no DOCX do docsdaj: trocar `{{ format_time(hora_inicial) }}` e
 `{{ format_time(hora_final) }}` por `{{ hora_inicial }}` e `{{ hora_final }}`.
 Vale também pôr um espaço em `OAB: {{ uf_oab }}{{ num_oab }}`.
 
+**Substabelecimento** (`substabelecimento`; processo ou caso) e **Petição de
+juntada de substabelecimento** (`peticao_juntada_substabelecimento`; processo
+ou caso): `nome_patrono_atual`, `patrono_estadooab`, `patrono_numoab` (o
+orientador do caso), `colaboradores` (lista; cada item tem `nome`, `uf_oab` e
+`num_oab`, escolhidos entre as pessoas da unidade com OAB ou digitados),
+`nome_assistido`, `num_cpf`, `tipo_acao`, `num_autos`; o substabelecimento
+usa `cidade_assinatura` e `data_assinatura`, a petição usa `juizo_competente`
+(sugerido pela vara do processo), `cidade` e `data`. Ajuste nos dois DOCX do
+docsdaj: `colaborador.name.full()` vira `colaborador.nome`,
+`colaborador.estadooab` vira `colaborador.uf_oab` e `colaborador.numoab` vira
+`colaborador.num_oab`. Sem o ajuste, o script de instalação recusa o modelo.
+
+**Recibo de documentos** (`recibo_documentos`; atendido ou caso):
+`nome_recebedor`, `num_cpf_recebedor`, `num_rg_recebedor` (quem gera),
+`nome_entregador`, `num_cpf_entregador`, `num_rg_entregador` (o atendido),
+`num_caso`, a lista de documentos, `cidade`, `data_assinatura`. A lista chega
+como `doc_1` a `doc_10` e `decisao`, `decisao2`..`decisao9` (verdadeiro quando
+há documento depois do k-ésimo), como os `{%p if %}` aninhados do docsdaj
+esperam. Sem ajuste.
+
+**Pedido de isenção de custas cartorárias** (`pedido_isencao_custas`;
+atendido ou caso): `enderecamento_cartorio`, `nome_assistido`,
+`num_cpf_assistido`, `sigla_identidade`, `sigla_estado_identidade`,
+`num_rg_assistido`, `nacionalidade_assistido`, `estado_civil_assistido`,
+`profissao_assistido`, `filiacao_assistido`, endereço (`logradouro`,
+`num_residencial`, `complemento`, `bairro`, `cidade`, `sigla_estado`, `cep`),
+`telefone_assistido`, `telefone_assistido2`, `email_assistido`, a lista de
+documentos (como no recibo) e `data`. Ajuste no DOCX do docsdaj: corrigir a
+grafia de `estado_civil_assitido` e `email_assitido` para
+`estado_civil_assistido` e `email_assistido`.
+
+**Requerimento de desarquivamento** (`requerimento_desarquivamento`; caso):
+identificação completa, endereço com `cidade_assistido`, `num_caso`,
+`razoes_desarquivamento`, `data_arquivamento`, `motivos_arquivamento`,
+`num_acao` e `decisao` (verdadeiro quando há número de processo),
+`cidade_assinatura`, `data_assinatura`. Sem ajuste.
+
+A `declaracao-de-ciencia-e-comparecimento.yml` do docsdaj aponta para um DOCX
+que não existe e ficou fora do catálogo; o DOCX
+`declaracao-de-veracidade-...-e-de-comparecimento.docx` não tem entrevista e
+também ficou fora.
+
 ## Antivírus compartilhado
 
 Em produção/QA, suba a [stack independente antivirus](deploy/antivirus/README.md)

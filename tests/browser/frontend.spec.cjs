@@ -7740,3 +7740,45 @@ test('documentos: ficha do atendido oferece só as declarações que saem dele e
   await expect(page.getByRole('link', { name: 'Atendido #11' })).toHaveAttribute('href', '/plantao/atendidos-assistidos/11');
   expect(errors).toEqual([]);
 });
+
+test('documentos: lista de documentos e substabelecidos com escolha de pessoa do cadastro', async ({ page }) => {
+  const formulario = formularioProcuracao({
+    campos: [
+      campoDoc('documentos', 'Documentos', [], { tipo: 'lista', grupo: 'preencher', origem: '', maximo: 200 }),
+      campoDoc('colaboradores', 'Substabelecidos', [], { tipo: 'colaboradores', grupo: 'preencher', origem: '',
+        opcoes: [{ nome: 'Professor Teste', uf_oab: 'SP', num_oab: '98.765' }] }),
+      campoDoc('razoes', 'Razões', '', { grupo: 'preencher', origem: '', maximo: 2000 }),
+    ],
+  });
+  const { errors, pedidos } = await setupDocumentos(page, { formulario });
+  await page.goto('/documentos/procuracao?dono=caso:21');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  await expect(page.locator('[data-campo=documentos]')).toContainText('Preenchimento obrigatório');
+
+  await page.getByRole('button', { name: 'Adicionar item' }).click();
+  await page.getByRole('button', { name: 'Adicionar item' }).click();
+  await page.getByRole('button', { name: 'Adicionar item' }).click();
+  await page.getByLabel('Documentos: item 1').fill('RG & CPF');
+  await page.getByLabel('Documentos: item 2').fill('vai sair');
+  await page.getByLabel('Documentos: item 3').fill('Comprovante');
+  await page.getByRole('button', { name: 'Remover item 2' }).click();
+  await expect(page.getByLabel('Documentos: item 2')).toHaveValue('Comprovante');
+
+  await page.getByLabel('Adicionar pessoa do cadastro').selectOption({ label: 'Professor Teste (SP 98.765)' });
+  await page.getByRole('button', { name: 'Adicionar pessoa' }).click();
+  await page.getByLabel('Nome 2').fill('Ana');
+  await page.getByLabel('UF da OAB 2').selectOption('MG');
+  await page.getByLabel('Número da OAB 2').fill('1.234');
+  await expect(page.getByLabel('Razões')).toHaveJSProperty('tagName', 'TEXTAREA');
+  await page.getByLabel('Razões').fill('Linha um\nLinha dois');
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  await download;
+  expect(pedidos.find(p => typeof p === 'object').valores).toEqual({
+    documentos: ['RG & CPF', 'Comprovante'],
+    colaboradores: [{ nome: 'Professor Teste', uf_oab: 'SP', num_oab: '98.765' }, { nome: 'Ana', uf_oab: 'MG', num_oab: '1.234' }],
+    razoes: 'Linha um\nLinha dois',
+  });
+  expect(errors).toEqual([]);
+});

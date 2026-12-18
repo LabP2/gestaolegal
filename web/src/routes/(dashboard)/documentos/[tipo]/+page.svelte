@@ -7,6 +7,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { BRAZILIAN_STATES_OPTIONS } from '#lib/constants/demographics.ts';
 	import { soConsulta } from '#lib/stores/unidade.ts';
 	import {
@@ -225,6 +226,14 @@
 					</div>
 				{/if}
 			</div>
+		{:else if c.tipo === 'texto' && c.maximo > 200}
+			<Textarea
+				id="campo-{c.nome}"
+				rows={4}
+				maxlength={c.maximo}
+				bind:value={valores[c.nome] as string}
+				aria-invalid={erros[c.nome] ? true : undefined}
+			/>
 		{:else}
 			<Input
 				id="campo-{c.nome}"
@@ -336,7 +345,11 @@
 					<Card.Header><Card.Title>{grupo.titulo}</Card.Title></Card.Header>
 					<Card.Content class="grid gap-4 md:grid-cols-2">
 						{#each grupo.campos as c (c.nome)}
-							<div class={c.tipo === 'lista' || c.tipo === 'colaboradores' ? 'md:col-span-2' : ''}>
+							<div
+								class={c.tipo === 'lista' || c.tipo === 'colaboradores' || c.maximo > 200
+									? 'md:col-span-2'
+									: ''}
+							>
 								{@render campo(c)}
 							</div>
 						{/each}
