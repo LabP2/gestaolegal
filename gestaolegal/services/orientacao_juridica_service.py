@@ -23,6 +23,7 @@ from gestaolegal.repositories.repository import (
     GetParams,
     SearchParams,
     WhereClause,
+    busca_descricao,
 )
 from gestaolegal.repositories.user_repository import UserRepository
 from gestaolegal.utils.request_context import RequestContext
@@ -121,7 +122,7 @@ class OrientacaoJuridicaService:
         if search:
             # Busca por descrição OU por nome das partes envolvidas (atendidos).
             search_clauses: list[WhereClause | ComplexWhereClause] = [
-                WhereClause(column="descricao", operator="ilike", value=f"%{search}%")
+                busca_descricao(search)
             ]
             atendido_ids = self.repository.find_ids_by_atendido_nome(search)
             if atendido_ids:

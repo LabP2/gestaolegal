@@ -306,6 +306,8 @@ orientacao_juridica = Table(
     Column("area_direito", String(50), nullable=False),
     Column("sub_area", String(50), nullable=True),
     Column("descricao", TEXTO_LONGO, nullable=False),
+    # Texto puro da descrição, para a busca (utils/texto_rico.py, descricao_em_texto).
+    Column("descricao_busca", TEXTO_LONGO, nullable=True),
     Column("data_criacao", DateTime, nullable=True),
     Column("status", Integer, nullable=False),
     Column("id_usuario", Integer, nullable=True),
@@ -351,6 +353,8 @@ casos = Table(
     Column("justif_indeferimento", String(280), nullable=True),
     Column("status", Boolean, nullable=False),
     Column("descricao", TEXTO_LONGO, nullable=True),
+    # Texto puro da descrição, para a busca (utils/texto_rico.py, descricao_em_texto).
+    Column("descricao_busca", TEXTO_LONGO, nullable=True),
     Column("numero_ultimo_processo", Integer, nullable=True),
     coluna_unidade(),
     coluna_tenant(),

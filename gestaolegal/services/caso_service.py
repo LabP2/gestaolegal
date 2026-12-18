@@ -26,6 +26,7 @@ from gestaolegal.repositories.repository import (
     SearchParams,
     WhereClause,
     and_clauses,
+    busca_descricao,
     or_clauses,
 )
 from gestaolegal.repositories.user_repository import UserRepository
@@ -217,8 +218,8 @@ class CasoService:
             )
 
         if search:
-            search_clauses: list[WhereClause] = [
-                WhereClause(column="descricao", operator="ilike", value=f"%{search}%")
+            search_clauses: list[WhereClause | ComplexWhereClause] = [
+                busca_descricao(search)
             ]
 
             # Também casa casos cujas partes envolvidas (clientes) ou cujo

@@ -7,7 +7,10 @@ O editor do front grava HTML. O backend é quem garante a segurança:
 - `html_descricao` roda ao ler (modelos `Caso` e `OrientacaoJuridica`): texto
   antigo, em texto simples, vira parágrafos escapados; HTML passa de novo
   pelo filtro. A API só entrega HTML limpo, sem conversão em massa no banco.
-- `texto_plano` (do DJEN) serve onde não cabe formatação.
+- `descricao_em_texto` é a descrição em texto puro: a busca usa (coluna
+  `descricao_busca`, mantida na gravação) e serve onde não cabe formatação
+  (notificação, relatórios). Função pública e estável: aceita HTML do editor
+  ou texto antigo e devolve sempre o mesmo texto que a busca vê.
 """
 
 import re
@@ -18,7 +21,7 @@ import nh3
 from gestaolegal.exceptions import ValidationException
 from gestaolegal.integrations.djen_html import texto_plano
 
-__all__ = ["html_descricao", "limpar_descricao", "texto_plano", "LIMITE_BYTES"]
+__all__ = ["descricao_em_texto", "html_descricao", "limpar_descricao", "texto_plano", "LIMITE_BYTES"]
 
 # Igual à barra do editor (web/src/lib/components/editor-rico.svelte).
 TAGS = frozenset(
@@ -66,3 +69,12 @@ def limpar_descricao(texto: str | None) -> str | None:
             field="descricao",
         )
     return limpo
+
+
+def descricao_em_texto(texto: str | None) -> str:
+    """Texto puro da descrição (HTML ou texto antigo): tags fora, entidades decodificadas.
+
+    Cada parágrafo ou item vira uma linha, sem linhas em branco; espaços
+    repetidos viram um. Texto antigo sai como foi gravado (linha por linha).
+    """
+    return "\n".join(linha for linha in texto_plano(html_descricao(texto)).splitlines() if linha)

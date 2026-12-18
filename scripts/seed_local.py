@@ -25,9 +25,11 @@ vezes não duplica nada. Presenças e plantões de datas passadas continuam send
 inseridos por SQL (ver docs/paridade-v2-v3.md, seção 4).
 """
 
+import html
 import io
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -100,6 +102,12 @@ def itens(r):
         if isinstance(d.get(k), list):
             return d[k]
     return []
+
+
+def mesma_descricao(da_api, texto):
+    """A API devolve a descrição do caso em HTML (`<p>…</p>`); compara o texto."""
+    linhas = re.sub(r"</p>\s*<p>", "\n", da_api or "")
+    return html.unescape(re.sub(r"<[^>]+>", "", linhas)).strip() == texto
 
 
 def login(email, senha):
@@ -214,7 +222,7 @@ def caso(unidade, token, resp, area, desc, clientes):
     for c in itens(
         call("GET", f"caso/?search={q}&per_page=50&show_inactive=true", admin, unidade=unidade)
     ):
-        if c.get("descricao") == desc:
+        if mesma_descricao(c.get("descricao"), desc):
             return c["id"]
     r = call("POST", "caso/", token, {
         "id_usuario_responsavel": resp, "area_direito": area, "situacao_deferimento": "ativo",

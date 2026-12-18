@@ -154,3 +154,47 @@ def test_limite_do_mediumtext_responde_400_com_mensagem(
 def test_limpeza_e_idempotente(entrada):
     uma = texto_rico.limpar_descricao(entrada)
     assert texto_rico.limpar_descricao(uma) == uma
+
+
+def _ids(resposta) -> set[int]:
+    return {item["id"] for item in get_success_data(resposta)["items"]}
+
+
+def test_busca_ve_o_texto_puro_e_nao_as_tags(client: FlaskClient, auth_headers, sample_caso_data):
+    html = "<p>Pedido de <strong>alimentos</strong> &amp; guarda <em>compartilhada</em></p>"
+    caso = _criar_caso(client, auth_headers, sample_caso_data, html)
+    orientacao = _criar_orientacao(client, auth_headers, html)
+    for termo, acha in (
+        ("Pedido de alimentos", True),  # frase dividida pela formatação
+        ("alimentos & guarda", True),  # entidade HTML
+        ("guarda compartilhada", True),
+        ("strong", False),  # nome de tag não casa
+        ("&amp;", False),
+    ):
+        casos_achados = _ids(client.get("/api/caso/", query_string={"search": termo}, headers=auth_headers))
+        orient_achadas = _ids(
+            client.get("/api/orientacao_juridica/", query_string={"search": termo}, headers=auth_headers)
+        )
+        assert (caso["id"] in casos_achados) is acha, termo
+        assert (orientacao["id"] in orient_achadas) is acha, termo
+
+
+def test_busca_acha_linha_sem_texto_de_busca(client: FlaskClient, auth_headers, sample_caso_data):
+    """Linha gravada direto (seed, carga antiga) sem `descricao_busca` cai na descrição."""
+    caso = _criar_caso(client, auth_headers, sample_caso_data, "provisório")
+    with get_session() as session, sem_tenant("teste: linha sem coluna de busca"):
+        session.execute(
+            update(casos).where(casos.c.id == caso["id"])
+            .values(descricao="Texto antigo de partilha", descricao_busca=None)
+        )
+        session.commit()
+    achados = _ids(client.get("/api/caso/", query_string={"search": "partilha"}, headers=auth_headers))
+    assert caso["id"] in achados
+
+
+def test_descricao_em_texto_e_a_coluna_gravada():
+    assert texto_rico.descricao_em_texto(
+        "<p>Nº do caso original: <strong>123</strong></p><ul><li>a &amp; b</li></ul>"
+    ) == "Nº do caso original: 123\na & b"
+    assert texto_rico.descricao_em_texto("Texto antigo\ncom <tag>") == "Texto antigo\ncom <tag>"
+    assert texto_rico.descricao_em_texto(None) == ""

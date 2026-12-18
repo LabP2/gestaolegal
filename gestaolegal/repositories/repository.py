@@ -68,6 +68,21 @@ def or_clauses(
     return ComplexWhereClause(clauses=list(clauses), operator="or")
 
 
+def busca_descricao(termo: str) -> ComplexWhereClause:
+    """`ilike` na descrição em texto puro (`descricao_busca`, ver utils/texto_rico.py).
+
+    Linha gravada sem a coluna (seed, carga direta) cai na descrição original.
+    """
+    padrao = f"%{termo}%"
+    return or_clauses(
+        WhereClause(column="descricao_busca", operator="ilike", value=padrao),
+        and_clauses(
+            WhereClause(column="descricao_busca", operator="is_null", value=None),
+            WhereClause(column="descricao", operator="ilike", value=padrao),
+        ),
+    )
+
+
 class BaseRepository:
     session: Session
 
