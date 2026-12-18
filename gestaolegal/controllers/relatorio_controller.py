@@ -1,9 +1,12 @@
-from flask import Blueprint, request
+from io import BytesIO
+
+from flask import Blueprint, request, send_file
 
 from gestaolegal.exceptions import ForbiddenException, ValidationException
 from gestaolegal.services.relatorio_service import (
     DIMENSOES_PERFIL,
     FILTROS_PESSOA,
+    FORMATOS,
     RelatorioService,
 )
 from gestaolegal.utils.api_decorators import authorized
@@ -62,6 +65,26 @@ def casos_por_orientacao():
     data_inicio, data_final, areas = _params()
     result = RelatorioService().casos_por_orientacao(data_inicio, data_final, areas)
     return success_response(data=result)
+
+
+@relatorio_controller.route("/casos-relacao", methods=["GET"])
+@authorized(*ALLOWED_ROLES)
+def casos_relacao():
+    """Uma linha por caso; `formato=xlsx|pdf` devolve o arquivo em vez do JSON."""
+    data_inicio, data_final, areas = _params()
+    formato = request.args.get("formato")
+    if not formato:
+        result = RelatorioService().casos_relacao(data_inicio, data_final, areas)
+        return success_response(data=result)
+    conteudo = RelatorioService().exportar_casos_relacao(
+        formato, data_inicio, data_final, areas
+    )
+    return send_file(
+        BytesIO(conteudo),
+        mimetype=FORMATOS[formato],
+        as_attachment=True,
+        download_name=f"relacao-casos_{data_inicio}_{data_final}.{formato}",
+    )
 
 
 @relatorio_controller.route("/dashboard", methods=["GET"])

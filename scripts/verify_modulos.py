@@ -60,7 +60,7 @@ MODULOS = {
     },
     "relatorios": {
         "caminhos": r"relatorio|dashboard|indicadores",
-        "navegador": r"dashboard:",
+        "navegador": r"dashboard:|relatorios:",
     },
     "usuarios": {
         "caminhos": r"user|usuario|unidade|auth|password|plataforma|notifica|login|senha|termos",
