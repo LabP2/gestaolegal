@@ -409,8 +409,14 @@ docxtpl (`{%p %}`, `{%tr %}`...), métodos de texto como `.upper()`, os filtros
 global `range`. Fica de fora o que desliga o escape (`safe`, `tojson`,
 `xmlattr`, `{% autoescape false %}`); o modelo que usar é recusado. Abrir e
 preencher rodam num processo filho com limite de 20 s, 15 s de CPU, 1 GiB de
-memória e 50 MiB de saída, dois por processo da API; o modelo instalado tem
-até 10 MiB. Os limites estão em `gestaolegal/services/documentos/render.py`.
+memória e 50 MiB de saída, dois por processo da API (com os 4 workers do
+gunicorn, até 8 na API); o modelo instalado tem até 10 MiB. O filho roda como
+`nobody` quando a API roda como root, morre junto com o worker
+(`PR_SET_PDEATHSIG`), tem prazo de relógio próprio e não pode criar processos;
+pastas `gl-modelo-*` esquecidas por um worker morto saem na primeira geração
+depois que o processo sobe. O XML que o modelo produz é conferido sem reparo
+antes de o docxtpl reabri-lo com `recover=True`. Os limites estão em
+`gestaolegal/services/documentos/render.py`.
 
 ### Variáveis por tipo
 
@@ -580,6 +586,8 @@ Contribuições são bem-vindas! Por favor:
 ## Licença
 
 Este projeto está licenciado sob os termos especificados no arquivo [LICENSE](LICENSE).
+
+Componentes de terceiros com aviso próprio (docxtpl, LGPL-2.1-only; fontes): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 

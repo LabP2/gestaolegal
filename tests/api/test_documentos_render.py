@@ -189,3 +189,116 @@ def test_modelos_comuns_seguem_funcionando(client, auth_headers, cenario, instal
     arquivo = get_success_data(resposta)["arquivo"]
     baixado = client.get(f"/api/caso/{cenario['caso']}/arquivos/{arquivo['id']}/download", headers=auth_headers)
     assert "AÇÃO & CIA|Ação & Cia|" in "\n".join(p.text for p in Document(io.BytesIO(baixado.data)).paragraphs)
+
+
+# Ciclo de vida do filho ------------------------------------------------------------------------
+
+LACO = "{% for i in range(100000) %}{% for j in range(100000) %}{% endfor %}{% endfor %}"
+
+
+def _espera(condicao, segundos: float = 10) -> bool:
+    import time
+
+    fim = time.monotonic() + segundos
+    while time.monotonic() < fim:
+        if condicao():
+            return True
+        time.sleep(0.1)
+    return condicao()
+
+
+def _filhos_de(pid: int) -> list[int]:
+    saida = subprocess.run(["pgrep", "-P", str(pid), "-f", render.FILHO], capture_output=True, text=True).stdout
+    return [int(p) for p in saida.split()]
+
+
+def _vivo(pid: int) -> bool:
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().split(")")[-1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+def test_filho_morre_com_o_pai_e_a_pasta_sai_na_faxina(tmp_path):
+    """Worker morto à força (OOM, kill -9): o filho vai junto e a pasta fica para a faxina."""
+    import sys
+
+    modelo = tmp_path / "laco.docx"
+    modelo.write_bytes(_docx([LACO]))
+    temporarios = tmp_path / "tmp"
+    temporarios.mkdir()
+    codigo = ("import sys; from gestaolegal.services.documentos import render; "
+              "render.renderizar(open(sys.argv[1], 'rb').read(), {})")
+    pai = subprocess.Popen([sys.executable, "-c", codigo, str(modelo)],
+                           env={**os.environ, "TMPDIR": str(temporarios)}, cwd=os.getcwd())
+    try:
+        assert _espera(lambda: _filhos_de(pai.pid)), "o filho não subiu"
+        filho_pid = _filhos_de(pai.pid)[0]
+        pai.kill()
+        pai.wait()
+        assert _espera(lambda: not _vivo(filho_pid), 5), "o filho sobreviveu ao pai"
+    finally:
+        pai.kill()
+    sobras = glob.glob(str(temporarios / f"{render.PREFIXO}*"))
+    assert len(sobras) == 1  # o pai morreu sem limpar
+    assert render.limpar_temporarios(idade=3600, raiz=str(temporarios)) == 0  # recente fica
+    assert render.limpar_temporarios(idade=0, raiz=str(temporarios)) == 1
+    assert glob.glob(str(temporarios / f"{render.PREFIXO}*")) == []
+
+
+def test_filho_tem_prazo_proprio_sem_depender_do_pai(tmp_path):
+    import base64
+    import json
+    import signal
+    import sys
+
+    entrada = json.dumps({"op": "renderizar", "modelo": base64.b64encode(_docx([LACO])).decode(),
+                          "contexto": {}}).encode()
+    fim = subprocess.run(
+        [sys.executable, "-I", render.FILHO, str(tmp_path), "100", str(render.MEMORIA), str(render.SAIDA_MAX),
+         "1", str(os.getpid())],
+        input=entrada, capture_output=True, timeout=15,
+    )
+    assert fim.returncode == -signal.SIGALRM
+
+
+def test_filho_recusa_subir_se_o_pai_ja_nao_e_o_informado(tmp_path):
+    import sys
+
+    fim = subprocess.run(
+        [sys.executable, "-I", render.FILHO, str(tmp_path), "5", str(render.MEMORIA), str(render.SAIDA_MAX),
+         "5", "1"],  # pid 1 não é o pai deste filho
+        input=b"{}", capture_output=True, timeout=15,
+    )
+    assert fim.returncode == 1 and os.listdir(tmp_path) == []
+
+
+# XML quebrado pelo template ----------------------------------------------------------------------
+
+def test_xml_quebrado_pelo_template_e_recusado_e_nao_reparado():
+    """Um `if` que abre num parágrafo e fecha dentro de uma tabela corta tags pela metade.
+
+    O docxtpl reabriria o corpo com `recover=True` e descartaria o excesso em silêncio.
+    """
+    documento = Document()
+    documento.add_paragraph("Antes {% if falso %}")
+    documento.add_table(rows=1, cols=1).cell(0, 0).text = "Dentro {% endif %} depois"
+    saida = io.BytesIO()
+    documento.save(saida)
+    with pytest.raises(ValidationException, match="XML inválido"):
+        render.renderizar(saida.getvalue(), {"falso": False})
+
+
+def test_dtd_no_modelo_e_recusado_na_cadeia_inteira():
+    conteudo = _docx(["{{ a }}"])
+    entrada, saida = zipfile.ZipFile(io.BytesIO(conteudo)), io.BytesIO()
+    with zipfile.ZipFile(saida, "w") as pacote:
+        for nome in entrada.namelist():
+            dados = entrada.read(nome)
+            if nome == "word/document.xml":
+                dados = dados.replace(b"?>", b'?><!DOCTYPE x [<!ENTITY e "y">]>', 1)
+            pacote.writestr(nome, dados)
+    for chamada in (lambda: render.variaveis(saida.getvalue()), lambda: render.renderizar(saida.getvalue(), {"a": "b"})):
+        with pytest.raises(ValidationException, match="não é um DOCX válido"):
+            chamada()

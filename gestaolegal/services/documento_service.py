@@ -22,7 +22,7 @@ from typing import Any
 
 from werkzeug.datastructures import FileStorage
 
-from gestaolegal.database.session import transaction
+from gestaolegal.database.session import get_session, transaction
 from gestaolegal.exceptions import NotFoundException, ValidationException
 from gestaolegal.models.arquivo_caso import ArquivoCaso
 from gestaolegal.repositories.atendido_repository import AtendidoRepository
@@ -203,7 +203,8 @@ class DocumentoService:
         ids_usuarios = [u.id for u in (ctx.usuario, ctx.orientador, ctx.estagiario) if u and u.id]
         ctx.oabs = {
             uid: (uf, fmt.numero_oab(numero))
-            for uid, (uf, numero) in DjenOabRepository().por_usuarios(ids_usuarios).items()
+            for uid, (uf, numero) in DjenOabRepository().por_usuarios(
+                ids_usuarios, RequestContext.get_unidade_ativa()).items()
         }
 
         escolhas = {
@@ -368,20 +369,33 @@ class DocumentoService:
             caso_id = dono_id if dono_tipo == "caso" else getattr(registro, "id_caso", None)
             casos = [caso_id] if caso_id else []
             origem = ""
-        with transaction():
-            # Registro de toda geração, com ou sem caso: auditoria_cadastro já guarda quem, quando
-            # e o quê por entidade; sem id_parte, não entra no histórico de identidade da parte.
-            PartesRepository().auditar(
-                dono_tipo, dono_id, None, "documento", "documento_gerado",
-                depois={"tipo": tipo_doc.tipo, "arquivo_id": arquivo.id, "modelo_sha256": sha},
-            )
-            for caso_id in casos:
-                HistoricoService().registrar(
-                    caso_id, user_id, "documento_gerado",
-                    f"Documento gerado{origem}: {tipo_doc.titulo} (modelo {sha[:12]})",
-                )
         logger.info(
             f"Documento {tipo_doc.tipo} gerado: {dono_tipo} {dono_id}, arquivo {arquivo.id}, "
             f"usuário {user_id}, modelo sha256 {sha}"
         )
+        try:
+            with transaction() as session:
+                # Registro de toda geração, com ou sem caso: auditoria_cadastro já guarda quem,
+                # quando e o quê por entidade; sem id_parte, não entra no histórico de identidade.
+                PartesRepository().auditar(
+                    dono_tipo, dono_id, None, "documento", "documento_gerado",
+                    depois={"tipo": tipo_doc.tipo, "arquivo_id": arquivo.id, "modelo_sha256": sha},
+                )
+                for caso_id in casos:
+                    HistoricoService().registrar(
+                        caso_id, user_id, "documento_gerado",
+                        f"Documento gerado{origem}: {tipo_doc.titulo} (modelo {sha[:12]})",
+                    )
+                # Na requisição, anexo e registro estão nesta mesma sessão, que só confirmaria no
+                # teardown: confirmar aqui deixa a falha de commit cair no except abaixo.
+                session.commit()
+        except Exception:
+            # Sem registro, sem anexo: o rollback desfaz a linha do anexo e o arquivo sai do volume.
+            get_session().rollback()
+            AnexoService(POLITICAS_ANEXO[dono_tipo])._remover_do_volume(
+                arquivo.link_arquivo, f"geração de {tipo_doc.tipo} desfeita"
+            )
+            logger.error(f"Documento {tipo_doc.tipo} desfeito: registro da geração falhou "
+                         f"({dono_tipo} {dono_id}, arquivo {arquivo.id})")
+            raise
         return {"arquivo": asdict(arquivo), "dono": {"tipo": dono_tipo, "id": dono_id}, "modelo_sha256": sha}

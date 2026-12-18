@@ -14,13 +14,17 @@ trocar `renderizar`, sem mexer em catálogo, telas, anexo ou histórico.
 
 import base64
 import hashlib
+import glob
 import json
+import math
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 from gestaolegal.exceptions import ValidationException
 
@@ -32,6 +36,22 @@ MEMORIA = 1024 * 1024 * 1024  # espaço de endereçamento do filho
 SAIDA_MAX = 50 * 1024 * 1024  # bytes do DOCX gerado
 SIMULTANEOS = 2
 _vagas = threading.BoundedSemaphore(SIMULTANEOS)
+PREFIXO = "gl-modelo-"
+_faxina_feita = False
+
+
+def limpar_temporarios(idade: float = 600, raiz: str | None = None) -> int:
+    """Apaga pastas de filhos com mais de `idade` segundos, deixadas por um worker morto."""
+    limite = time.time() - idade
+    apagadas = 0
+    for pasta in glob.glob(os.path.join(raiz or tempfile.gettempdir(), f"{PREFIXO}*")):
+        try:
+            if os.path.getmtime(pasta) < limite:
+                shutil.rmtree(pasta)
+                apagadas += 1
+        except OSError:
+            pass
+    return apagadas
 
 _MENSAGENS = {
     "docx_invalido": "O modelo não é um DOCX válido.",
@@ -56,14 +76,23 @@ def _no_filho(pedido: dict, arquivo_saida: str) -> bytes:
     if len(pedido["modelo"]) > MODELO_MAX:
         raise ValidationException("O modelo passou do tamanho máximo.", field="modelo")
     entrada = json.dumps({**pedido, "modelo": base64.b64encode(pedido["modelo"]).decode()}).encode()
+    global _faxina_feita
+    if not _faxina_feita:  # uma vez por processo, na primeira geração depois de subir
+        _faxina_feita = True
+        limpar_temporarios()
     if not _vagas.acquire(timeout=PRAZO):
         raise ValidationException("Muitos documentos sendo gerados agora; tente de novo em instantes.",
                                   field="modelo")
     try:
-        with tempfile.TemporaryDirectory(prefix="gl-modelo-") as pasta:
+        with tempfile.TemporaryDirectory(prefix=PREFIXO) as pasta:
+            if os.geteuid() == 0:  # o filho vira nobody e grava só aqui
+                os.chown(pasta, 65534, 65534)
+            # Prazo próprio do filho, um pouco depois do nosso: vale mesmo se este processo morrer.
+            prazo_filho = math.ceil(PRAZO) + 2
             try:
                 fim = subprocess.run(
-                    [sys.executable, "-I", FILHO, pasta, str(CPU), str(MEMORIA), str(SAIDA_MAX)],
+                    [sys.executable, "-I", FILHO, pasta, str(CPU), str(MEMORIA), str(SAIDA_MAX),
+                     str(prazo_filho), str(os.getpid())],
                     input=entrada, capture_output=True, timeout=PRAZO, env={"PATH": os.defpath},
                 )
             except subprocess.TimeoutExpired:  # run() já matou e recolheu o filho
@@ -73,7 +102,7 @@ def _no_filho(pedido: dict, arquivo_saida: str) -> bytes:
                 with open(caminho_erro) as f:
                     erro = json.load(f)
                 raise _erro(str(erro.get("tipo")), str(erro.get("detalhe", ""))[:300])
-            if fim.returncode == -signal.SIGXCPU:
+            if fim.returncode in (-signal.SIGXCPU, -signal.SIGALRM):
                 raise _erro("tempo")
             caminho = os.path.join(pasta, arquivo_saida)
             if fim.returncode != 0 or not os.path.exists(caminho):

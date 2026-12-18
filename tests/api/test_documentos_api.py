@@ -13,6 +13,7 @@ from docx import Document
 from sqlalchemy import text
 
 from gestaolegal.database.session import get_session
+from gestaolegal.exceptions import ValidationException
 from gestaolegal.services.documentos.catalogo import CATALOGO, variaveis_do_tipo
 from gestaolegal.utils.request_context import sem_tenant
 from tests.api.conftest import (
@@ -559,3 +560,58 @@ def test_atendido_de_outra_unidade_ligado_ao_caso_nao_entra(
     # Sem sobra para as varreduras de unidade, que contam os atendidos da NL.
     _sql("DELETE FROM casos_atendidos WHERE id_atendido = :a", a=de_fora["id"])
     assert client.delete(f"/api/atendido/{de_fora['id']}", headers=auth_headers_nl).status_code == 200
+
+
+def _arquivos_no_volume(app) -> set[str]:
+    pasta = os.path.join(app.config["PRIVATE_FILES_ROOT"], "1", "casos")
+    return set(os.listdir(pasta)) if os.path.isdir(pasta) else set()
+
+
+@pytest.mark.parametrize("falha", ["registro", "commit"])
+def test_falha_depois_do_upload_nao_deixa_anexo_nem_arquivo(
+    client, app, auth_headers, cenario, instalar, monkeypatch, caplog, falha
+):
+    from sqlalchemy.orm import Session
+
+    from gestaolegal.services import documento_service
+
+    instalar("procuracao", PROCURACAO)
+    dono = f"caso:{cenario['caso']}"
+    valores = {**_valores(_campos(client, auth_headers, dono)), "tipo_acao": "ação", "cidade_assinatura": "X"}
+    rota_arquivos = f"/api/caso/{cenario['caso']}/arquivos"
+    antes_banco = get_success_data(client.get(rota_arquivos, headers=auth_headers))["arquivos"]
+    antes_volume = _arquivos_no_volume(app)
+
+    if falha == "registro":
+        def quebra(*_a, **_k):
+            raise ValidationException("falha simulada no registro")
+        monkeypatch.setattr(documento_service.PartesRepository, "auditar", quebra)
+    else:
+        commit = Session.commit
+        def quebra_commit(self):
+            if self.info.get("ja_falhou"):
+                return commit(self)
+            self.info["ja_falhou"] = True
+            raise RuntimeError("falha simulada no commit")
+        monkeypatch.setattr(Session, "commit", quebra_commit)
+
+    with caplog.at_level("INFO"):
+        resposta = _gerar(client, auth_headers, dono, valores)
+    monkeypatch.undo()
+    assert resposta.status_code in (400, 500)
+    assert get_success_data(client.get(rota_arquivos, headers=auth_headers))["arquivos"] == antes_banco
+    assert _arquivos_no_volume(app) == antes_volume
+    assert "Documento procuracao gerado" in caplog.text and "desfeito" in caplog.text
+
+
+def test_oab_do_djen_so_da_unidade_ativa(client, auth_headers, cenario, instalar):
+    """OAB monitorada em outra unidade não vira sugestão: fica a do cadastro do usuário."""
+    instalar("procuracao", PROCURACAO)
+    _sql("INSERT INTO djen_oabs (tenant_id, unidade_id, numero_oab, uf_oab, id_usuario, ativo, criado_em) "
+         "VALUES (1, 2, '55555', 'RJ', :id, 1, CURRENT_TIMESTAMP)", id=cenario["estagiario"])
+    try:
+        valores = _valores(_campos(client, auth_headers, f"caso:{cenario['caso']}"))
+        assert (valores["uf_oab_estagiario"], valores["num_oab_estagiario"]) == ("MG", "123.456")
+        assert (valores["uf_oab_orientador"], valores["num_oab_orientador"]) == ("SP", "98.765")
+    finally:
+        _sql("DELETE FROM djen_oabs WHERE numero_oab = '55555'")

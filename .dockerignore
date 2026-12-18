@@ -25,6 +25,7 @@ __pycache__
 README.md
 CONTRIBUTING.md
 *.md
+!THIRD_PARTY_NOTICES.md
 
 # Testing
 tests
