@@ -302,3 +302,28 @@ def test_dtd_no_modelo_e_recusado_na_cadeia_inteira():
     for chamada in (lambda: render.variaveis(saida.getvalue()), lambda: render.renderizar(saida.getvalue(), {"a": "b"})):
         with pytest.raises(ValidationException, match="não é um DOCX válido"):
             chamada()
+
+
+def test_faxina_se_repete_e_pega_sobra_que_envelheceu(tmp_path, monkeypatch):
+    """Sobra recente na primeira geração fica; envelhecida, sai numa geração posterior."""
+    import time
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(render, "_ultima_faxina", None)
+    sobra = tmp_path / f"{render.PREFIXO}sobra"
+    sobra.mkdir()
+    em_uso = tmp_path / f"{render.PREFIXO}em-uso"
+    em_uso.mkdir()
+    modelo = _docx(["{{ a }}"])
+
+    render.variaveis(modelo)  # primeira geração do processo: faxina roda, mas a sobra é recente
+    assert sobra.exists() and em_uso.exists()
+
+    velho = time.time() - 3600
+    os.utime(sobra, (velho, velho))
+    render.variaveis(modelo)  # dentro do intervalo: não varre de novo
+    assert sobra.exists()
+
+    monkeypatch.setattr(render, "_ultima_faxina", time.monotonic() - render.FAXINA_INTERVALO - 1)
+    render.variaveis(modelo)  # passado o intervalo: a sobra envelhecida sai, a pasta recente fica
+    assert not sobra.exists() and em_uso.exists()

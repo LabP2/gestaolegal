@@ -37,7 +37,8 @@ SAIDA_MAX = 50 * 1024 * 1024  # bytes do DOCX gerado
 SIMULTANEOS = 2
 _vagas = threading.BoundedSemaphore(SIMULTANEOS)
 PREFIXO = "gl-modelo-"
-_faxina_feita = False
+FAXINA_INTERVALO = 60  # segundos entre faxinas no mesmo processo
+_ultima_faxina: float | None = None
 
 
 def limpar_temporarios(idade: float = 600, raiz: str | None = None) -> int:
@@ -76,9 +77,12 @@ def _no_filho(pedido: dict, arquivo_saida: str) -> bytes:
     if len(pedido["modelo"]) > MODELO_MAX:
         raise ValidationException("O modelo passou do tamanho máximo.", field="modelo")
     entrada = json.dumps({**pedido, "modelo": base64.b64encode(pedido["modelo"]).decode()}).encode()
-    global _faxina_feita
-    if not _faxina_feita:  # uma vez por processo, na primeira geração depois de subir
-        _faxina_feita = True
+    global _ultima_faxina
+    # Na primeira geração e depois no máximo uma vez por intervalo: sobra recente demais numa
+    # faxina sai numa seguinte. Os 600 s de idade poupam pastas em uso (o filho morre em ~22 s).
+    agora = time.monotonic()
+    if _ultima_faxina is None or agora - _ultima_faxina >= FAXINA_INTERVALO:
+        _ultima_faxina = agora
         limpar_temporarios()
     if not _vagas.acquire(timeout=PRAZO):
         raise ValidationException("Muitos documentos sendo gerados agora; tente de novo em instantes.",
