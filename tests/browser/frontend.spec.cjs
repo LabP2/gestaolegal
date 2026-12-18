@@ -3895,7 +3895,7 @@ test('Sobre: versão, licença e links; menu DJEN em ordem', async ({ page }) =>
   await setup(page, { user: { ...user, urole: 'admin', tenant: { sigla: 'ENS', djen_ativo: true } } });
   await page.goto('/sobre');
   await expect(page.getByRole('heading', { name: 'Sobre', level: 1 })).toBeVisible();
-  await expect(page.getByText('Gestão Legal 3.5.524')).toBeVisible();
+  await expect(page.getByText('Gestão Legal 3.5.526')).toBeVisible();
   await expect(page.getByRole('link', { name: 'GNU AGPL 3.0' })).toHaveAttribute('href', 'https://www.gnu.org/licenses/agpl-3.0.html');
   await expect(page.getByRole('link', { name: 'https://github.com/LabP2/gestaolegal' })).toHaveAttribute('href', 'https://github.com/LabP2/gestaolegal');
   await expect(page.getByRole('link', { name: 'LabP2', exact: true })).toHaveAttribute('href', 'https://labp2.direito.ufmg.br/');
@@ -7677,3 +7677,147 @@ test("orientação: erro da API ao salvar o formulário mostra uma notificação
   await page.waitForTimeout(300);
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
 });
+
+// Edição com a disposição do detalhe e lápis no card da descrição (caso e orientação).
+const telasDeEdicao = [
+  { nome: "caso", url: "/casos/21/editar", lado: "card-responsaveis", abaixo: "card-clientes", antes: "card-dados" },
+  { nome: "orientação", url: "/plantao/orientacoes-juridicas/41/editar", lado: "card-informacoes", abaixo: "card-partes", depois: "card-assistencias" },
+];
+for (const tela of telasDeEdicao)
+  for (const largura of [390, 768, 1280])
+    test(`${tela.nome}: edição na disposição do detalhe em ${largura} px`, async ({ page }) => {
+      await page.setViewportSize({ width: largura, height: 900 });
+      const { errors } = await setup(page);
+      await page.goto(tela.url);
+      await expect(editorDescricao(page)).toBeVisible();
+      const caixa = (id) => page.getByTestId(id).boundingBox();
+      const [desc, lado, abaixo] = await Promise.all([caixa("card-descricao"), caixa(tela.lado), caixa(tela.abaixo)]);
+      if (largura < 768) {
+        // Celular: uma coluna, descrição primeiro, tudo na largura da tela.
+        expect(lado.y).toBeGreaterThan(desc.y + desc.height - 1);
+        expect(Math.abs(lado.x - desc.x)).toBeLessThan(2);
+        expect(Math.abs(lado.width - desc.width)).toBeLessThan(2);
+      } else {
+        // Descrição no topo, em duas das três colunas; o card ao lado começa na mesma altura.
+        expect(Math.abs(lado.y - desc.y)).toBeLessThan(2);
+        expect(lado.x).toBeGreaterThan(desc.x + desc.width - 1);
+        expect(desc.width).toBeGreaterThan(lado.width * 1.8);
+      }
+      expect(abaixo.y).toBeGreaterThan(Math.max(desc.y + desc.height, lado.y + lado.height) - 1);
+      // Caso: dados do caso no topo, onde o detalhe mostra área e situação (cabeçalho).
+      if (tela.antes) expect((await caixa(tela.antes)).y + 1).toBeLessThan(desc.y);
+      // Orientação: assistências encaminhadas depois das partes, como no detalhe, sem o botão de encaminhar.
+      if (tela.depois) {
+        expect((await caixa(tela.depois)).y).toBeGreaterThan(abaixo.y + abaixo.height - 1);
+        await expect(page.getByTestId(tela.depois).getByRole("button", { name: /Encaminhar/ })).toHaveCount(0);
+      }
+      const larguraPagina = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(larguraPagina).toBeLessThanOrEqual(largura);
+      expect(errors).toEqual([]);
+    });
+
+const telasDeDetalhe = [
+  { nome: "caso", url: "/casos/21", api: "/api/caso/21", chave: "caso" },
+  { nome: "orientação", url: "/plantao/orientacoes-juridicas/41", api: "/api/orientacao_juridica/41", chave: "orientacao" },
+];
+for (const tela of telasDeDetalhe) {
+  for (const largura of [390, 768, 1280])
+    test(`${tela.nome}: lápis edita a descrição no próprio card em ${largura} px`, async ({ page }) => {
+      await page.setViewportSize({ width: largura, height: 900 });
+      const { db, writes, errors } = await setup(page);
+      await page.goto(tela.url);
+      const lapis = page.getByRole("button", { name: "Editar descrição" });
+      await expect(lapis).toBeVisible();
+
+      // Cancelar não grava e volta ao texto salvo.
+      await lapis.click();
+      const editor = editorDescricao(page);
+      await expect(editor).toBeFocused();
+      await page.keyboard.type(" alterado");
+      await page.getByRole("button", { name: "Cancelar" }).click();
+      await expect(editor).toHaveCount(0);
+      await expect(lapis).toBeFocused();
+      expect(writes).toEqual([]);
+
+      // Salvar manda só a descrição pelo mesmo PUT da tela de edição.
+      await lapis.click();
+      await expect(editor).toBeFocused();
+      await page.keyboard.press("Enter");
+      await page.getByRole("toolbar", { name: "Formatação de Descrição" }).getByRole("button", { name: /Negrito/ }).click();
+      await page.keyboard.type("Fato novo relevante");
+      await page.getByRole("button", { name: "Salvar", exact: true }).click();
+      await expect.poll(() => writes.length).toBe(1);
+      expect(writes[0].path).toBe(tela.api);
+      expect(Object.keys(writes[0].body)).toEqual(["descricao"]);
+      expect(writes[0].body.descricao).toMatch(/original<\/p><p><strong>Fato novo relevante<\/strong><\/p>$/);
+      await expect(editor).toHaveCount(0);
+      await expect(page.locator(".texto-rico strong")).toHaveText("Fato novo relevante");
+      expect(db[tela.chave].descricao).toBe(writes[0].body.descricao);
+      const larguraPagina = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(larguraPagina).toBeLessThanOrEqual(largura);
+      expect(errors).toEqual([]);
+    });
+
+  test(`${tela.nome}: sem permissão de edição (todas as unidades) o lápis não aparece`, async ({ page }) => {
+    const { errors } = await setupTodas(page);
+    await page.goto(tela.url);
+    await expect(page.getByRole("link", { name: "Editar", exact: true })).toHaveAttribute("aria-disabled", "true");
+    await expect(page.locator(".texto-rico")).toContainText("original");
+    await expect(page.getByRole("button", { name: "Editar descrição" })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("caso: lápis com erro da API mantém o editor aberto e mostra a mensagem", async ({ page }) => {
+  const { writes } = await setup(page, { failSave: true });
+  await page.goto("/casos/21");
+  await page.getByRole("button", { name: "Editar descrição" }).click();
+  await page.keyboard.type(" mais");
+  await page.getByRole("button", { name: "Salvar", exact: true }).click();
+  await expect(page.getByText("Falha controlada ao salvar")).toBeVisible();
+  await expect(editorDescricao(page)).toBeVisible();
+  expect(writes).toHaveLength(1);
+});
+
+test("orientação: lápis recusa descrição com menos de 10 caracteres sem chamar a API", async ({ page }) => {
+  const { writes } = await setup(page);
+  await page.goto("/plantao/orientacoes-juridicas/41");
+  await page.getByRole("button", { name: "Editar descrição" }).click();
+  await editorDescricao(page).fill("curta");
+  await page.getByRole("button", { name: "Salvar", exact: true }).click();
+  await expect(page.getByText("Descrição deve ter pelo menos 10 caracteres")).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+for (const tela of [
+  { nome: "caso", url: (id) => `/casos/${id}`, api: (id) => `/api/caso/${id}`, base: caso },
+  { nome: "orientação", url: (id) => `/plantao/orientacoes-juridicas/${id}`, api: (id) => `/api/orientacao_juridica/${id}`, base: orientacao },
+])
+  test(`${tela.nome}: rascunho do lápis não passa para outro registro na navegação`, async ({ page }) => {
+    const { writes, errors } = await setup(page);
+    const outro = { ...tela.base, id: 99, descricao: "<p>Descrição do outro registro</p>" };
+    await page.route(`**${tela.api(99)}`, (r) =>
+      r.request().method() === "PUT"
+        ? (writes.push({ path: tela.api(99), body: r.request().postDataJSON() }),
+          r.fulfill({ json: { success: true, data: { ...outro, ...r.request().postDataJSON() } } }))
+        : r.fulfill({ json: { success: true, data: outro } }),
+    );
+    await page.goto(tela.url(tela.base.id));
+    await page.getByRole("button", { name: "Editar descrição" }).click();
+    await page.keyboard.type(" rascunho do primeiro");
+    // Navegação SPA (link interno) com o editor aberto.
+    await page.evaluate((href) => {
+      const a = Object.assign(document.createElement("a"), { href, textContent: "ir" });
+      document.body.append(a);
+      a.click();
+    }, tela.url(99));
+    await expect(page).toHaveURL(new RegExp(`${tela.url(99)}$`));
+    await expect(page.locator(".texto-rico")).toHaveText("Descrição do outro registro");
+    await expect(editorDescricao(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Editar descrição" }).click();
+    await expect(editorDescricao(page)).toHaveText("Descrição do outro registro");
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toEqual({ path: tela.api(99), body: { descricao: "<p>Descrição do outro registro</p>" } });
+    expect(errors).toEqual([]);
+  });
