@@ -149,8 +149,9 @@ class RelatorioRepository(BaseRepository):
         stmt = (
             filtrados(
                 casos.c.id,
-                # Só o começo: é onde fica a marca do caso importado.
-                func.substr(casos.c.descricao, 1, 80).label("inicio_descricao"),
+                # Só o começo, onde fica a marca do caso importado (~35 caracteres
+                # de texto). A folga cobre tags e entidades da descrição em HTML.
+                func.substr(casos.c.descricao, 1, 400).label("inicio_descricao"),
                 casos.c.situacao_deferimento,
                 unidades.c.nome.label("unidade"),
                 orientador.c.nome.label("orientador"),

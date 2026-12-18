@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from gestaolegal.exceptions import ValidationException
+from gestaolegal.integrations.djen_html import texto_plano
 from gestaolegal.repositories.relatorio_repository import RelatorioRepository
 from gestaolegal.services.relatorio_exportacao import para_pdf, para_xlsx
 from gestaolegal.utils.cnj import mascarar_cnj, normalizar_cnj
@@ -81,8 +82,10 @@ ROTULOS_SITUACAO = {
 }
 # Os casos importados (Minha DAJ e Nova Lima) não têm coluna com o número de
 # origem: a importação gravou "Antigo caso #<n> — <sistema>." no começo da
-# descrição. Só essa marca, no começo, conta; menção solta no texto não.
-_MARCA_CASO_ORIGINAL = re.compile(r"\s*Antigo caso #(\d+) — ([^.\n]+)\.")
+# descrição. Só essa marca, no começo, conta; menção solta no texto não. A
+# descrição pode estar em texto simples ou em HTML (editor de texto rico): a
+# regex roda sobre o texto puro.
+_MARCA_CASO_ORIGINAL = re.compile(r"\s*Antigo caso #(\d+)\s+—\s+([^.\n]+)\.")
 COLUNAS_RELACAO = {
     "caso": "Nº do caso",
     "caso_original": "Nº do caso original",
@@ -106,7 +109,7 @@ FORMATOS = {
 
 def caso_original(descricao: str | None) -> str:
     """"550 (Minha DAJ)" para "Antigo caso #550 — Minha DAJ. ..."; "" sem a marca."""
-    marca = _MARCA_CASO_ORIGINAL.match(descricao or "")
+    marca = _MARCA_CASO_ORIGINAL.match(texto_plano(descricao))
     return f"{marca[1]} ({marca[2].strip()})" if marca else ""
 
 
@@ -278,7 +281,7 @@ class RelatorioService:
         linhas = [[item[chave] for chave in COLUNAS_RELACAO] for item in items]
         if formato == "xlsx":
             return para_xlsx(colunas, linhas, _LARGURAS_XLSX)
-        periodo = "Período: {} a {} - {} caso(s)".format(
+        periodo = "Período: {} a {} — {} caso(s)".format(
             *(date.fromisoformat(d).strftime("%d/%m/%Y") for d in (data_inicio, data_final)),
             len(linhas),
         )

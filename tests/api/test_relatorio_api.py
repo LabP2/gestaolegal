@@ -309,12 +309,39 @@ class TestRelacaoDeCasos:
             "processos": "",
         }
 
-    def test_caso_original_de_nova_lima(self):
+    @pytest.mark.parametrize(
+        "descricao",
+        [
+            "Antigo caso #7 — Nova Lima.\n\nGUARDA",
+            # Texto rico (#524): a marca dentro de parágrafo, com formatação e entidades.
+            "<p>Antigo caso #7 — Nova Lima.</p><p>GUARDA</p>",
+            "<p><strong>Antigo caso</strong> #7 &mdash; <em>Nova Lima</em>.</p>",
+            "<p>Antigo caso #7&nbsp;&#8212; Nova Lima. GUARDA</p>",
+        ],
+    )
+    def test_caso_original_em_texto_e_em_html(self, descricao):
         from gestaolegal.services.relatorio_service import caso_original
 
-        assert caso_original("Antigo caso #7 — Nova Lima.\n\nGUARDA") == "7 (Nova Lima)"
-        assert caso_original(None) == ""
-        assert caso_original("Antigo caso 7 do Minha DAJ") == ""
+        assert caso_original(descricao) == "7 (Nova Lima)"
+
+    @pytest.mark.parametrize(
+        "descricao",
+        [None, "", "Antigo caso 7 do Minha DAJ", "<p>Cita o antigo caso #7 — Nova Lima.</p>", "<p></p>"],
+    )
+    def test_sem_marca_no_comeco_nao_ha_caso_original(self, descricao):
+        from gestaolegal.services.relatorio_service import caso_original
+
+        assert caso_original(descricao) == ""
+
+    def test_marca_em_html_formatado_passa_pelo_corte_do_banco(self, client, auth_headers, app):
+        # O banco devolve só o começo da descrição; as tags também gastam esse espaço.
+        _inserir_caso(
+            app,
+            descricao='<p><strong><em><u>Antigo caso</u></em></strong> #550 &mdash; '
+            '<a href="https://exemplo.invalid/um/caminho/longo" target="_blank" '
+            'rel="noopener noreferrer nofollow">Minha DAJ</a>.</p>' + "<p>texto</p>" * 50,
+        )
+        assert get_success_data(_relacao(client, auth_headers))["items"][0]["caso_original"] == "550 (Minha DAJ)"
 
     def test_filtra_por_area_e_unidade_ativa(self, client, auth_headers, auth_headers_nl, app):
         civel = _inserir_caso(app, area="civel")
@@ -338,13 +365,20 @@ class TestRelacaoDeCasos:
         assert linhas[1][1:5] == ("550 (Minha DAJ)", "Belo Horizonte", "Aguardando Deferimento", "=1+1")
         assert len(linhas) == 2
 
-    def test_baixa_pdf(self, client, auth_headers, app):
-        _inserir_caso(app, descricao="Antigo caso #550 — Minha DAJ.", assistidos=("José Ñandú 😀",))
+    def test_baixa_pdf_com_fonte_unicode(self, client, auth_headers, app):
+        _inserir_caso(app, descricao="Antigo caso #550 — Minha DAJ.", assistidos=("Dvořák “Ñandú” Ελένη",))
         response = _relacao(client, auth_headers, "&formato=pdf")
 
         assert response.status_code == 200
         assert response.mimetype == "application/pdf"
-        assert response.data.startswith(b"%PDF")
+        pdf = response.data
+        assert pdf.startswith(b"%PDF")
+        assert b"/FontFile2" in pdf  # TTF embutida
+        # Mapa de glifos para Unicode (o que o leitor extrai): fora do latin-1
+        # (ř, aspas curvas, travessão, grego) sai como é, nunca como "?".
+        for codigo in (b"<0159>", b"<201C>", b"<2014>", b"<0395>"):
+            assert codigo in pdf
+        assert b"<003F>" not in pdf
 
     def test_formato_invalido(self, client, auth_headers):
         assert _relacao(client, auth_headers, "&formato=csv").status_code == 400
