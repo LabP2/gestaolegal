@@ -64,8 +64,6 @@ ALTURA_LINHA = 3.5
 # Linhas de texto por célula: acima disso a célula continua na linha seguinte da
 # tabela. A fpdf2 não divide uma linha entre páginas e recusa a que não cabe.
 LINHAS_POR_CELULA = 45
-# Abaixo disso nem a coluna mais estreita chega a LINHAS_POR_CELULA (evita medir tudo).
-CURTO = 150
 
 
 @cache
@@ -94,7 +92,9 @@ class _PDF(FPDF):
 
 def _pedacos(pdf: FPDF, texto: str, largura: float) -> list[str]:
     """A célula em pedaços de até LINHAS_POR_CELULA linhas."""
-    if len(texto) < CURTO:
+    # Cada linha gasta ao menos um caractere ou uma quebra: texto mais curto que o
+    # limite nunca passa dele, com ou sem quebras. O resto é medido.
+    if len(texto) < LINHAS_POR_CELULA:
         return [texto]
     # Medida um pouco mais estreita que a coluna: a célula da tabela tem margem interna.
     linhas = pdf.multi_cell(largura - 2, ALTURA_LINHA, texto, dry_run=True, output="LINES")

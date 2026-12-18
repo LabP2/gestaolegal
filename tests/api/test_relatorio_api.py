@@ -471,6 +471,26 @@ class TestRelacaoDeCasos:
         assert response.status_code == 200
         assert response.data.startswith(b"%PDF")
 
+    @pytest.mark.parametrize("texto", ["a\n" * 70, "\n" * 140])
+    def test_pdf_divide_celula_curta_com_muitas_quebras(self, texto):
+        # Poucos caracteres e muitas linhas: a altura vem das quebras, não do tamanho.
+        from fpdf import FPDF
+
+        from gestaolegal.services.relatorio_exportacao import LINHAS_POR_CELULA, _pedacos, para_pdf
+
+        assert len(texto) < 150
+        linhas = [[1, "", "", "", texto, "", "", ""], [2, "", "", "", "Ana", "", "", ""]]
+        larguras = [14, 24, 22, 22, 60, 38, 38, 63]
+        assert para_pdf("Relação", "Período", list("12345678"), linhas, larguras).startswith(b"%PDF")
+
+        medidor = FPDF()
+        medidor.add_page()
+        medidor.set_font("Helvetica", size=7)
+        pedacos = _pedacos(medidor, texto, 60)
+        assert len(pedacos) > 1
+        assert all(p.count("\n") < LINHAS_POR_CELULA for p in pedacos)
+        assert sum(p.count("a") for p in pedacos) == texto.count("a")
+
     def test_formato_invalido(self, client, auth_headers):
         assert _relacao(client, auth_headers, "&formato=csv").status_code == 400
 
