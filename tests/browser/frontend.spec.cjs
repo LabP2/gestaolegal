@@ -7574,3 +7574,144 @@ test('DJEN: Descartar no detalhe da publicação explica a ação no botão e na
   await expect(confirmar).toHaveAccessibleDescription(/descartada.*continua no acervo/);
   expect(state.errors).toEqual([]);
 });
+
+// --- Documentos gerados (docxtpl) ---------------------------------------------
+const tipoProcuracao = { tipo: 'procuracao', titulo: 'Procuração', descricao: 'Procuração do assistido.', donos: ['caso', 'processo'] };
+function campoDoc(nome, rotulo, valor, extra = {}) {
+  return { nome, rotulo, tipo: 'texto', obrigatorio: true, grupo: 'cadastro', origem: 'do cadastro do atendido',
+    valor, maximo: 120, sugestoes: [], ajuda: '', ...extra };
+}
+function formularioProcuracao(extra = {}) {
+  return {
+    tipo: 'procuracao', titulo: 'Procuração', dono: { tipo: 'caso', id: 21 },
+    atendidos: [{ id: 11, nome: 'Pessoa Teste' }], atendido_id: 11,
+    processos: [], processo_id: null,
+    campos: [
+      campoDoc('nome_assistido', 'Nome do(a) assistido(a)', 'Pessoa & <Teste>'),
+      campoDoc('num_cpf', 'CPF', '529.982.247-25', { tipo: 'cpf' }),
+      campoDoc('sigla_estado_identidade', 'UF de emissão do documento', 'MG', { tipo: 'uf', grupo: 'preencher', origem: '' }),
+      campoDoc('tipo_acao', 'Tipo da ação', '', { grupo: 'preencher', origem: '', ajuda: 'Por exemplo: ação de alimentos.' }),
+      campoDoc('cidade_assinatura', 'Local da assinatura', '', { tipo: 'cidade', grupo: 'preencher', origem: '' }),
+      campoDoc('data_assinatura', 'Data da assinatura', '2026-12-18', { tipo: 'data', grupo: 'preencher', origem: '' }),
+    ],
+    ...extra,
+  };
+}
+async function setupDocumentos(page, { tipos = [tipoProcuracao], formulario = formularioProcuracao(), urole = 'admin', erroGerar = null } = {}) {
+  const estado = await setup(page, { user: { ...structuredClone(user), urole } });
+  const pedidos = [];
+  await page.route('**/api/documentos', r => r.fulfill({ json: { success: true, data: { documentos: tipos } } }));
+  await page.route(/\/api\/(caso|processos|atendido)\/\d+\/documentos\/campos/, r => {
+    pedidos.push(new URL(r.request().url()).search);
+    r.fulfill({ json: { success: true, data: formulario } });
+  });
+  await page.route(/\/api\/caso\/21\/documentos\/gerar$/, r => {
+    pedidos.push(r.request().postDataJSON());
+    if (erroGerar) return r.fulfill({ status: 400, json: { success: false, error: erroGerar } });
+    r.fulfill({ status: 201, json: { success: true, data: {
+      arquivo: { id: 77, id_caso: 21, nome: 'Procuração 2026-12-18 10h00.docx' },
+      dono: { tipo: 'caso', id: 21 }, modelo_sha256: 'a'.repeat(64) } } });
+  });
+  await page.route('**/api/caso/21/arquivos/77/download', r => r.fulfill({
+    body: 'PK', headers: { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment' } }));
+  return { ...estado, pedidos };
+}
+
+test('documentos: sem modelo instalado, aviso no menu e nenhum botão na ficha', async ({ page }) => {
+  const { errors } = await setupDocumentos(page, { tipos: [] });
+  await page.goto('/documentos');
+  await expect(page.getByTestId('sem-modelos')).toHaveText('Nenhum modelo de documento configurado.');
+  await expect(page.locator('[data-sidebar=menu-button][href="/documentos"]')).toBeVisible();
+  await page.goto('/casos/21');
+  await expect(page.getByRole('heading', { name: 'Caso #21' })).toBeVisible();
+  await expect(page.getByTestId('gerar-documento')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('documentos: colab_proj não vê o menu nem o botão', async ({ page }) => {
+  const { errors } = await setupDocumentos(page, { urole: 'colab_proj' });
+  await page.goto('/casos/21');
+  await expect(page.getByRole('heading', { name: 'Caso #21' })).toBeVisible();
+  await expect(page.getByTestId('gerar-documento')).toHaveCount(0);
+  await expect(page.locator('[data-sidebar=menu-button][href="/documentos"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('documentos: procuração do caso, pré-preenchida, valida, gera, baixa e lembra o local', async ({ page }) => {
+  const { errors, pedidos } = await setupDocumentos(page);
+  await page.goto('/casos/21');
+  await page.getByTestId('gerar-documento').click();
+  await page.getByRole('menuitem', { name: 'Procuração' }).click();
+  await expect(page).toHaveURL(/\/documentos\/procuracao\?dono=caso:21$/);
+  await expect(page.getByRole('heading', { name: 'Procuração' })).toBeVisible();
+  await expect(page.getByRole('note')).toContainText('o cadastro não muda');
+  await expect(page.getByLabel('Nome do(a) assistido(a)')).toHaveValue('Pessoa & <Teste>');
+  await expect(page.locator('[data-campo=nome_assistido]')).toContainText('Sugerido do cadastro do atendido');
+  await expect(page.getByLabel('UF de emissão do documento')).toHaveValue('MG');
+
+  // Validação no navegador: obrigatório e CPF.
+  await page.getByLabel('CPF').fill('11111111112');
+  await expect(page.getByLabel('CPF')).toHaveValue('111.111.111-12');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  await expect(page.locator('[data-campo=num_cpf]')).toContainText('CPF inválido');
+  await expect(page.locator('[data-campo=tipo_acao]')).toContainText('Preenchimento obrigatório');
+  expect(pedidos.filter(p => typeof p === 'object')).toHaveLength(0);
+
+  await page.getByLabel('CPF').fill('52998224725');
+  await page.getByLabel('Tipo da ação').fill('ação de alimentos');
+  await page.getByLabel('Local da assinatura').fill('Cidade Exemplo');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  expect((await download).suggestedFilename()).toBe('Procuração 2026-12-18 10h00.docx');
+  const corpo = pedidos.find(p => typeof p === 'object');
+  expect(corpo).toEqual({ tipo: 'procuracao', valores: {
+    nome_assistido: 'Pessoa & <Teste>', num_cpf: '529.982.247-25', sigla_estado_identidade: 'MG',
+    tipo_acao: 'ação de alimentos', cidade_assinatura: 'Cidade Exemplo', data_assinatura: '2026-12-18' } });
+  await expect(page.getByRole('status').filter({ hasText: 'Documento salvo em Arquivos' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Abrir Arquivos' })).toHaveAttribute('href', '/casos/21?aba=arquivos');
+
+  await page.reload();
+  await expect(page.getByLabel('Local da assinatura')).toHaveValue('Cidade Exemplo');
+  expect(errors).toEqual([]);
+});
+
+test('documentos: erro do servidor aparece no campo apontado', async ({ page }) => {
+  const formulario = formularioProcuracao();
+  formulario.campos.find(c => c.nome === 'tipo_acao').valor = 'ação';
+  formulario.campos.find(c => c.nome === 'cidade_assinatura').valor = 'Cidade';
+  const { errors } = await setupDocumentos(page, { formulario,
+    erroGerar: { message: 'UF de emissão do documento: UF inválida', details: { field: 'sigla_estado_identidade' } } });
+  await page.goto('/documentos/procuracao?dono=caso:21');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  await expect(page.locator('[data-campo=sigla_estado_identidade]')).toContainText('UF inválida');
+  expect(errors).toEqual([]);
+});
+
+test('documentos: caso com dois atendidos e processo pede a escolha e recarrega os campos', async ({ page }) => {
+  const formulario = formularioProcuracao({
+    atendidos: [{ id: 11, nome: 'Pessoa Teste' }, { id: 12, nome: 'Outra Pessoa' }], atendido_id: null,
+    processos: [{ id: 5, numero: '0001234-56.2026.8.13.0024', identificacao: null }], processo_id: 5,
+  });
+  const { errors, pedidos } = await setupDocumentos(page, { formulario });
+  await page.goto('/documentos/procuracao?dono=caso:21');
+  await expect(page.getByTestId('escolher-processo')).toHaveValue('5');
+  await page.getByTestId('escolher-atendido').selectOption('12');
+  await expect.poll(() => pedidos.at(-1)).toBe('?tipo=procuracao&atendido=12');
+  await page.getByTestId('escolher-processo').selectOption('0');
+  await expect.poll(() => pedidos.at(-1)).toBe('?tipo=procuracao&atendido=12&processo=0');
+  expect(errors).toEqual([]);
+});
+
+test('documentos: menu escolhe o caso pela busca e abre o formulário', async ({ page }) => {
+  const { errors } = await setupDocumentos(page);
+  await page.route(/\/api\/caso\/\?numero_caso=21/, r => r.fulfill({ json: { success: true, data: {
+    items: [{ ...caso, clientes: [{ ...atendido }] }], total: 1, page: 1, per_page: 10, total_pages: 1 } } }));
+  await page.goto('/documentos');
+  await page.getByTestId('tipo-procuracao').getByRole('button', { name: 'a partir de um caso' }).click();
+  await page.getByLabel('Buscar caso').fill('21');
+  await page.getByRole('button', { name: 'Buscar' }).click();
+  await page.getByTestId('resultados-origem').getByRole('button', { name: 'Caso #21 · Pessoa Teste' }).click();
+  await expect(page).toHaveURL(/\/documentos\/procuracao\?dono=caso:21$/);
+  await expect(page.getByLabel('Nome do(a) assistido(a)')).toHaveValue('Pessoa & <Teste>');
+  expect(errors).toEqual([]);
+});

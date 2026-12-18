@@ -132,3 +132,19 @@ export {
 	ETIQUETA_PAPEIS_GEREM,
 	chaveEtiqueta
 } from './etiqueta';
+export type {
+	CampoDocumento,
+	Colaborador,
+	DocumentoGerado,
+	DonoDocumento,
+	FormularioDocumento,
+	TipoDocumento,
+	ValorCampo
+} from './documento';
+export {
+	DOCUMENTO_PAPEIS_GERAM,
+	DONO_DOCUMENTO_LABEL,
+	apiDoDono,
+	arquivosDoDono,
+	lerDono
+} from './documento';

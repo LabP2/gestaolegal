@@ -17,8 +17,10 @@
 	import ScaleIcon from '@lucide/svelte/icons/scale';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import DashboardIcon from '@lucide/svelte/icons/layout-dashboard';
+	import FileSignatureIcon from '@lucide/svelte/icons/file-signature';
 	import {
 		DASHBOARD_PAPEIS,
+		DOCUMENTO_PAPEIS_GERAM,
 		ETIQUETA_PAPEIS_GEREM,
 		PROCESSO_PAPEIS_SEM_CASO
 	} from '#lib/types/index.ts';
@@ -138,6 +140,13 @@
 					url: '/arquivos'
 				}
 			]
+		},
+		{
+			title: 'Documentos',
+			url: '/documentos',
+			icon: FileSignatureIcon,
+			roles: DOCUMENTO_PAPEIS_GERAM,
+			items: []
 		},
 		{
 			title: 'DJEN',
