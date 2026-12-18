@@ -72,25 +72,15 @@ definição de senha, reaproveitando a infraestrutura de
 `paridade-v2-v3.md`.
 
 
-## Permissões: deferimento de casos
-
-As rotas de edição, deferimento e indeferimento de casos continuam exigindo
-apenas autenticação, sem a restrição por papel pedida no
-[#203](https://github.com/gestaolegalufmg/gestaolegal/issues/203).
-
-O filtro por unidade não substitui essa regra. É preciso definir a política de
-acesso e aplicá-la na API e na interface. A wiki descreve o comportamento
-implementado; isso não encerra os pedidos de alteração das permissões.
-
 ## Formulários: especificação e preservação de dados
 
 - [#364](https://github.com/gestaolegalufmg/gestaolegal/issues/364): o questionário
   de assistido ainda diverge da ordem, dos textos e das opções solicitadas.
   Por exemplo, “Qual benefício?” aparece para benefícios além de “Outro”, e
   a pergunta de doença grave não oferece “Não informou”.
-- [#365](https://github.com/gestaolegalufmg/gestaolegal/issues/365): CPF e e-mail
-  continuam obrigatórios no schema de atendido; falta o fluxo conjunto de
-  cadastrar e incluir na fila.
+- [#365](https://github.com/gestaolegalufmg/gestaolegal/issues/365): CPF, e-mail,
+  número e bairro já são opcionais no cadastro de atendido (PR #512); falta o
+  fluxo conjunto de cadastrar e incluir na fila.
 - [#363](https://github.com/gestaolegalufmg/gestaolegal/issues/363): a correção da
   perda de endereço no envio ainda precisa ser comprovada no navegador. Não
   considerar o relato resolvido apenas pela inspeção do código.
@@ -145,6 +135,7 @@ Os itens abaixo não são mais limitações do código atual:
 | [#190 — arquivos privados em pasta pública](https://github.com/gestaolegalufmg/gestaolegal/issues/190) | Raiz privada, downloads autenticados e bloqueio dos caminhos estáticos. |
 | [#205 — número longo de processo](https://github.com/gestaolegalufmg/gestaolegal/issues/205) | Número como texto de até 25 caracteres, preservando pontuação e zeros iniciais. |
 | Referência a id de outro NPJ no corpo (multitenant) | Caso, orientação, fila, lembrete, evento e processo conferem no repositório do tenant cada id recebido no corpo. Id de outro NPJ e id inexistente dão o mesmo 400, com o campo (`tests/api/test_referencias_api.py`, `test_tenant_vazamento.py`). |
+| [#203 — deferimento de casos por papel](https://github.com/gestaolegalufmg/gestaolegal/issues/203) | Só `admin` e `prof` deferem e indeferem (`PAPEIS_DEFERIMENTO`), inclusive em lote. Para os demais papéis, a criação grava `aguardando_deferimento` e a edição ignora a situação enviada; a interface esconde o campo. A edição dos demais campos segue aberta a qualquer usuário autenticado. |
 | [#366 — atalho Plantão com 404](https://github.com/gestaolegalufmg/gestaolegal/issues/366) | O atalho usa uma rota existente, que redireciona para a listagem de escalas. |
 
 As mudanças de plantão estão descritas em [Escalas de plantão](escalas-plantao.md).
