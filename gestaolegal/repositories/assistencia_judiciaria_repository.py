@@ -15,6 +15,7 @@ from gestaolegal.models.assistencia_judiciaria import (
     AssistenciaJudiciaria,
     OrientacaoJuridicaResumo,
 )
+from gestaolegal.utils.texto_rico import html_descricao
 from gestaolegal.repositories.repository import (
     filtro_unidade,
     BaseRepository,
@@ -133,7 +134,7 @@ class AssistenciaJudiciariaRepository(BaseRepository):
                 id=row.id,
                 area_direito=row.area_direito,
                 sub_area=row.sub_area,
-                descricao=row.descricao,
+                descricao=html_descricao(row.descricao) or "",
             )
             for row in results
         ]

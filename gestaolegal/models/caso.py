@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from gestaolegal.utils.texto_rico import html_descricao
+
 if TYPE_CHECKING:
     from gestaolegal.models.arquivo_caso import ArquivoCaso
     from gestaolegal.models.atendido import Atendido
@@ -48,3 +50,7 @@ class Caso:
     modificado_por: "UsuarioResumo | None" = None
     processos: list["Processo"] | None = None
     arquivos: list["ArquivoCaso"] | None = None
+
+    def __post_init__(self):
+        # Texto antigo vira HTML; o HTML passa de novo pelo filtro.
+        self.descricao = html_descricao(self.descricao)

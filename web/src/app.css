@@ -130,3 +130,34 @@
 		@apply bg-background font-montserrat text-foreground;
 	}
 }
+
+/* Descrição em texto rico (editor e exibição): só as marcas da barra do editor. */
+@layer components {
+	.texto-rico {
+		@apply text-sm break-words;
+	}
+	.texto-rico > * + * {
+		@apply mt-2;
+	}
+	.texto-rico p:empty::before {
+		content: '\200b';
+	}
+	.texto-rico h3 {
+		@apply text-base font-semibold;
+	}
+	.texto-rico ul {
+		@apply list-disc pl-6;
+	}
+	.texto-rico ol {
+		@apply list-decimal pl-6;
+	}
+	.texto-rico li > p {
+		@apply m-0;
+	}
+	.texto-rico blockquote {
+		@apply border-l-2 border-muted-foreground/40 pl-3 text-muted-foreground italic;
+	}
+	.texto-rico a {
+		@apply text-primary underline underline-offset-2;
+	}
+}

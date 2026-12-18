@@ -9,6 +9,7 @@ from gestaolegal.common import PaginatedResult
 from gestaolegal.database.tables import atendidos, casos, casos_atendidos, usuarios
 from gestaolegal.models.caso import Caso
 from gestaolegal.repositories.repository import (
+    com_sombra,
     filtro_unidade,
     BaseRepository,
     CountParams,
@@ -65,14 +66,14 @@ class CasoRepository(BaseRepository):
         return result or 0
 
     def create(self, data: dict[str, Any]) -> int:
-        stmt = insert(casos).values(**self.valores(data))
+        stmt = insert(casos).values(**self.valores(com_sombra(data)))
         result = self.session.execute(stmt)
         self.session.flush()
         return result.lastrowid
 
     def update(self, id: int, data: dict[str, Any]) -> None:
         stmt = self.escopo(sql_update(casos).where(casos.c.id == id), casos).values(
-            **data
+            **com_sombra(data)
         )
         self.session.execute(stmt)
 

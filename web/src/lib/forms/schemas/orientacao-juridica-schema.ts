@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import { textoDoHtml } from '#lib/texto-rico.ts';
 
 const baseOrientacaoJuridicaFormSchema = z
 	.object({
@@ -11,11 +12,14 @@ const baseOrientacaoJuridicaFormSchema = z
 
 		sub_area: z.string().max(50, 'Sub-área deve ter no máximo 50 caracteres').nullish(),
 
+		// HTML do editor; o limite de tamanho fica no backend (16 MB).
 		descricao: z
 			.string()
-			.min(10, 'Descrição deve ter pelo menos 10 caracteres')
-			.max(5000, 'Descrição deve ter no máximo 5000 caracteres')
-			.nonempty('Descrição é obrigatória'),
+			.nonempty('Descrição é obrigatória')
+			.refine(
+				(html) => textoDoHtml(html).length >= 10,
+				'Descrição deve ter pelo menos 10 caracteres'
+			),
 
 		atendidos_ids: z.array(z.number())
 	})

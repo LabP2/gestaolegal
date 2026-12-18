@@ -13,6 +13,7 @@ from gestaolegal.database.tables import (
 )
 from gestaolegal.models.orientacao_juridica import OrientacaoJuridica
 from gestaolegal.repositories.repository import (
+    com_sombra,
     filtro_unidade,
     BaseRepository,
     CountParams,
@@ -111,7 +112,7 @@ class OrientacaoJuridicaRepository(BaseRepository):
         return result or 0
 
     def create(self, data: dict[str, Any]) -> int:
-        stmt = insert(orientacao_juridica).values(**self.valores(data))
+        stmt = insert(orientacao_juridica).values(**self.valores(com_sombra(data)))
         result = self.session.execute(stmt)
         self.session.flush()
         return result.lastrowid
@@ -121,7 +122,7 @@ class OrientacaoJuridicaRepository(BaseRepository):
             self.escopo(
                 sql_update(orientacao_juridica).where(orientacao_juridica.c.id == id),
                 orientacao_juridica,
-            ).values(**data)
+            ).values(**com_sombra(data))
         )
         self.session.execute(stmt)
 

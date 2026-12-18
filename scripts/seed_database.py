@@ -50,6 +50,12 @@ brasilia_para_utc = _tempo["brasilia_para_utc"]
 utc_para_brasilia = _tempo["utc_para_brasilia"]
 intervalo_utc_do_dia = _tempo["intervalo_utc_do_dia"]
 dia_util_anterior = _tempo["dia_util_anterior"]
+# O seed grava direto, fora dos repositórios: calcula a sombra de busca da
+# descrição com a mesma função. Esse módulo não lê a configuração.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from gestaolegal.utils.texto_rico import descricao_busca  # noqa: E402
+
+TABELAS_COM_SOMBRA = ("casos", "orientacao_juridica")
 
 TENANT_PADRAO_SLUG = "daj-ufmg"
 
@@ -222,11 +228,17 @@ class Seed:
         stmt = select(*self._colunas(tabela)).filter_by(**chave, tenant_id=self.tenant_id)
         return self.conn.execute(stmt).mappings().one_or_none()
 
+    def _reais(self, tabela: Table, dados: dict) -> dict:
+        """Só as colunas que existem no banco, com a sombra da descrição em dia."""
+        if tabela.name in TABELAS_COM_SOMBRA and "descricao" in dados:
+            dados = {**dados, "descricao_busca": descricao_busca(dados["descricao"])}
+        reais = {c.name for c in self._colunas(tabela)}
+        return {k: v for k, v in dados.items() if k in reais}
+
     def inserir(self, tabela: Table, dados: dict):
         # Numa revisão anterior ao head, colunas mais novas (como
         # `processos.unidade_id`) ainda não existem: ficam de fora.
-        reais = {c.name for c in self._colunas(tabela)}
-        dados = {k: v for k, v in {**dados, "tenant_id": self.tenant_id}.items() if k in reais}
+        dados = self._reais(tabela, {**dados, "tenant_id": self.tenant_id})
         result = self.conn.execute(tabela.insert().values(**dados))
         self.criados[tabela.name] += 1
         return result.inserted_primary_key[0] if "id" in tabela.c else None
@@ -242,7 +254,8 @@ class Seed:
         if existente is None and antiga != chave:
             existente = self.buscar(tabela, antiga)
             if existente is not None:
-                self.conn.execute(tabela.update().where(tabela.c.id == existente["id"]).values(**chave))
+                self.conn.execute(tabela.update().where(tabela.c.id == existente["id"])
+                                  .values(**self._reais(tabela, chave)))
         if existente is not None:
             return existente.get("id")
         return self.inserir(tabela, {**dados, **chave})

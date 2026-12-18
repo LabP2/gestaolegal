@@ -2,13 +2,8 @@
 	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
 	import OrientacaoJuridicaForm from '#lib/forms/orientacao-juridica-form.svelte';
 	import type { PageData } from './$types';
-	import { toast } from 'svelte-sonner';
 
 	let { data }: { data: PageData } = $props();
-
-	function onError(error: any) {
-		toast.error('Erro ao criar orientação jurídica');
-	}
 </script>
 
 <div class="w-full min-w-0 py-1">
@@ -21,5 +16,5 @@
 			<BotaoVoltar padrao="/plantao/orientacoes-juridicas" />
 		</div>
 	</div>
-	<OrientacaoJuridicaForm data={data.form} isCreateMode={true} {onError} />
+	<OrientacaoJuridicaForm data={data.form} isCreateMode={true} />
 </div>

@@ -8,7 +8,7 @@
 		orientacaoJuridicaCreateFormSchema,
 		type OrientacaoJuridicaCreateFormSchema
 	} from './schemas/orientacao-juridica-schema';
-	import { AvisoRascunho, SimpleSelect, SimpleTextArea } from '#lib/components/forms/index.ts';
+	import { AvisoRascunho, SimpleEditorRico, SimpleSelect } from '#lib/components/forms/index.ts';
 	import { usarRascunho } from './rascunho.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
@@ -34,7 +34,6 @@
 		data,
 		isCreateMode = false,
 		orientacaoId,
-		onError,
 		onUpdate,
 		hideSubmitButton = false,
 		orientacao
@@ -42,7 +41,6 @@
 		data: SuperValidated<Infer<OrientacaoJuridicaCreateFormSchema>>;
 		isCreateMode?: boolean;
 		orientacaoId?: number;
-		onError?: (error: any) => void;
 		onUpdate?: (responseData: any) => void;
 		hideSubmitButton?: boolean;
 		orientacao?: any;
@@ -86,7 +84,6 @@
 				toast.error(
 					mensagemDeErro(error, 'Erro ao salvar orientação jurídica. Por favor, tente novamente.')
 				);
-				onError?.(error);
 			}
 		}
 	});
@@ -167,13 +164,12 @@
 				/>
 			{/if}
 
-			<SimpleTextArea
+			<SimpleEditorRico
 				label="Descrição"
 				name="descricao"
 				{form}
 				bind:value={$formData.descricao}
 				placeholder="Descreva detalhadamente a orientação jurídica prestada..."
-				rows={6}
 			/>
 		</Card.Content>
 	</Card.Root>

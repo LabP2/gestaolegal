@@ -114,7 +114,7 @@ def test_update_caso(
     assert response.status_code == 200
     data = get_success_data(response)
     assert data is not None
-    assert data["descricao"] == "Descrição atualizada"
+    assert data["descricao"] == "<p>Descrição atualizada</p>"
     assert data["id"] == caso_id
 
 

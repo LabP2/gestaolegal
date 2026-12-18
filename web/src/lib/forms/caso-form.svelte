@@ -6,7 +6,12 @@
 	import { usarRascunho } from '#lib/forms/rascunho.svelte.ts';
 	import * as Form from '#lib/components/ui/form/index.js';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { FormSection, SimpleSelect, SimpleTextArea } from '#lib/components/forms/index.ts';
+	import {
+		FormSection,
+		SimpleEditorRico,
+		SimpleSelect,
+		SimpleTextArea
+	} from '#lib/components/forms/index.ts';
 	import { casoCreateFormSchema } from './schemas/caso-schema';
 	import { intProxy, superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -364,13 +369,12 @@
 	</FormSection>
 
 	<FormSection title="Detalhes" description="Informações adicionais do caso" columns="1">
-		<SimpleTextArea
+		<SimpleEditorRico
 			label="Descrição"
 			name="descricao"
 			form={casoForm}
 			bind:value={$formData.descricao}
 			placeholder="Descreva o caso..."
-			rows={5}
 		/>
 
 		{#if podeDeferir && $formData.situacao_deferimento === 'indeferido'}
