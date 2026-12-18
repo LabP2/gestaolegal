@@ -13,6 +13,8 @@
 	import { SITUACAO_DEFERIMENTO_OPTIONS } from '#lib/constants/situacao-deferimento.ts';
 	import { api } from '#lib/api-client.ts';
 	import { baixarArquivoDaApi } from '#lib/utils/download.ts';
+	import Paginacao from '#lib/components/paginacao.svelte';
+	import { unidadeAtiva } from '#lib/stores/unidade.ts';
 	import { toast } from 'svelte-sonner';
 	import Download from '@lucide/svelte/icons/download';
 
@@ -63,7 +65,7 @@
 		processos: string;
 	};
 	const COLUNAS_RELACAO: [keyof RelacaoRow, string][] = [
-		['caso', 'Nº do caso'],
+		['caso', 'Nº do caso atual'],
 		['caso_original', 'Nº do caso original'],
 		['unidade', 'Unidade'],
 		['deferimento', 'Deferimento'],
@@ -138,6 +140,13 @@
 	let horarios = $state<HorariosResult | null>(null);
 	let relacao = $state<RelacaoRow[] | null>(null);
 	let relacaoParams = $state('');
+	// Só a tela é paginada; XLSX e PDF trazem todos os casos.
+	const POR_PAGINA_RELACAO = 50;
+	let paginaRelacao = $state(1);
+	const relacaoVisivel = $derived(
+		relacao?.slice((paginaRelacao - 1) * POR_PAGINA_RELACAO, paginaRelacao * POR_PAGINA_RELACAO) ??
+			[]
+	);
 	let baixando = $state<string | null>(null);
 
 	function toggleArea(area: string, checked: boolean) {
@@ -179,15 +188,29 @@
 		return areaLabels[row.area_direito ?? ''] ?? row.area_direito ?? '—';
 	}
 
+	function limparResultados() {
+		rows = null;
+		horarios = null;
+		relacao = null;
+	}
+
+	// O resultado é da unidade em que foi gerado: na troca de unidade, sai da tela
+	// (e os downloads com ele), e resposta que chegar depois é descartada.
+	let geracao = 0;
+	$effect(() => {
+		void $unidadeAtiva;
+		geracao++;
+		limparResultados();
+	});
+
 	async function generate() {
 		if (!dataInicio || !dataFinal) {
 			toast.error('Informe a data inicial e final');
 			return;
 		}
+		const minha = ++geracao;
 		loading = true;
-		rows = null;
-		horarios = null;
-		relacao = null;
+		limparResultados();
 		try {
 			const params = new URLSearchParams({
 				data_inicio: dataInicio,
@@ -196,7 +219,9 @@
 
 			if (reportType === HORARIOS) {
 				if (selectedUsuarios.length > 0) params.set('usuarios', selectedUsuarios.join(','));
-				horarios = await api.get<HorariosResult>(`relatorio/horarios?${params.toString()}`);
+				const data = await api.get<HorariosResult>(`relatorio/horarios?${params.toString()}`);
+				if (minha !== geracao) return;
+				horarios = data;
 				generatedType = currentType;
 				return;
 			}
@@ -205,7 +230,9 @@
 
 			if (reportType === RELACAO) {
 				const data = await api.get<{ items: RelacaoRow[] }>(`relatorio/${RELACAO}?${params}`);
+				if (minha !== geracao) return;
 				relacao = data.items;
+				paginaRelacao = 1;
 				relacaoParams = params.toString();
 				generatedType = currentType;
 				return;
@@ -214,6 +241,7 @@
 			const data = await api.get<{ items: ReportRow[]; total: number }>(
 				`relatorio/${reportType}?${params.toString()}`
 			);
+			if (minha !== geracao) return;
 			rows = data.items;
 			total = data.total;
 			generatedType = currentType;
@@ -402,24 +430,36 @@
 						Nenhum caso para o período e filtros selecionados.
 					</p>
 				{:else}
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								{#each COLUNAS_RELACAO as [, titulo]}
-									<Table.Head>{titulo}</Table.Head>
-								{/each}
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each relacao as linha (linha.caso)}
+					<div class="relative overflow-x-auto [contain:inline-size]">
+						<Table.Root>
+							<Table.Header>
 								<Table.Row>
-									{#each COLUNAS_RELACAO as [chave]}
-										<Table.Cell class="whitespace-normal">{linha[chave]}</Table.Cell>
+									{#each COLUNAS_RELACAO as [, titulo]}
+										<Table.Head>{titulo}</Table.Head>
 									{/each}
 								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
+							</Table.Header>
+							<Table.Body>
+								{#each relacaoVisivel as linha (linha.caso)}
+									<Table.Row>
+										{#each COLUNAS_RELACAO as [chave]}
+											<Table.Cell class="whitespace-normal">{linha[chave]}</Table.Cell>
+										{/each}
+									</Table.Row>
+								{/each}
+							</Table.Body>
+						</Table.Root>
+					</div>
+					{#if relacao.length > POR_PAGINA_RELACAO}
+						<Paginacao
+							total={relacao.length}
+							page={paginaRelacao}
+							per_page={POR_PAGINA_RELACAO}
+							onPageChange={(n) => {
+								paginaRelacao = n;
+							}}
+						/>
+					{/if}
 				{/if}
 			</Card.Content>
 		</Card.Root>

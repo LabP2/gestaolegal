@@ -7,7 +7,10 @@ from decimal import Decimal
 
 from gestaolegal.exceptions import ValidationException
 from gestaolegal.integrations.djen_html import texto_plano
-from gestaolegal.repositories.relatorio_repository import RelatorioRepository
+from gestaolegal.repositories.relatorio_repository import (
+    CORTE_DESCRICAO,
+    RelatorioRepository,
+)
 from gestaolegal.services.relatorio_exportacao import para_pdf, para_xlsx
 from gestaolegal.utils.cnj import mascarar_cnj, normalizar_cnj
 from gestaolegal.utils.request_context import RequestContext
@@ -86,8 +89,9 @@ ROTULOS_SITUACAO = {
 # descrição pode estar em texto simples ou em HTML (editor de texto rico): a
 # regex roda sobre o texto puro.
 _MARCA_CASO_ORIGINAL = re.compile(r"\s*Antigo caso #(\d+)\s+—\s+([^.\n]+)\.")
+_INICIO_MARCA = "Antigo caso #"
 COLUNAS_RELACAO = {
-    "caso": "Nº do caso",
+    "caso": "Nº do caso atual",
     "caso_original": "Nº do caso original",
     "unidade": "Unidade",
     "deferimento": "Deferimento",
@@ -99,7 +103,7 @@ COLUNAS_RELACAO = {
 
 
 # Largura de cada coluna: caracteres no XLSX, milímetros no PDF (A4 deitado).
-_LARGURAS_XLSX = [10, 22, 18, 22, 40, 30, 30, 30]
+_LARGURAS_XLSX = [12, 18, 18, 22, 40, 28, 28, 28]
 _LARGURAS_PDF = [14, 24, 22, 22, 60, 38, 38, 63]
 FORMATOS = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -111,6 +115,19 @@ def caso_original(descricao: str | None) -> str:
     """"550 (Minha DAJ)" para "Antigo caso #550 — Minha DAJ. ..."; "" sem a marca."""
     marca = _MARCA_CASO_ORIGINAL.match(texto_plano(descricao))
     return f"{marca[1]} ({marca[2].strip()})" if marca else ""
+
+
+def marca_pode_estar_alem(prefixo: str | None) -> bool:
+    """Se o prefixo cortado, sem marca completa, ainda pode ser o começo de uma.
+
+    O corte é feito no HTML bruto, e a marcação (um link, por exemplo) pode
+    empurrar a marca para depois dele. Texto visível que já começa diferente
+    descarta a marca sem ler o resto.
+    """
+    if len(prefixo or "") < CORTE_DESCRICAO or caso_original(prefixo):
+        return False
+    visivel = texto_plano(prefixo)
+    return visivel.startswith(_INICIO_MARCA) or _INICIO_MARCA.startswith(visivel)
 
 
 @dataclass
@@ -254,10 +271,15 @@ class RelatorioService:
             if p["numero"]:
                 # Número CNJ gravado sem máscara sai com ela; fora do padrão, como digitado.
                 numeros[p["id_caso"]].append(mascarar_cnj(normalizar_cnj(p["numero"])) or p["numero"])
+        originais = {c["id"]: caso_original(c["inicio_descricao"]) for c in linhas}
+        # Raro: só os casos cuja marca pode ter passado do corte leem a descrição inteira.
+        pendentes = [c["id"] for c in linhas if marca_pode_estar_alem(c["inicio_descricao"])]
+        for id_caso, descricao in self.repository.descricoes(pendentes):
+            originais[id_caso] = caso_original(descricao)
         items = [
             {
                 "caso": c["id"],
-                "caso_original": caso_original(c["inicio_descricao"]),
+                "caso_original": originais[c["id"]],
                 "unidade": c["unidade"],
                 "deferimento": ROTULOS_SITUACAO.get(
                     c["situacao_deferimento"], c["situacao_deferimento"]

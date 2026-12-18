@@ -360,8 +360,16 @@ class TestRelacaoDeCasos:
         assert response.status_code == 200
         assert response.mimetype.endswith("spreadsheetml.sheet")
         assert "relacao-casos_2020-01-01_2099-12-31.xlsx" in response.headers["Content-Disposition"]
-        linhas = list(load_workbook(BytesIO(response.data)).active.values)
-        assert linhas[0][:2] == ("Nº do caso", "Nº do caso original")
+        planilha = load_workbook(BytesIO(response.data)).active
+        linhas = list(planilha.values)
+        assert linhas[0][:2] == ("Nº do caso atual", "Nº do caso original")
+        assert planilha.freeze_panes == "A2"
+        assert planilha["E2"].alignment.wrap_text
+        assert planilha.column_dimensions["E"].width == 40
+        assert planilha.page_setup.orientation == "landscape"
+        assert (planilha.page_setup.fitToWidth, planilha.page_setup.fitToHeight) == (1, 0)
+        assert planilha.sheet_properties.pageSetUpPr.fitToPage
+        assert planilha.print_title_rows == "$1:$1"
         assert linhas[1][1:5] == ("550 (Minha DAJ)", "Belo Horizonte", "Aguardando Deferimento", "=1+1")
         assert len(linhas) == 2
 
@@ -379,6 +387,69 @@ class TestRelacaoDeCasos:
         for codigo in (b"<0159>", b"<201C>", b"<2014>", b"<0395>"):
             assert codigo in pdf
         assert b"<003F>" not in pdf
+
+    @pytest.mark.parametrize("nome", ["=1+1", "+123", "-123", "@nome"])
+    def test_xlsx_grava_texto_com_cara_de_formula_como_texto(self, client, auth_headers, app, nome):
+        from openpyxl import load_workbook
+
+        _inserir_caso(app, assistidos=(nome,))
+        celula = load_workbook(BytesIO(_relacao(client, auth_headers, "&formato=xlsx").data)).active["E2"]
+        assert (celula.value, celula.data_type) == (nome, "s")
+
+    def test_marca_alem_do_corte_do_banco_le_a_descricao_inteira(self, client, auth_headers, app):
+        from gestaolegal.repositories.relatorio_repository import CORTE_DESCRICAO
+
+        link = "https://exemplo.invalid/" + "caminho/" * 60
+        descricao = f'<p>Antigo caso #550 — <a href="{link}">Minha DAJ</a>.</p><p>texto</p>'
+        assert descricao.index("Minha DAJ") > CORTE_DESCRICAO  # a marca termina depois do corte
+        _inserir_caso(app, descricao=descricao)
+        _inserir_caso(app, descricao="<p>Outro assunto</p>" + "<p>texto</p>" * 100)
+
+        items = get_success_data(_relacao(client, auth_headers))["items"]
+        assert [i["caso_original"] for i in items] == ["550 (Minha DAJ)", ""]
+
+    @pytest.mark.parametrize(
+        ("prefixo", "le_inteira"),
+        [
+            ("<p>Antigo caso #550 — <a href=\"" + "x" * 400, True),
+            ('<p><a href="' + "x" * 400, True),  # só marcação até o corte
+            ("<p>Outro assunto</p>" + "x" * 400, False),  # texto visível já descarta a marca
+            ("Antigo caso #550 — Minha DAJ." + "x" * 400, False),  # marca achada no prefixo
+            ("<p>Antigo caso #550 — <a href=", False),  # descrição inteira, sem corte
+        ],
+    )
+    def test_quando_ler_a_descricao_inteira(self, prefixo, le_inteira):
+        from gestaolegal.repositories.relatorio_repository import CORTE_DESCRICAO
+        from gestaolegal.services.relatorio_service import marca_pode_estar_alem
+
+        assert marca_pode_estar_alem(prefixo[:CORTE_DESCRICAO]) is le_inteira
+
+    def test_pdf_troca_caractere_sem_glifo_por_marcador_visivel(self, client, auth_headers, app):
+        from gestaolegal.services.relatorio_exportacao import _exibivel
+
+        assert _exibivel("王小明 da Silva") == ("□□□ da Silva", True)
+        assert _exibivel("Dvořák Ελένη") == ("Dvořák Ελένη", False)
+
+        _inserir_caso(app, assistidos=("Ana",))
+        sem_troca = _relacao(client, auth_headers, "&formato=pdf").data
+        _inserir_caso(app, assistidos=("王小明 da Silva",))
+        com_troca = _relacao(client, auth_headers, "&formato=pdf").data
+        # O marcador (U+25A1) só aparece com troca: na célula e no aviso do rodapé.
+        assert b"<25A1>" not in sem_troca
+        assert b"<25A1>" in com_troca
+        assert b"<738B>" not in com_troca  # 王 não vai para o PDF
+
+    def test_pdf_de_caso_com_muitos_vinculos(self, client, auth_headers, app):
+        _inserir_caso(
+            app,
+            assistidos=tuple(f"Assistido Número {i} da Silva Pereira" for i in range(400)),
+            processos=tuple(f"{i:07d}-52.2025.8.13.0188" for i in range(400)),
+        )
+        _inserir_caso(app, assistidos=("Ana",))
+        response = _relacao(client, auth_headers, "&formato=pdf")
+
+        assert response.status_code == 200
+        assert response.data.startswith(b"%PDF")
 
     def test_formato_invalido(self, client, auth_headers):
         assert _relacao(client, auth_headers, "&formato=csv").status_code == 400

@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from datetime import datetime
 
 from sqlalchemy import and_, func, or_, select
@@ -21,6 +22,12 @@ from gestaolegal.database.tables import (
 )
 from gestaolegal.models.caso import SITUACOES_EM_ANDAMENTO
 from gestaolegal.repositories.repository import BaseRepository, filtro_unidade
+
+
+# Caracteres do começo da descrição lidos com cada caso (onde fica a marca do caso importado).
+CORTE_DESCRICAO = 400
+# Descrições completas lidas por vez: o campo aceita até 16 MB.
+LOTE_DESCRICOES = 20
 
 
 class RelatorioRepository(BaseRepository):
@@ -149,9 +156,7 @@ class RelatorioRepository(BaseRepository):
         stmt = (
             filtrados(
                 casos.c.id,
-                # Só o começo, onde fica a marca do caso importado (~35 caracteres
-                # de texto). A folga cobre tags e entidades da descrição em HTML.
-                func.substr(casos.c.descricao, 1, 400).label("inicio_descricao"),
+                func.substr(casos.c.descricao, 1, CORTE_DESCRICAO).label("inicio_descricao"),
                 casos.c.situacao_deferimento,
                 unidades.c.nome.label("unidade"),
                 orientador.c.nome.label("orientador"),
@@ -188,6 +193,17 @@ class RelatorioRepository(BaseRepository):
             [dict(row) for row in self.session.execute(q).mappings().all()]
             for q in (stmt, assistidos, vinculados)
         )
+
+    def descricoes(self, ids: list[int]) -> Iterator[tuple[int, str]]:
+        """Descrição completa dos casos `ids`, em lotes pequenos para limitar a memória."""
+        for i in range(0, len(ids), LOTE_DESCRICOES):
+            stmt = self.escopo(
+                select(casos.c.id, casos.c.descricao).where(
+                    casos.c.id.in_(ids[i : i + LOTE_DESCRICOES])
+                ),
+                casos,
+            )
+            yield from self.session.execute(stmt).tuples()
 
     # --- dashboard --------------------------------------------------------------
 

@@ -4304,6 +4304,7 @@ test("relatorios: relação de casos mostra a tabela e baixa XLSX e PDF", async 
   await page.getByText("Cível", { exact: true }).click();
   await page.getByRole("button", { name: "Gerar Relatório" }).click();
   await expect(page.getByRole("row", { name: /^612 1 \(Nova Lima\) Nova Lima Ativo Ana; Bruna Olívia Caio 5003975/ })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Nº do caso atual" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Nº do caso original" })).toBeVisible();
   expect(pedidos[0].get("areas")).toBe("civel");
   for (const formato of ["xlsx", "pdf"]) {
@@ -4319,6 +4320,91 @@ test("relatorios: relação de casos mostra a tabela e baixa XLSX e PDF", async 
     ]);
   }
   expect(errors).toEqual([]);
+});
+
+function linhaRelacao(caso, unidade = "Belo Horizonte") {
+  return {
+    caso,
+    caso_original: "",
+    unidade,
+    deferimento: "Ativo",
+    assistidos: "Assistida com um nome bem comprido da Silva Pereira; Outro Assistido de Souza",
+    orientadores: "Olívia",
+    estagiarios: "Caio",
+    processos: "5003975-52.2025.8.13.0188; 1007099-77.2026.8.13.0188",
+  };
+}
+async function gerarRelacao(page) {
+  await page.getByText("Casos por Orientação Jurídica").click();
+  await page.getByRole("option", { name: "Relação de Casos" }).click();
+  await page.getByLabel("Data Inicial").fill("2024-01-01");
+  await page.getByLabel("Data Final").fill("2024-12-31");
+  await page.getByRole("button", { name: "Gerar Relatório" }).click();
+}
+
+test("relatorios: relação de casos pagina na tela e não alarga a página", async ({ page }) => {
+  await setup(page);
+  const items = Array.from({ length: 120 }, (_, i) => linhaRelacao(i + 1));
+  await page.route("**/api/relatorio/casos-relacao?**", (route) =>
+    route.fulfill({ json: { success: true, data: { items, total: items.length } } }),
+  );
+  await page.goto("/relatorios");
+  await gerarRelacao(page);
+  const corpo = page.locator("tbody");
+  await expect(corpo.getByRole("row")).toHaveCount(50);
+  await expect(page.getByText("Relação de Casos (120)")).toBeVisible();
+  await page.getByRole("button", { name: "Próxima página" }).click();
+  await expect(corpo.getByRole("row").first()).toContainText("51");
+  await page.getByRole("button", { name: "Última página" }).click();
+  await expect(corpo.getByRole("row")).toHaveCount(20);
+  for (const width of [390, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    // Rolagem horizontal só no contêiner da tabela, nunca na página.
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+  }
+});
+
+test("relatorios: troca de unidade limpa a relação de casos e descarta resposta atrasada", async ({ page }) => {
+  const duas = [...unidades, { id: 2, nome: "Nova Lima", sigla: "NL", ativa: true }];
+  await setup(page, { user: { ...user, unidades: duas } });
+  const pedidos = [];
+  let atrasar = false;
+  await page.route("**/api/relatorio/casos-relacao?**", async (route) => {
+    const unidade = route.request().headers()["x-unidade-id"];
+    const formato = new URL(route.request().url()).searchParams.get("formato");
+    pedidos.push({ unidade, formato });
+    if (formato) return route.fulfill({ body: "PK sintetico", contentType: "application/octet-stream" });
+    if (atrasar) await new Promise((r) => setTimeout(r, 1500));
+    const linha = unidade === "2" ? linhaRelacao(96, "Nova Lima") : linhaRelacao(612);
+    await route.fulfill({ json: { success: true, data: { items: [linha], total: 1 } } });
+  });
+  const trocarPara = async (nome) => {
+    await page.getByLabel("Unidade ativa").click();
+    await page.getByRole("option", { name: nome }).click();
+  };
+  await page.goto("/relatorios");
+  await gerarRelacao(page);
+  await expect(page.getByRole("cell", { name: "612", exact: true })).toBeVisible();
+
+  await trocarPara("Nova Lima");
+  await expect(page.getByRole("cell", { name: "612", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Baixar XLSX" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Gerar Relatório" }).click();
+  await expect(page.getByRole("cell", { name: "Nova Lima", exact: true })).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Baixar XLSX" }).click();
+  await download;
+  expect(pedidos.at(-1)).toEqual({ unidade: "2", formato: "xlsx" });
+
+  // Resposta da unidade anterior que chega depois da troca não aparece.
+  atrasar = true;
+  await page.getByRole("button", { name: "Gerar Relatório" }).click();
+  await trocarPara("Belo Horizonte");
+  await page.waitForTimeout(2000);
+  await expect(page.getByRole("table")).toHaveCount(0);
 });
 
 test("dashboard: digitar a data consulta uma vez e não avisa no meio", async ({ page }) => {
