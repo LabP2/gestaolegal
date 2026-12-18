@@ -7666,3 +7666,14 @@ test("orientação: descrição longa não tem mais limite de 5000 caracteres na
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0].body.descricao).toBe(`<p>${longo}</p>`);
 });
+
+test("orientação: erro da API ao salvar o formulário mostra uma notificação só", async ({ page }) => {
+  const { writes } = await setup(page, { failSave: true });
+  await page.goto("/plantao/orientacoes-juridicas/41/editar");
+  await editorDescricao(page).fill("Descrição grande demais para o teste");
+  await page.getByRole("button", { name: "Salvar Alterações" }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  await expect(page.getByText("Falha controlada ao salvar")).toHaveCount(1);
+  await page.waitForTimeout(300);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
+});

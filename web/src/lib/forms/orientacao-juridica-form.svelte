@@ -34,7 +34,6 @@
 		data,
 		isCreateMode = false,
 		orientacaoId,
-		onError,
 		onUpdate,
 		hideSubmitButton = false,
 		orientacao
@@ -42,7 +41,6 @@
 		data: SuperValidated<Infer<OrientacaoJuridicaCreateFormSchema>>;
 		isCreateMode?: boolean;
 		orientacaoId?: number;
-		onError?: (error: any) => void;
 		onUpdate?: (responseData: any) => void;
 		hideSubmitButton?: boolean;
 		orientacao?: any;
@@ -86,7 +84,6 @@
 				toast.error(
 					mensagemDeErro(error, 'Erro ao salvar orientação jurídica. Por favor, tente novamente.')
 				);
-				onError?.(error);
 			}
 		}
 	});
