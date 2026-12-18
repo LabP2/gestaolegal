@@ -34,7 +34,7 @@ def test_create_orientacao_success(
     assert data["area_direito"] == "penal"
     assert (
         data["descricao"]
-        == "Orientação jurídica detalhada sobre questão penal do cliente"
+        == "<p>Orientação jurídica detalhada sobre questão penal do cliente</p>"
     )
     assert "id" in data
     assert isinstance(data["id"], int)
@@ -106,7 +106,7 @@ def test_update_orientacao(
     assert response.status_code == 200
     data = get_success_data(response)
     assert data is not None
-    assert data["descricao"] == "Descrição atualizada da orientação"
+    assert data["descricao"] == "<p>Descrição atualizada da orientação</p>"
     assert data["id"] == orientacao_id
 
 

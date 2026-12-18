@@ -8,6 +8,7 @@ from gestaolegal.models.notificacao import NotificacaoListItem, TipoNotificacao
 from gestaolegal.models.user import UserInfo
 from gestaolegal.repositories.notificacao_repository import NotificacaoRepository
 from gestaolegal.utils.tempo import agora_utc, hoje_brasilia
+from gestaolegal.utils.texto_rico import descricao_em_texto
 
 logger = logging.getLogger(__name__)
 
@@ -261,4 +262,4 @@ def _detalhe_do_caso(caso) -> str | None:
     clientes = [c.nome for c in (caso.clientes or []) if getattr(c, "nome", None)]
     if clientes:
         return ", ".join(clientes)
-    return caso.descricao
+    return descricao_em_texto(caso.descricao)

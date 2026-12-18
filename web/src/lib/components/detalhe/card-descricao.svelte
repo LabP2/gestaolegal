@@ -15,7 +15,8 @@
 	</Card.Header>
 	<Card.Content class="space-y-4">
 		{#if texto}
-			<p class="text-sm break-words whitespace-pre-line">{texto}</p>
+			<!-- HTML já limpo pela API (gestaolegal/utils/texto_rico.py). -->
+			<div class="texto-rico">{@html texto}</div>
 		{:else}
 			<p class="text-sm text-muted-foreground">Sem descrição informada.</p>
 		{/if}

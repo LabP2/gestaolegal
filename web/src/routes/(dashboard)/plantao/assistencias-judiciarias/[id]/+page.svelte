@@ -1,5 +1,6 @@
 <script lang="ts">
 	import BotaoVoltar from '#lib/components/botao-voltar.svelte';
+	import { textoDoHtml } from '#lib/texto-rico.ts';
 	import { soConsulta } from '#lib/stores/unidade.ts';
 	import type { PageData } from './$types';
 	import Button from '#lib/components/ui/button/button.svelte';
@@ -128,7 +129,9 @@
 										<p class="font-medium">
 											{areaLabels[orientacao.area_direito] || orientacao.area_direito}
 										</p>
-										<p class="line-clamp-1 text-sm text-muted-foreground">{orientacao.descricao}</p>
+										<p class="line-clamp-1 text-sm text-muted-foreground">
+											{textoDoHtml(orientacao.descricao)}
+										</p>
 									</div>
 									<Button
 										variant="outline"

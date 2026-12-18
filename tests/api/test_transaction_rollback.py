@@ -110,7 +110,7 @@ class TestServiceTransactionIntegration:
         assert response.status_code == 200
         updated = get_success_data(response)
         assert updated is not None
-        assert updated["descricao"] == "Updated description"
+        assert updated["descricao"] == "<p>Updated description</p>"
 
     def test_caso_update_with_clients_succeeds(
         self,

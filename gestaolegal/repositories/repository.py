@@ -8,6 +8,7 @@ from gestaolegal.common import PageParams, PaginatedResult
 from gestaolegal.database.session import get_session
 from gestaolegal.models.base_model import BaseModel
 from gestaolegal.utils.request_context import RequestContext
+from gestaolegal.utils.texto_rico import descricao_busca, descricao_em_texto
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -68,6 +69,23 @@ def or_clauses(
     return ComplexWhereClause(clauses=list(clauses), operator="or")
 
 
+def busca_descricao(termo: str) -> WhereClause:
+    """Termo contido na descrição em texto puro (`descricao_busca`), sem diferenciar caixa.
+
+    `%` e `_` valem como caracteres, igual a `ids_sem_sombra_com`, que cobre a
+    linha sem sombra.
+    """
+    return WhereClause(column="descricao_busca", operator="contem", value=termo)
+
+
+def com_sombra(data: dict[str, Any]) -> dict[str, Any]:
+    """Dados de gravação com `descricao_busca` calculada da `descricao`; a recebida é ignorada."""
+    data = {k: v for k, v in data.items() if k != "descricao_busca"}
+    if "descricao" in data:
+        data["descricao_busca"] = descricao_busca(data["descricao"])
+    return data
+
+
 class BaseRepository:
     session: Session
 
@@ -110,6 +128,29 @@ class BaseRepository:
         """
         if RequestContext.motivo_sem_tenant() is None:
             raise RuntimeError("Consulta global fora de sem_tenant()")
+
+    def ids_sem_sombra_com(self, tabela: Table, termo: str) -> list[int]:
+        """Linhas com descrição e sem `descricao_busca` (NULL ou '') que contêm o termo.
+
+        Só gravação fora dos repositórios deixa a sombra ausente (`com_sombra`);
+        aqui o texto é calculado na hora, para a linha não sumir da busca nem
+        casar pelo HTML cru. Normalmente não há linha nenhuma.
+        """
+        busca = tabela.c.descricao_busca
+        stmt = self.escopo(
+            select(tabela.c.id, tabela.c.descricao).where(
+                or_(busca.is_(None), busca == ""),
+                tabela.c.descricao.is_not(None),
+                tabela.c.descricao != "",
+            ),
+            tabela,
+        )
+        alvo = termo.lower()  # como o icontains: lower() dos dois lados
+        return [
+            linha.id
+            for linha in self.session.execute(stmt)
+            if alvo in descricao_em_texto(linha.descricao).lower()
+        ]
 
     def valores(self, data: dict[str, Any]) -> dict[str, Any]:
         """Dados de INSERT com o tenant ativo. Recusa tenant divergente."""
@@ -194,6 +235,8 @@ class BaseRepository:
             return column.like(value)
         elif operator == "ilike":
             return column.ilike(value)
+        elif operator == "contem":
+            return column.icontains(value, autoescape=True)
         elif operator == "in" and isinstance(value, list):
             return column.in_(value)
         elif operator == "not_in" and isinstance(value, list):

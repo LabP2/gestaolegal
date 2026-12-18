@@ -10,6 +10,7 @@
 	import { getEntityIcon, getEntityLabel } from '#lib/constants/index.ts';
 	import { api } from '#lib/api-client.ts';
 	import { ApiException } from '#lib/types/index.ts';
+	import { textoDoHtml } from '#lib/texto-rico.ts';
 
 	let { open = $bindable(false), initialQuery = $bindable('') } = $props();
 
@@ -52,7 +53,7 @@
 				items.push({
 					id: item.id,
 					title: `Caso #${item.id} - ${item.area_direito}`,
-					subtitle: item.descricao?.substring(0, 60),
+					subtitle: textoDoHtml(item.descricao).substring(0, 60),
 					type: 'caso',
 					url: `/casos/${item.id}`
 				});
@@ -62,7 +63,7 @@
 				items.push({
 					id: item.id,
 					title: `Orientação Jurídica - ${item.area_direito}`,
-					subtitle: item.descricao?.substring(0, 60),
+					subtitle: textoDoHtml(item.descricao).substring(0, 60),
 					type: 'orientacao_juridica',
 					url: `/plantao/orientacoes-juridicas/${item.id}`
 				});

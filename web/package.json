@@ -1,7 +1,7 @@
 {
 	"name": "gestaolegal-front",
 	"private": true,
-	"version": "3.5.501",
+	"version": "3.5.524",
 	"type": "module",
 	"scripts": {
 		"dev": "vite dev --host 0.0.0.0 --port 80",
@@ -23,6 +23,10 @@
 		"@sveltejs/vite-plugin-svelte": "^7.0.0",
 		"@tailwindcss/forms": "^0.5.10",
 		"@tailwindcss/vite": "^4.3.5",
+		"@tiptap/core": "^3.35.2",
+		"@tiptap/extensions": "^3.35.2",
+		"@tiptap/pm": "^3.35.2",
+		"@tiptap/starter-kit": "^3.35.2",
 		"bits-ui": "^2.11.4",
 		"clsx": "^2.1.1",
 		"echarts": "6.1.0",
