@@ -499,6 +499,13 @@ identificação completa, endereço com `cidade_assistido`, `num_caso`,
 Pontos a ajustar nos DOCX do docsdaj, vistos no ensaio de 18/12/2026 com os
 modelos abertos no LibreOffice Writer (o código não muda nada disso):
 
+- **Substabelecimento** e **Petição de juntada de substabelecimento**: a UF e o
+  número da OAB de cada substabelecido saem colados (`MG234.567`), porque o
+  DOCX junta os dois campos sem espaço. Trocar
+  `{{ colaborador.uf_oab }}{{ colaborador.num_oab }}` (no original do docsdaj,
+  `{{ colaborador.estadooab.upper() }}{{ colaborador.numoab }}`) por
+  `{{ colaborador.oab }}`, que já vem como `MG 234.567`, ou pôr um espaço entre
+  os dois campos. Nos dois modelos.
 - **Procuração**: com a OAB do estagiário em branco (é opcional), o texto fixo
   do modelo deixa `OAB -E` solto. Envolver o trecho em
   `{% if num_oab_estagiario %}…{% endif %}`.
