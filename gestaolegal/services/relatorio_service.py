@@ -88,7 +88,7 @@ ROTULOS_SITUACAO = {
 # descrição. Só essa marca, no começo, conta; menção solta no texto não. A
 # descrição pode estar em texto simples ou em HTML (editor de texto rico): a
 # regex roda sobre o texto puro.
-_MARCA_CASO_ORIGINAL = re.compile(r"\s*Antigo caso #(\d+)\s+—\s+([^.\n]+)\.")
+_MARCA_CASO_ORIGINAL = re.compile(r"\s*Antigo caso #(\d+)\s+—\s+([^.\n<>]+)\.")
 _INICIO_MARCA = "Antigo caso #"
 COLUNAS_RELACAO = {
     "caso": "Nº do caso atual",
@@ -117,6 +117,23 @@ def caso_original(descricao: str | None) -> str:
     return f"{marca[1]} ({marca[2].strip()})" if marca else ""
 
 
+def sem_tag_cortada(prefixo: str) -> str:
+    """Tira a tag que o corte deixou aberta no fim ("<a href=\"https://...").
+
+    Conforme a versão do Python, o HTMLParser devolve essa sobra como texto, e
+    ela viraria parte da marca.
+    """
+    inicio = prefixo.rfind("<")
+    return prefixo[:inicio] if inicio > prefixo.rfind(">") else prefixo
+
+
+def caso_original_do_prefixo(prefixo: str | None) -> str:
+    """caso_original de um começo de descrição que pode ter sido cortado."""
+    if len(prefixo or "") < CORTE_DESCRICAO:
+        return caso_original(prefixo)
+    return caso_original(sem_tag_cortada(prefixo))
+
+
 def marca_pode_estar_alem(prefixo: str | None) -> bool:
     """Se o prefixo cortado, sem marca completa, ainda pode ser o começo de uma.
 
@@ -124,9 +141,9 @@ def marca_pode_estar_alem(prefixo: str | None) -> bool:
     empurrar a marca para depois dele. Texto visível que já começa diferente
     descarta a marca sem ler o resto.
     """
-    if len(prefixo or "") < CORTE_DESCRICAO or caso_original(prefixo):
+    if len(prefixo or "") < CORTE_DESCRICAO or caso_original_do_prefixo(prefixo):
         return False
-    visivel = texto_plano(prefixo)
+    visivel = texto_plano(sem_tag_cortada(prefixo))
     return visivel.startswith(_INICIO_MARCA) or _INICIO_MARCA.startswith(visivel)
 
 
@@ -271,7 +288,7 @@ class RelatorioService:
             if p["numero"]:
                 # Número CNJ gravado sem máscara sai com ela; fora do padrão, como digitado.
                 numeros[p["id_caso"]].append(mascarar_cnj(normalizar_cnj(p["numero"])) or p["numero"])
-        originais = {c["id"]: caso_original(c["inicio_descricao"]) for c in linhas}
+        originais = {c["id"]: caso_original_do_prefixo(c["inicio_descricao"]) for c in linhas}
         # Raro: só os casos cuja marca pode ter passado do corte leem a descrição inteira.
         pendentes = [c["id"] for c in linhas if marca_pode_estar_alem(c["inicio_descricao"])]
         for id_caso, descricao in self.repository.descricoes(pendentes):

@@ -424,6 +424,26 @@ class TestRelacaoDeCasos:
 
         assert marca_pode_estar_alem(prefixo[:CORTE_DESCRICAO]) is le_inteira
 
+    @pytest.mark.parametrize(
+        ("prefixo", "esperado"),
+        [
+            ('<p>Antigo caso #550 — <a href="https://exemplo.inv', "<p>Antigo caso #550 — "),
+            ("<p>Antigo caso #550 — Minha DAJ.</p><p>a", "<p>Antigo caso #550 — Minha DAJ.</p><p>a"),
+            ("Antigo caso #550 — Minha DAJ. a < b", "Antigo caso #550 — Minha DAJ. a "),
+        ],
+    )
+    def test_tag_aberta_pelo_corte_sai_antes_da_conversao(self, prefixo, esperado):
+        # O HTMLParser do Python 3.11.13 (o do CI) devolve a tag cortada como texto.
+        from gestaolegal.services.relatorio_service import sem_tag_cortada
+
+        assert sem_tag_cortada(prefixo) == esperado
+
+    def test_caso_original_ignora_tag_cortada_mesmo_lida_como_texto(self):
+        from gestaolegal.services.relatorio_service import caso_original
+
+        # Como o 3.11.13 entrega o prefixo cortado: a sobra da tag vira texto.
+        assert caso_original('Antigo caso #550 — <a href="https://exemplo.invalid/x') == ""
+
     def test_pdf_troca_caractere_sem_glifo_por_marcador_visivel(self, client, auth_headers, app):
         from gestaolegal.services.relatorio_exportacao import _exibivel
 
