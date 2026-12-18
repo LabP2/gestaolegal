@@ -402,6 +402,16 @@ tem ou se não puder ser preenchido no sandbox. A versão anterior fica ao lado,
 como `<tipo>.<sha256 curto>.anterior.docx`, e o script imprime o sha256 da
 nova. `--so-validar` faz as mesmas checagens sem instalar.
 
+Linguagem aceita nos modelos: variáveis, `{% if %}`, `{% for %}`, as tags do
+docxtpl (`{%p %}`, `{%tr %}`...), métodos de texto como `.upper()`, os filtros
+`capitalize`, `count`, `default`/`d`, `escape`/`e`, `first`, `int`, `join`,
+`last`, `length`, `lower`, `replace`, `string`, `title`, `trim` e `upper`, e o
+global `range`. Fica de fora o que desliga o escape (`safe`, `tojson`,
+`xmlattr`, `{% autoescape false %}`); o modelo que usar é recusado. Abrir e
+preencher rodam num processo filho com limite de 20 s, 15 s de CPU, 1 GiB de
+memória e 50 MiB de saída, dois por processo da API; o modelo instalado tem
+até 10 MiB. Os limites estão em `gestaolegal/services/documentos/render.py`.
+
 ### Variáveis por tipo
 
 Texto fixo do NPJ (nome, rodapé, logos, lista de advogados) fica no próprio

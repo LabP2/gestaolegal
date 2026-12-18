@@ -9,7 +9,7 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { BRAZILIAN_STATES_OPTIONS } from '#lib/constants/demographics.ts';
-	import { soConsulta } from '#lib/stores/unidade.ts';
+	import { soConsulta, unidadeAtiva } from '#lib/stores/unidade.ts';
 	import {
 		ApiException,
 		apiDoDono,
@@ -27,10 +27,11 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import type { PageProps } from './$types';
 
-	// O navegador lembra o último local de assinatura usado.
-	const CHAVE_CIDADE = 'documentos:cidade';
-
 	let { data }: PageProps = $props();
+	// O navegador lembra o último local de assinatura usado, por NPJ, unidade e conta.
+	const chaveCidade = $derived(
+		`documentos:cidade:${data.me.tenant?.sigla ?? ''}:${$unidadeAtiva ?? ''}:${data.me.id}`
+	);
 	const formulario = $derived(data.formulario);
 	const dono = $derived(formulario.dono);
 	const fichaDono = $derived(arquivosDoDono(dono.tipo, dono.id).replace('?aba=arquivos', ''));
@@ -41,7 +42,7 @@
 	let gerado = $state<DocumentoGerado | null>(null);
 
 	$effect.pre(() => {
-		const lembrada = localStorage.getItem(CHAVE_CIDADE) ?? '';
+		const lembrada = localStorage.getItem(chaveCidade) ?? '';
 		valores = Object.fromEntries(
 			formulario.campos.map((c) => [
 				c.nome,
@@ -104,7 +105,7 @@
 			);
 			gerado = resposta;
 			const cidade = formulario.campos.find((c) => c.tipo === 'cidade');
-			if (cidade) localStorage.setItem(CHAVE_CIDADE, String(valores[cidade.nome] ?? ''));
+			if (cidade) localStorage.setItem(chaveCidade, String(valores[cidade.nome] ?? ''));
 			toast.success('Documento salvo em Arquivos');
 			await baixarArquivoDaApi(
 				`${apiDoDono(dono.tipo, dono.id)}/arquivos/${resposta.arquivo.id}/download`,

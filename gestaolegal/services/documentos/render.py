@@ -1,57 +1,98 @@
-"""Render dos modelos DOCX com docxtpl, sempre em sandbox e com autoescape.
+"""Render dos modelos DOCX com docxtpl, em processo filho, sandbox e autoescape.
 
 - Sem `autoescape`, um nome como "Fulana & <Cia>" corrompe o XML do DOCX:
-  o `&` some e `<Cia>` entra cru.
-- Sem sandbox, um modelo enviado por tenant executaria Python
-  (`''.__class__.__mro__...`). O `SandboxedEnvironment` barra com
-  `SecurityError` e limita `range` a 100 mil itens.
+  o `&` some e `<Cia>` entra cru. A política da linguagem (filtros e globais
+  mínimos, sem `safe` nem `{% autoescape false %}`) está em `filho.py`.
+- Sem sandbox, um modelo executaria Python (`''.__class__.__mro__...`).
+- O sandbox não limita tempo, memória nem tamanho da saída: abrir e preencher
+  rodam num processo filho com prazo, `RLIMIT_CPU`, `RLIMIT_AS` e
+  `RLIMIT_FSIZE`, e no máximo `SIMULTANEOS` filhos por processo da API.
 
 Função única de propósito: trocar o motor (docassemble, por exemplo) é
 trocar `renderizar`, sem mexer em catálogo, telas, anexo ou histórico.
 """
 
+import base64
 import hashlib
-import io
-
-from docxtpl import DocxTemplate
-from jinja2 import TemplateError
-from jinja2.sandbox import SandboxedEnvironment
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
 
 from gestaolegal.exceptions import ValidationException
 
+FILHO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "filho.py")
+MODELO_MAX = 10 * 1024 * 1024  # bytes do DOCX do modelo
+PRAZO = 20  # segundos de relógio por filho
+CPU = 15  # segundos de CPU
+MEMORIA = 1024 * 1024 * 1024  # espaço de endereçamento do filho
+SAIDA_MAX = 50 * 1024 * 1024  # bytes do DOCX gerado
+SIMULTANEOS = 2
+_vagas = threading.BoundedSemaphore(SIMULTANEOS)
 
-def _ambiente() -> SandboxedEnvironment:
-    return SandboxedEnvironment(autoescape=True)
+_MENSAGENS = {
+    "docx_invalido": "O modelo não é um DOCX válido.",
+    "xml_invalido": "O modelo gerou um documento com XML inválido.",
+    "memoria": "O modelo passou do limite de memória ao ser preenchido.",
+    "saida": "O documento gerado passou do tamanho máximo.",
+}
 
 
-def _abrir(modelo: bytes) -> DocxTemplate:
+def _erro(tipo: str, detalhe: str = "") -> ValidationException:
+    if tipo == "sintaxe":
+        return ValidationException(f"O modelo tem erro de sintaxe: {detalhe}", field="modelo")
+    if tipo == "tempo":
+        return ValidationException(f"O modelo passou do limite de tempo ao ser preenchido ({PRAZO} s).",
+                                   field="modelo")
+    if tipo == "preenchimento":
+        return ValidationException(f"O modelo não pôde ser preenchido: {detalhe}", field="modelo")
+    return ValidationException(_MENSAGENS.get(tipo, "O modelo não pôde ser preenchido."), field="modelo")
+
+
+def _no_filho(pedido: dict, arquivo_saida: str) -> bytes:
+    if len(pedido["modelo"]) > MODELO_MAX:
+        raise ValidationException("O modelo passou do tamanho máximo.", field="modelo")
+    entrada = json.dumps({**pedido, "modelo": base64.b64encode(pedido["modelo"]).decode()}).encode()
+    if not _vagas.acquire(timeout=PRAZO):
+        raise ValidationException("Muitos documentos sendo gerados agora; tente de novo em instantes.",
+                                  field="modelo")
     try:
-        return DocxTemplate(io.BytesIO(modelo))
-    except Exception as e:  # zip ou XML inválido
-        raise ValidationException("O modelo não é um DOCX válido.", field="modelo") from e
+        with tempfile.TemporaryDirectory(prefix="gl-modelo-") as pasta:
+            try:
+                fim = subprocess.run(
+                    [sys.executable, "-I", FILHO, pasta, str(CPU), str(MEMORIA), str(SAIDA_MAX)],
+                    input=entrada, capture_output=True, timeout=PRAZO, env={"PATH": os.defpath},
+                )
+            except subprocess.TimeoutExpired:  # run() já matou e recolheu o filho
+                raise _erro("tempo")
+            caminho_erro = os.path.join(pasta, "erro.json")
+            if os.path.exists(caminho_erro):
+                with open(caminho_erro) as f:
+                    erro = json.load(f)
+                raise _erro(str(erro.get("tipo")), str(erro.get("detalhe", ""))[:300])
+            if fim.returncode == -signal.SIGXCPU:
+                raise _erro("tempo")
+            caminho = os.path.join(pasta, arquivo_saida)
+            if fim.returncode != 0 or not os.path.exists(caminho):
+                raise _erro("falha")
+            with open(caminho, "rb") as f:
+                return f.read()
+    finally:
+        _vagas.release()
 
 
 def variaveis(modelo: bytes) -> set[str]:
     """Variáveis que o modelo pede (as não declaradas dentro dele)."""
-    try:
-        return set(_abrir(modelo).get_undeclared_template_variables(_ambiente()))
-    except TemplateError as e:
-        raise ValidationException(f"O modelo tem erro de sintaxe: {e}", field="modelo") from e
+    return set(json.loads(_no_filho({"op": "variaveis", "modelo": modelo}, "variaveis.json")))
 
 
 def renderizar(modelo: bytes, contexto: dict, *, comentario: str = "") -> bytes:
     """DOCX preenchido. `comentario` vai nas propriedades do arquivo."""
-    documento = _abrir(modelo)
-    try:
-        documento.render(contexto, jinja_env=_ambiente(), autoescape=True)
-    except (TemplateError, ArithmeticError, LookupError, TypeError, ValueError) as e:
-        # SecurityError do sandbox, range grande demais, conta impossível...
-        raise ValidationException(f"O modelo não pôde ser preenchido: {e}", field="modelo") from e
-    if comentario:
-        documento.docx.core_properties.comments = comentario
-    saida = io.BytesIO()
-    documento.save(saida)
-    return saida.getvalue()
+    pedido = {"op": "renderizar", "modelo": modelo, "contexto": contexto, "comentario": comentario}
+    return _no_filho(pedido, "saida.docx")
 
 
 def sha256(modelo: bytes) -> str:

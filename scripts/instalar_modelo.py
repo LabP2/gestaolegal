@@ -78,6 +78,8 @@ def validar(tipo: str, conteudo: bytes, nome_arquivo: str) -> TipoDocumento:
 
 def instalar(tenant_id: int, tipo: str, caminho: str, *, so_validar: bool = False) -> str:
     """Valida e copia o modelo para o tenant. Devolve o sha256 instalado."""
+    if os.path.getsize(caminho) > render.MODELO_MAX:
+        raise ModeloInvalido(f"O modelo passa de {render.MODELO_MAX // (1024 * 1024)} MiB")
     with open(caminho, "rb") as arquivo:
         conteudo = arquivo.read()
     with contexto_tenant(tenant_id):

@@ -7597,8 +7597,8 @@ function formularioProcuracao(extra = {}) {
     ...extra,
   };
 }
-async function setupDocumentos(page, { tipos = [tipoProcuracao], formulario = formularioProcuracao(), urole = 'admin', erroGerar = null } = {}) {
-  const estado = await setup(page, { user: { ...structuredClone(user), urole } });
+async function setupDocumentos(page, { tipos = [tipoProcuracao], formulario = formularioProcuracao(), urole = 'admin', erroGerar = null, usuario = {} } = {}) {
+  const estado = await setup(page, { user: { ...structuredClone(user), urole, ...usuario } });
   const pedidos = [];
   await page.route('**/api/documentos', r => r.fulfill({ json: { success: true, data: { documentos: tipos } } }));
   await page.route(/\/api\/(caso|processos|atendido)\/\d+\/documentos\/campos/, r => {
@@ -7825,5 +7825,35 @@ test('documentos: substabelecidos legíveis em 390, 768 e 1280 px', async ({ pag
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
+  expect(errors).toEqual([]);
+});
+
+test('documentos: local lembrado é separado por unidade e por conta', async ({ page }) => {
+  const { errors } = await setupDocumentos(page, { usuario: { unidades: duasUnidades } });
+  await page.addInitScript((id) => {
+    // O setup fixa a unidade 1 a cada carga; a troca de unidade do teste passa pela sessão.
+    const unidade = sessionStorage.getItem('unidade');
+    if (unidade) localStorage.setItem('unidade_ativa', unidade);
+    if (sessionStorage.getItem('preparado')) return;
+    sessionStorage.setItem('preparado', '1');
+    localStorage.setItem('documentos:cidade', 'Chave antiga compartilhada');
+    localStorage.setItem(`documentos:cidade:ENS:1:${id + 1}`, 'Outra conta');
+    localStorage.setItem(`documentos:cidade:ENS:2:${id}`, 'Cidade da NL');
+  }, user.id);
+  await page.goto('/documentos/procuracao?dono=caso:21');
+  const local = page.getByLabel('Local da assinatura');
+  await expect(local).toHaveValue('');
+  await local.fill('Cidade da BH');
+  const download = page.waitForEvent('download');
+  await page.getByLabel('Tipo da ação').fill('ação');
+  await page.getByLabel('CPF').fill('52998224725');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  await download;
+  await page.evaluate(() => sessionStorage.setItem('unidade', '2'));
+  await page.reload();
+  await expect(local).toHaveValue('Cidade da NL');
+  await page.evaluate(() => sessionStorage.setItem('unidade', '1'));
+  await page.reload();
+  await expect(local).toHaveValue('Cidade da BH');
   expect(errors).toEqual([]);
 });

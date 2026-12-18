@@ -535,3 +535,27 @@ def test_gerar_pela_ficha_do_atendido_registra_no_caso_e_na_auditoria(client, au
     assert registro["depois"] == {"tipo": "declaracao_veracidade", "arquivo_id": dados["arquivo"]["id"],
                                   "modelo_sha256": sha}
 
+
+
+def test_atendido_de_outra_unidade_ligado_ao_caso_nao_entra(
+    client, auth_headers, auth_headers_nl, cenario, instalar, sample_atendido_data
+):
+    """Dono visível, mas um dos atendidos do caso tem a ficha em outra unidade."""
+    instalar("procuracao", PROCURACAO)
+    de_fora = get_success_data(client.post("/api/atendido/", json={
+        **sample_atendido_data, "nome": "Zé de Outra Unidade"}, headers=auth_headers_nl))
+    _sql("INSERT INTO casos_atendidos (id_caso, id_atendido, tenant_id) VALUES (:c, :a, 1)",
+         c=cenario["caso"], a=de_fora["id"])
+    processo = get_success_data(client.post(
+        f"/api/caso/{cenario['caso']}/processos", headers=auth_headers,
+        json={"especie": "Ação", "identificacao": "Ação", "status": True}))
+    for dono in (f"caso:{cenario['caso']}", f"processo:{processo['id']}"):
+        dados = get_success_data(_campos(client, auth_headers, dono))
+        assert [a["nome"] for a in dados["atendidos"]] == ["Zuleica & <Cia>"], dono
+        assert _valores_de(dados)["nome_assistido"] == "Zuleica & <Cia>"
+        escolhido = _campos(client, auth_headers, dono, atendido=de_fora["id"])
+        assert escolhido.status_code == 400, dono
+        assert "Zé de Outra Unidade" not in escolhido.get_data(as_text=True)
+    # Sem sobra para as varreduras de unidade, que contam os atendidos da NL.
+    _sql("DELETE FROM casos_atendidos WHERE id_atendido = :a", a=de_fora["id"])
+    assert client.delete(f"/api/atendido/{de_fora['id']}", headers=auth_headers_nl).status_code == 200

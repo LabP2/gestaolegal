@@ -60,6 +60,8 @@ def ler_modelo(tipo: str) -> bytes | None:
     caminho = private_file_storage.resolve(CATEGORIA_MODELOS, f"{tipo}.docx")
     if not os.path.isfile(caminho):
         return None
+    if os.path.getsize(caminho) > render.MODELO_MAX:
+        raise ValidationException("O modelo instalado passou do tamanho máximo.", field="modelo")
     with open(caminho, "rb") as arquivo:
         return arquivo.read()
 
@@ -174,7 +176,13 @@ class DocumentoService:
             # Só sugestão: com um caso só, o número dele vem preenchido.
             ctx.caso = casos[0] if len(casos) == 1 else None
 
-        candidatos = sorted(candidatos, key=lambda a: a.nome or "")
+        # Vínculo caso–atendido não garante a mesma unidade: só entra quem tem a ficha na unidade
+        # ativa, antes de oferecer o nome, aceitar a escolha ou ler triagem e endereço.
+        candidatos = sorted(
+            (a for a in candidatos if a.id == dono_id and dono_tipo == "atendido"
+             or POLITICAS_ANEXO["atendido"].visivel(a.id, envio=True)),
+            key=lambda a: a.nome or "",
+        )
         if atendido_id is None and len(candidatos) == 1:
             atendido_id = candidatos[0].id
         if atendido_id:
