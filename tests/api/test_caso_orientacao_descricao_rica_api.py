@@ -352,3 +352,35 @@ def test_descricao_em_texto_e_a_coluna_gravada():
     ) == "Nº do caso original: 123\na & b"
     assert texto_rico.descricao_em_texto("Texto antigo\ncom <tag>") == "Texto antigo\ncom <tag>"
     assert texto_rico.descricao_em_texto(None) == ""
+def test_so_a_descricao_pelo_lapis_preserva_o_resto_e_registra_historico(
+    client: FlaskClient, auth_headers, sample_caso_data
+):
+    caso = _criar_caso(client, auth_headers, sample_caso_data, "<p>antes</p>")
+    resposta = client.put(
+        f"/api/caso/{caso['id']}",
+        json={"descricao": "<p><strong>depois</strong></p>"},
+        headers=auth_headers,
+    )
+    atualizado = get_success_data(resposta)
+    assert atualizado["descricao"] == "<p><strong>depois</strong></p>"
+    for campo in ("area_direito", "situacao_deferimento", "id_usuario_responsavel"):
+        assert atualizado[campo] == caso[campo]
+    historico = get_success_data(
+        client.get(f"/api/caso/{caso['id']}/historico", headers=auth_headers)
+    )["items"]
+    assert [h["acao"] for h in historico][:1] == ["edicao"]
+
+
+def test_so_a_descricao_da_orientacao_preserva_area_e_partes(client: FlaskClient, auth_headers):
+    orientacao = _criar_orientacao(client, auth_headers, "<p>antes da edição</p>")
+    resposta = client.put(
+        f"/api/orientacao_juridica/{orientacao['id']}",
+        json={"descricao": "<p>depois da edição</p>"},
+        headers=auth_headers,
+    )
+    assert resposta.status_code == 200
+    detalhe = get_success_data(
+        client.get(f"/api/orientacao_juridica/{orientacao['id']}", headers=auth_headers)
+    )
+    assert detalhe["descricao"] == "<p>depois da edição</p>"
+    assert detalhe["area_direito"] == "penal"

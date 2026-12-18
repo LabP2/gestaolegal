@@ -15,18 +15,21 @@
 		label,
 		name,
 		value = $bindable(),
-		placeholder
+		placeholder,
+		rotuloOculto = false
 	}: FieldProps<T, U> & {
 		label: string;
 		value: any;
 		placeholder?: string;
+		/** Para quando o título do card já diz o nome do campo. */
+		rotuloOculto?: boolean;
 	} = $props();
 </script>
 
 <Form.Field {form} {name}>
 	<Form.Control>
 		{#snippet children({ props })}
-			<Form.Label>{label}</Form.Label>
+			<Form.Label class={rotuloOculto ? 'sr-only' : ''}>{label}</Form.Label>
 			<EditorRico bind:value {...props} {label} {placeholder} />
 		{/snippet}
 	</Form.Control>

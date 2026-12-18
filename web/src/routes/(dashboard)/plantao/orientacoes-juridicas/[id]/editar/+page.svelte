@@ -26,6 +26,7 @@
 		<OrientacaoJuridicaForm
 			data={data.form}
 			orientacao={data.orientacao}
+			assistencias={data.assistencias}
 			orientacaoId={data.orientacao.id}
 		/>
 	{/key}

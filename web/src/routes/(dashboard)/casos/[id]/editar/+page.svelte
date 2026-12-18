@@ -29,19 +29,18 @@
 		<BotaoVoltar padrao={voltar} />
 	</div>
 
-	<div class="rounded-lg border bg-card p-6">
-		{#key data.caso.id}
-			<CasoForm
-				data={data.form}
-				casoId={data.caso.id}
-				caso={data.caso}
-				{onError}
-				isCreateMode={false}
-				podeDeferir={PAPEIS_DEFERIMENTO.includes(data.me?.urole ?? '')}
-				usuarios={data.usuarios}
-				assistidos={data.assistidos}
-				destino={voltar}
-			/>
-		{/key}
-	</div>
+	<!-- O formulário já vem em cards, na disposição do detalhe. -->
+	{#key data.caso.id}
+		<CasoForm
+			data={data.form}
+			casoId={data.caso.id}
+			caso={data.caso}
+			{onError}
+			isCreateMode={false}
+			podeDeferir={PAPEIS_DEFERIMENTO.includes(data.me?.urole ?? '')}
+			usuarios={data.usuarios}
+			assistidos={data.assistidos}
+			destino={voltar}
+		/>
+	{/key}
 </div>

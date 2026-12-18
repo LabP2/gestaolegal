@@ -105,6 +105,12 @@
 		lembreteDialogOpen = true;
 	}
 
+	// Lápis do card: mesmo PUT da tela de edição (o backend registra no histórico).
+	async function salvarDescricao(descricao: string) {
+		await api.put(`caso/${caso.id}`, { descricao });
+		await refreshAll();
+	}
+
 	async function refreshLembretes() {
 		await refreshAll();
 	}
@@ -392,14 +398,21 @@
 	{#if aba === 'caso'}
 		<div class="space-y-6">
 			<div class="grid gap-6 md:grid-cols-3">
-				<CardDescricao texto={caso.descricao} class="md:col-span-2">
-					{#if caso.justif_indeferimento}
-						<div class="rounded-md border-l-4 border-pink-700 bg-muted/50 p-3">
-							<p class="text-sm font-medium">Justificativa de Indeferimento</p>
-							<p class="text-sm break-words whitespace-pre-line">{caso.justif_indeferimento}</p>
-						</div>
-					{/if}
-				</CardDescricao>
+				<!-- Rascunho do lápis é de um registro só: trocar de registro (navegação SPA) recria o card. -->
+				{#key caso.id}
+					<CardDescricao
+						texto={caso.descricao}
+						class="md:col-span-2"
+						onSalvar={$soConsulta.disabled ? undefined : salvarDescricao}
+					>
+						{#if caso.justif_indeferimento}
+							<div class="rounded-md border-l-4 border-pink-700 bg-muted/50 p-3">
+								<p class="text-sm font-medium">Justificativa de Indeferimento</p>
+								<p class="text-sm break-words whitespace-pre-line">{caso.justif_indeferimento}</p>
+							</div>
+						{/if}
+					</CardDescricao>
+				{/key}
 
 				<CardDefinicoes titulo="Responsáveis" itens={responsaveis} />
 			</div>
