@@ -12,7 +12,7 @@ instalação e a geração conferem.
 """
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Callable
 
 from gestaolegal.models.assistido import Assistido
@@ -43,6 +43,9 @@ class Contexto:
     estagiario: User | None = None
     oabs: dict[int, tuple[str, str]] = field(default_factory=dict)  # id_usuario -> (UF, número)
     cidade_unidade: str = ""
+    # Última passagem do atendido pela fila da unidade (horário de Brasília).
+    chegada: datetime | None = None
+    saida: datetime | None = None
     hoje: date = field(default_factory=hoje_brasilia)
 
     def oab(self, usuario: User | None) -> tuple[str, str]:
@@ -139,16 +142,25 @@ DO_ATENDIDO = "do cadastro do atendido"
 DA_TRIAGEM = "da triagem do assistido"
 
 
-def identificacao(*, nome_rg: str = "num_rg", nome_cpf: str = "num_cpf") -> tuple[Campo, ...]:
-    return (
+def identificacao(
+    *, nome_rg: str = "num_rg", nome_cpf: str = "num_cpf", nome_sigla: str = "sigla_identidade",
+    uf: bool = True, documento: bool = True,
+) -> tuple[Campo, ...]:
+    """Nome, CPF e documento de identidade do assistido, com os nomes de cada modelo."""
+    campos = [
         Campo("nome_assistido", "Nome do(a) assistido(a)", origem=_nome, descricao_origem=DO_ATENDIDO, maximo=120),
         Campo(nome_cpf, "CPF", "cpf", origem=_cpf, descricao_origem=DO_ATENDIDO),
-        Campo("sigla_identidade", "Tipo do documento de identidade", padrao=lambda c: "RG",
-              sugestoes=SIGLAS_IDENTIDADE, maximo=30),
-        Campo("sigla_estado_identidade", "UF de emissão do documento", "uf", padrao=_uf_endereco,
-              ajuda="Sugestão tirada do endereço do atendido."),
-        Campo(nome_rg, "Número do documento de identidade", origem=_rg, descricao_origem=DA_TRIAGEM, maximo=30),
-    )
+    ]
+    if documento:
+        campos.append(Campo(nome_sigla, "Tipo do documento de identidade", padrao=lambda c: "RG",
+                            sugestoes=SIGLAS_IDENTIDADE, maximo=30))
+    if documento and uf:
+        campos.append(Campo("sigla_estado_identidade", "UF de emissão do documento", "uf", padrao=_uf_endereco,
+                            ajuda="Sugestão tirada do endereço do atendido."))
+    if documento:
+        campos.append(Campo(nome_rg, "Número do documento de identidade", origem=_rg,
+                            descricao_origem=DA_TRIAGEM, maximo=30))
+    return tuple(campos)
 
 
 def local_e_data(*, cidade: str = "cidade_assinatura", data: str = "data_assinatura") -> tuple[Campo, ...]:
@@ -157,6 +169,14 @@ def local_e_data(*, cidade: str = "cidade_assinatura", data: str = "data_assinat
         Campo(data, "Data da assinatura", "data", padrao=_hoje),
     )
 
+
+def _hora(qual: str) -> Origem:
+    return lambda c: getattr(c, qual).strftime("%H:%M") if getattr(c, qual) else None
+
+
+DA_FILA = "da fila de atendimento"
+TIPO_ACAO = Campo("tipo_acao", "Tipo da ação", padrao=_identificacao_processo, ajuda="Por exemplo: ação de alimentos.")
+NUM_CASO = Campo("num_caso", "Número do caso", "numero", origem=_num_caso, descricao_origem="do caso", maximo=10)
 
 PROCURACAO = TipoDocumento(
     tipo="procuracao",
@@ -177,8 +197,7 @@ PROCURACAO = TipoDocumento(
               origem=_usuario_oab("estagiario", 0), descricao_origem="da OAB do estagiário"),
         Campo("num_oab_estagiario", "Número da OAB do(a) estagiário(a)", "numero", obrigatorio=False,
               origem=_usuario_oab("estagiario", 1), descricao_origem="da OAB do estagiário", maximo=15),
-        Campo("tipo_acao", "Tipo da ação", padrao=_identificacao_processo,
-              ajuda="Por exemplo: ação de alimentos."),
+        TIPO_ACAO,
         Campo("num_acao", "Número do processo", "cnj", obrigatorio=False, origem=_numero_processo,
               descricao_origem="do processo", maximo=25,
               ajuda="Sem número, a procuração cita só o tipo da ação."),
@@ -186,7 +205,59 @@ PROCURACAO = TipoDocumento(
     ),
 )
 
-CATALOGO: dict[str, TipoDocumento] = {t.tipo: t for t in (PROCURACAO,)}
+HIPOSSUFICIENCIA = TipoDocumento(
+    tipo="declaracao_hipossuficiencia",
+    titulo="Declaração de hipossuficiência",
+    descricao="Declaração do assistido para pedir a justiça gratuita.",
+    donos=("atendido", "caso"),
+    campos=(*identificacao(uf=False), *local_e_data(cidade="cidade")),
+)
+
+VERACIDADE = TipoDocumento(
+    tipo="declaracao_veracidade",
+    titulo="Declaração de veracidade e responsabilidade",
+    descricao="Declaração de veracidade das informações prestadas pelo assistido.",
+    donos=("atendido", "caso", "processo"),
+    campos=(*identificacao(), TIPO_ACAO, NUM_CASO, *local_e_data()),
+)
+
+CIENCIA_TRABALHISTA = TipoDocumento(
+    tipo="declaracao_ciencia_trabalhista",
+    titulo="Declaração de ciência e responsabilidade trabalhista",
+    descricao="Ciência do assistido sobre custas e honorários na reclamação trabalhista.",
+    donos=("atendido", "caso"),
+    campos=(
+        *identificacao(nome_sigla="doc_identidade_assistido", nome_rg="num_identidade_assistido", uf=False),
+        NUM_CASO,
+        *local_e_data(),
+    ),
+)
+
+COMPARECIMENTO = TipoDocumento(
+    tipo="declaracao_comparecimento",
+    titulo="Declaração de comparecimento",
+    descricao="Comprova o comparecimento do atendido, com os horários da fila.",
+    donos=("atendido",),
+    campos=(
+        *identificacao(documento=False),
+        Campo("hora_inicial", "Hora de chegada", "hora", origem=_hora("chegada"), descricao_origem=DA_FILA),
+        Campo("hora_final", "Hora de saída", "hora", origem=_hora("saida"), descricao_origem=DA_FILA),
+        Campo("data_comparecimento", "Dia do comparecimento", "data",
+              origem=lambda c: c.chegada.date().isoformat() if c.chegada else None,
+              descricao_origem=DA_FILA, padrao=_hoje),
+        *local_e_data(cidade="cidade"),
+        Campo("nome_colaborador", "Nome de quem assina", origem=_usuario_nome("usuario"),
+              descricao_origem="do seu cadastro", maximo=120),
+        Campo("uf_oab", "UF da OAB de quem assina", "uf", obrigatorio=False, origem=_usuario_oab("usuario", 0),
+              descricao_origem="da sua OAB"),
+        Campo("num_oab", "Número da OAB de quem assina", "numero", obrigatorio=False,
+              origem=_usuario_oab("usuario", 1), descricao_origem="da sua OAB", maximo=15),
+    ),
+)
+
+CATALOGO: dict[str, TipoDocumento] = {
+    t.tipo: t for t in (PROCURACAO, HIPOSSUFICIENCIA, VERACIDADE, CIENCIA_TRABALHISTA, COMPARECIMENTO)
+}
 
 
 def variaveis_do_tipo(tipo: TipoDocumento) -> set[str]:

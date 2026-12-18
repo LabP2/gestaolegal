@@ -7715,3 +7715,28 @@ test('documentos: menu escolhe o caso pela busca e abre o formulário', async ({
   await expect(page.getByLabel('Nome do(a) assistido(a)')).toHaveValue('Pessoa & <Teste>');
   expect(errors).toEqual([]);
 });
+
+test('documentos: ficha do atendido oferece só as declarações que saem dele e o formulário usa hora', async ({ page }) => {
+  const declaracao = { tipo: 'declaracao_comparecimento', titulo: 'Declaração de comparecimento', descricao: '', donos: ['atendido'] };
+  const formulario = {
+    tipo: 'declaracao_comparecimento', titulo: 'Declaração de comparecimento', dono: { tipo: 'atendido', id: 11 },
+    atendidos: [{ id: 11, nome: 'Pessoa Teste' }], atendido_id: 11, processos: [], processo_id: null,
+    campos: [
+      campoDoc('nome_assistido', 'Nome do(a) assistido(a)', 'Pessoa Teste'),
+      campoDoc('hora_inicial', 'Hora de chegada', '09:05', { tipo: 'hora', origem: 'da fila de atendimento' }),
+      campoDoc('cidade', 'Local da assinatura', 'Cidade', { tipo: 'cidade', grupo: 'preencher', origem: '' }),
+    ],
+  };
+  const { errors, pedidos } = await setupDocumentos(page, { tipos: [tipoProcuracao, declaracao], formulario });
+  await page.goto('/plantao/atendidos-assistidos/11');
+  await page.getByTestId('gerar-documento').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Declaração de comparecimento']);
+  await page.getByRole('menuitem', { name: 'Declaração de comparecimento' }).click();
+  await expect(page).toHaveURL(/\/documentos\/declaracao_comparecimento\?dono=atendido:11$/);
+  expect(pedidos[0]).toBe('?tipo=declaracao_comparecimento');
+  await expect(page.getByLabel('Hora de chegada')).toHaveAttribute('type', 'time');
+  await expect(page.getByLabel('Hora de chegada')).toHaveValue('09:05');
+  await expect(page.locator('[data-campo=hora_inicial]')).toContainText('Sugerido da fila de atendimento');
+  await expect(page.getByRole('link', { name: 'Atendido #11' })).toHaveAttribute('href', '/plantao/atendidos-assistidos/11');
+  expect(errors).toEqual([]);
+});

@@ -12,6 +12,7 @@ from docx import Document
 from sqlalchemy import text
 
 from gestaolegal.database.session import get_session
+from gestaolegal.services.documentos.catalogo import CATALOGO, variaveis_do_tipo
 from gestaolegal.utils.request_context import sem_tenant
 from tests.api.conftest import (
     TENANT_DAJ,
@@ -314,3 +315,76 @@ def test_outro_npj_com_modelo_nao_ve_o_caso(client, cenario, instalar, headers_o
     assert _campos(client, headers_outro, dono).status_code == 404
     assert _gerar(client, headers_outro, dono, {}).status_code == 404
     assert _campos(client, headers_outro, f"atendido:{cenario['atendido']['id']}").status_code == 404
+
+
+# --- Todos os tipos do catálogo ---------------------------------------------------
+
+def _valor_valido(campo: dict):
+    return {
+        "cpf": cpf_novo(), "uf": "MG", "data": "2026-12-18", "hora": "09:30",
+        "lista": ["Documento A", "Documento B"],
+        "colaboradores": [{"nome": "Pessoa & Filhos", "uf_oab": "MG", "num_oab": "123"}],
+    }.get(campo["tipo"], "Texto & <livre>")
+
+
+@pytest.mark.parametrize("tipo", sorted(CATALOGO))
+def test_cada_tipo_gera_com_modelo_que_usa_todas_as_variaveis(client, auth_headers, cenario, instalar, tipo):
+    """O modelo neutro pede todas as variáveis do tipo: catálogo e render batem."""
+    tipo_doc = CATALOGO[tipo]
+    instalar(tipo, [f"{{{{ {v} }}}}" for v in sorted(variaveis_do_tipo(tipo_doc)) if v != "colaboradores"]
+             + (["{% for c in colaboradores %}{{ c.nome }} {{ c.uf_oab }} {{ c.num_oab }}{% endfor %}"]
+                if "colaboradores" in variaveis_do_tipo(tipo_doc) else []))
+    for dono_tipo in tipo_doc.donos:
+        if dono_tipo == "processo":
+            processo = get_success_data(client.post(f"/api/caso/{cenario['caso']}/processos", headers=auth_headers,
+                                                    json={"especie": "Ação", "status": True}))
+            dono = f"processo:{processo['id']}"
+        else:
+            dono = f"{dono_tipo}:{cenario['caso'] if dono_tipo == 'caso' else cenario['atendido']['id']}"
+        resposta = client.get(f"{_rota(dono)}/campos", headers=auth_headers, query_string={"tipo": tipo})
+        assert resposta.status_code == 200, resposta.get_json()
+        campos = get_success_data(resposta)["campos"]
+        valores = {c["nome"]: c["valor"] if c["valor"] not in ("", []) else _valor_valido(c) for c in campos}
+        gerado = client.post(f"{_rota(dono)}/gerar", headers=auth_headers, json={"tipo": tipo, "valores": valores})
+        assert gerado.status_code == 201, (dono, gerado.get_json())
+        arquivo = get_success_data(gerado)["arquivo"]
+        assert arquivo["nome"].startswith(tipo_doc.titulo)
+        baixado = client.get(f"{_rota(dono).removesuffix('/documentos')}/arquivos/{arquivo['id']}/download",
+                             headers=auth_headers)
+        assert "Texto & <livre>" in texto_docx(baixado.data)  # o local da assinatura, ao menos
+    # Um tipo não sai de dono que não está no catálogo dele.
+    fora = {"caso", "processo", "atendido"} - set(tipo_doc.donos)
+    for dono_tipo in fora:
+        alvo = f"{dono_tipo}:{cenario['caso'] if dono_tipo == 'caso' else cenario['atendido']['id']}"
+        if dono_tipo != "processo":
+            assert client.get(f"{_rota(alvo)}/campos", headers=auth_headers,
+                              query_string={"tipo": tipo}).status_code == 404
+
+
+def test_comparecimento_traz_horarios_da_fila_e_quem_assina(client, auth_headers, cenario, instalar):
+    instalar("declaracao_comparecimento", ["{{ hora_inicial }} às {{ hora_final }} do dia {{ data_comparecimento }}"])
+    _sql(
+        "INSERT INTO fila_atendimentos (tenant_id, unidade_id, psicologia, prioridade, data_criacao, senha, status, "
+        "id_atendido, data_saida) VALUES (1, 1, 0, 0, '2026-12-10 12:05:00', 'Z001', 1, :id, '2026-12-10 13:40:00')",
+        id=cenario["atendido"]["id"],
+    )
+    resposta = client.get(f"/api/atendido/{cenario['atendido']['id']}/documentos/campos", headers=auth_headers,
+                          query_string={"tipo": "declaracao_comparecimento"})
+    valores = _valores(resposta)
+    # A fila grava em UTC; a declaração usa o horário de Brasília.
+    assert (valores["hora_inicial"], valores["hora_final"], valores["data_comparecimento"]) == (
+        "09:05", "10:40", "2026-12-10")
+    eu = get_success_data(client.get("/api/user/me", headers=auth_headers))
+    assert valores["nome_colaborador"] == eu["nome"]
+    valores = {**valores, "cidade": "Cidade Exemplo", "hora_final": "25:00"}
+    erro = client.post(f"/api/atendido/{cenario['atendido']['id']}/documentos/gerar", headers=auth_headers,
+                       json={"tipo": "declaracao_comparecimento", "valores": valores})
+    assert erro.status_code == 400 and "hora inválida" in erro.get_json()["error"]["message"]
+
+
+def test_veracidade_pelo_atendido_sugere_o_unico_caso(client, auth_headers, cenario, instalar):
+    instalar("declaracao_veracidade", ["{{ num_caso }}"])
+    valores = _valores(client.get(f"/api/atendido/{cenario['atendido']['id']}/documentos/campos",
+                                  headers=auth_headers, query_string={"tipo": "declaracao_veracidade"}))
+    assert valores["num_caso"] == str(cenario["caso"])
+    assert valores["sigla_estado_identidade"] == "MG"

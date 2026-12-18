@@ -417,6 +417,28 @@ tiver 20 dígitos. Variável opcional não preenchida chega como texto vazio.
 `cidade_assinatura`, `data_assinatura`. O `procuracao.docx` do docsdaj
 funciona sem ajuste.
 
+**Declaração de hipossuficiência** (`declaracao_hipossuficiencia`; atendido ou
+caso): `nome_assistido`, `num_cpf`, `sigla_identidade`, `num_rg`, `cidade`,
+`data_assinatura`. Sem ajuste.
+
+**Declaração de veracidade e responsabilidade** (`declaracao_veracidade`;
+atendido, caso ou processo): `nome_assistido`, `num_cpf`, `sigla_identidade`,
+`sigla_estado_identidade`, `num_rg`, `tipo_acao`, `num_caso`,
+`cidade_assinatura`, `data_assinatura`. Sem ajuste.
+
+**Declaração de ciência e responsabilidade trabalhista**
+(`declaracao_ciencia_trabalhista`; atendido ou caso): `nome_assistido`,
+`num_cpf`, `doc_identidade_assistido`, `num_identidade_assistido`, `num_caso`,
+`cidade_assinatura`, `data_assinatura`. Sem ajuste.
+
+**Declaração de comparecimento** (`declaracao_comparecimento`; atendido):
+`nome_assistido`, `num_cpf`, `hora_inicial`, `hora_final` (`HH:MM`, sugeridas
+pela última passagem do atendido na fila da unidade), `data_comparecimento`,
+`cidade`, `data_assinatura`, `nome_colaborador`, `uf_oab`, `num_oab` (quem
+gera). Ajuste no DOCX do docsdaj: trocar `{{ format_time(hora_inicial) }}` e
+`{{ format_time(hora_final) }}` por `{{ hora_inicial }}` e `{{ hora_final }}`.
+Vale também pôr um espaço em `OAB: {{ uf_oab }}{{ num_oab }}`.
+
 ## Antivírus compartilhado
 
 Em produção/QA, suba a [stack independente antivirus](deploy/antivirus/README.md)

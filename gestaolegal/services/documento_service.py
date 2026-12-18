@@ -29,6 +29,7 @@ from gestaolegal.repositories.atendido_repository import AtendidoRepository
 from gestaolegal.repositories.caso_repository import CasoRepository
 from gestaolegal.repositories.djen_repository import DjenOabRepository
 from gestaolegal.repositories.endereco_repository import EnderecoRepository
+from gestaolegal.repositories.fila_atendimento_repository import FilaAtendimentoRepository
 from gestaolegal.repositories.processo_repository import ProcessoRepository
 from gestaolegal.repositories.user_repository import UserRepository
 from gestaolegal.services import private_file_storage
@@ -42,7 +43,7 @@ from gestaolegal.services.documentos.catalogo import (
 from gestaolegal.services.historico_service import HistoricoService
 from gestaolegal.utils.cpf import cpf_valido
 from gestaolegal.utils.request_context import RequestContext
-from gestaolegal.utils.tempo import agora_brasilia
+from gestaolegal.utils.tempo import agora_brasilia, utc_para_brasilia
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +178,10 @@ class DocumentoService:
             ctx.assistido = self.atendidos.find_assistido_by_atendido_id(atendido_id)
             if ctx.atendido.endereco_id:
                 ctx.endereco = EnderecoRepository().find_by_id(ctx.atendido.endereco_id)
+            fila = FilaAtendimentoRepository().ultima_do_atendido(atendido_id, RequestContext.get_unidade_ativa())
+            if fila:
+                ctx.chegada = utc_para_brasilia(fila.data_criacao)
+                ctx.saida = utc_para_brasilia(fila.data_saida) if fila.data_saida else None
 
         if ctx.caso:
             ctx.orientador = self.usuarios.find_by_id(ctx.caso.id_orientador) if ctx.caso.id_orientador else None

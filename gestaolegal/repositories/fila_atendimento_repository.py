@@ -29,6 +29,18 @@ class FilaAtendimentoRepository(BaseRepository):
         result = self.session.execute(stmt).one_or_none()
         return from_dict(FilaAtendimento, dict(result._mapping)) if result else None
 
+    def ultima_do_atendido(self, id_atendido: int, unidade_id: int) -> FilaAtendimento | None:
+        """Passagem mais recente do atendido pela fila da unidade."""
+        stmt = self.escopo(
+            select(fila_atendimentos).where(
+                fila_atendimentos.c.id_atendido == id_atendido,
+                fila_atendimentos.c.unidade_id == unidade_id,
+            ),
+            fila_atendimentos,
+        ).order_by(fila_atendimentos.c.data_criacao.desc(), fila_atendimentos.c.id.desc()).limit(1)
+        result = self.session.execute(stmt).first()
+        return from_dict(FilaAtendimento, dict(result._mapping)) if result else None
+
     def count_by_prioridade_no_periodo(
         self,
         prioridade: int,
