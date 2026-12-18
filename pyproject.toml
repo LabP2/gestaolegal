@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gestaolegal"
-version = "3.5.526"
+version = "3.5.525"
 description = "Sistema de Gestão Legal"
 requires-python = ">=3.11"
 dependencies = [
@@ -24,6 +24,8 @@ dependencies = [
     "nh3>=0.2.17",
     "scikit-learn>=1.5,<2",
     "olefile==0.47",
+    "openpyxl>=3.1.5",
+    "fpdf2>=2.9.0",
 ]
 
 [tool.setuptools]

@@ -1,6 +1,7 @@
+from collections.abc import Iterator
 from datetime import datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from gestaolegal.database.tables import (
@@ -10,6 +11,7 @@ from gestaolegal.database.tables import (
     atendidos,
     casos,
     casos_atendidos,
+    processos,
     dias_marcados_plantao,
     plantao,
     orientacao_juridica,
@@ -20,6 +22,12 @@ from gestaolegal.database.tables import (
 )
 from gestaolegal.models.caso import SITUACOES_EM_ANDAMENTO
 from gestaolegal.repositories.repository import BaseRepository, filtro_unidade
+
+
+# Caracteres do começo da descrição lidos com cada caso (onde fica a marca do caso importado).
+CORTE_DESCRICAO = 400
+# Descrições completas lidas por vez: o campo aceita até 16 MB.
+LOTE_DESCRICOES = 20
 
 
 class RelatorioRepository(BaseRepository):
@@ -121,6 +129,81 @@ class RelatorioRepository(BaseRepository):
             {"area_direito": row.area_direito, "quantidade": row.quantidade}
             for row in results
         ]
+
+    def casos_relacao(
+        self,
+        inicio: datetime,
+        fim: datetime,
+        areas: list[str] | None,
+        unidade_id: int | list[int],
+    ) -> tuple[list[dict], list[dict], list[dict]]:
+        """Casos do período, com assistidos e processos em duas consultas a mais (sem N+1)."""
+
+        def filtrados(*colunas):
+            stmt = (
+                select(*colunas)
+                .where(casos.c.status.is_(True))
+                .where(casos.c.data_criacao >= inicio)
+                .where(casos.c.data_criacao < fim)
+                .where(filtro_unidade(casos.c.unidade_id, unidade_id))
+            )
+            if areas:
+                stmt = stmt.where(casos.c.area_direito.in_(areas))
+            return self.escopo(stmt, casos)
+
+        orientador = usuarios.alias("orientador")
+        estagiario = usuarios.alias("estagiario")
+        stmt = (
+            filtrados(
+                casos.c.id,
+                func.substr(casos.c.descricao, 1, CORTE_DESCRICAO).label("inicio_descricao"),
+                casos.c.situacao_deferimento,
+                unidades.c.nome.label("unidade"),
+                orientador.c.nome.label("orientador"),
+                estagiario.c.nome.label("estagiario"),
+            )
+            .join(unidades, and_(unidades.c.id == casos.c.unidade_id, self.no_tenant(unidades)))
+            .outerjoin(
+                orientador,
+                and_(orientador.c.id == casos.c.id_orientador, self.no_tenant(orientador)),
+            )
+            .outerjoin(
+                estagiario,
+                and_(estagiario.c.id == casos.c.id_estagiario, self.no_tenant(estagiario)),
+            )
+            .order_by(casos.c.id.asc())
+        )
+        ids = filtrados(casos.c.id)
+        assistidos = self.escopo(
+            select(casos_atendidos.c.id_caso, atendidos.c.nome)
+            .join(atendidos, atendidos.c.id == casos_atendidos.c.id_atendido)
+            .where(casos_atendidos.c.id_caso.in_(ids))
+            .order_by(atendidos.c.nome.asc()),
+            casos_atendidos,
+            atendidos,
+        )
+        vinculados = self.escopo(
+            select(processos.c.id_caso, processos.c.numero)
+            .where(processos.c.id_caso.in_(ids))
+            .where(processos.c.status.is_(True))
+            .order_by(processos.c.numero.asc()),
+            processos,
+        )
+        return tuple(
+            [dict(row) for row in self.session.execute(q).mappings().all()]
+            for q in (stmt, assistidos, vinculados)
+        )
+
+    def descricoes(self, ids: list[int]) -> Iterator[tuple[int, str]]:
+        """Descrição completa dos casos `ids`, em lotes pequenos para limitar a memória."""
+        for i in range(0, len(ids), LOTE_DESCRICOES):
+            stmt = self.escopo(
+                select(casos.c.id, casos.c.descricao).where(
+                    casos.c.id.in_(ids[i : i + LOTE_DESCRICOES])
+                ),
+                casos,
+            )
+            yield from self.session.execute(stmt).tuples()
 
     # --- dashboard --------------------------------------------------------------
 

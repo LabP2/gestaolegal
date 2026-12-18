@@ -599,6 +599,7 @@ ROTAS: dict[tuple[str, str], Rota] = {
     ("GET", "/api/relatorio/casos-cadastrados"): Rota("colecao", query=PERIODO),
     ("GET", "/api/relatorio/casos-por-status"): Rota("colecao", query=PERIODO),
     ("GET", "/api/relatorio/casos-por-orientacao"): Rota("colecao", query=PERIODO),
+    ("GET", "/api/relatorio/casos-relacao"): Rota("colecao", query=PERIODO),
     ("GET", "/api/relatorio/horarios"): Rota("colecao", query=PERIODO),
     ("GET", "/api/relatorio/dashboard"): Rota("colecao", query=PERIODO),
     ("GET", "/api/relatorio/indicadores/serie"): Rota(
