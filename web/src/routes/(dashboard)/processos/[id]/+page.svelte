@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import Abas from '#lib/components/abas.svelte';
 	import ArquivosDoDono from '#lib/components/arquivos/arquivos-do-dono.svelte';
+	import GerarDocumento from '#lib/components/gerar-documento.svelte';
 	const abaArquivos = $derived(page.url.searchParams.get('aba') === 'arquivos');
 
 	import { siglaNpj } from '#lib/utils/npj.ts';
@@ -166,6 +167,7 @@
 			</div>
 			<div class="flex flex-wrap gap-2">
 				<BotaoVoltar padrao={voltarPadrao} />
+				<GerarDocumento dono="processo" id={processo.id} urole={me.urole} />
 				{#if semCaso && processo.status && PROCESSO_PAPEIS_SEM_CASO.includes(me.urole)}
 					<VincularProcessoCaso processoId={processo.id} />
 				{/if}

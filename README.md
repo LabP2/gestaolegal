@@ -371,6 +371,162 @@ docker compose -f docker-compose.dev.yml up -d --build djen-worker
 
 ---
 
+## Modelos de documento
+
+O menu **Documentos** e o botão **Gerar documento** das fichas de caso,
+processo e atendido preenchem um modelo DOCX com os dados do cadastro
+(docxtpl, em sandbox e com autoescape). O documento gerado é sempre anexado
+ao registro de origem, na aba Arquivos, e o histórico do caso registra o tipo e
+o sha256 do modelo usado. Editar um campo no formulário vale só para aquele
+documento: o cadastro não muda.
+
+Os modelos não ficam no repositório. Cada NPJ tem os seus no volume privado,
+em `PRIVATE_FILES_ROOT/<tenant_id>/modelos/<tipo>.docx`, e um tipo só aparece
+para o NPJ que tiver o arquivo instalado. O catálogo (tipos, campos e
+variáveis) está em `gestaolegal/services/documentos/catalogo.py`.
+
+### Instalar ou atualizar um modelo
+
+No contêiner da API (precisa do volume e do ClamAV):
+
+```bash
+docker compose exec api uv run python scripts/instalar_modelo.py \
+  --tenant <slug> --tipo procuracao /caminho/procuracao.docx --so-validar
+docker compose exec api uv run python scripts/instalar_modelo.py \
+  --tenant <slug> --tipo procuracao /caminho/procuracao.docx
+```
+
+O script recusa o arquivo se ele não for um DOCX válido, se tiver macro, se o
+antivírus não o liberar, se pedir uma variável que o catálogo do tipo não
+tem ou se não puder ser preenchido no sandbox. A versão anterior fica ao lado,
+como `<tipo>.<sha256 curto>.anterior.docx`, e o script imprime o sha256 da
+nova. `--so-validar` faz as mesmas checagens sem instalar.
+
+Linguagem aceita nos modelos: variáveis, `{% if %}`, `{% for %}`, as tags do
+docxtpl (`{%p %}`, `{%tr %}`...), métodos de texto como `.upper()`, os filtros
+`capitalize`, `count`, `default`/`d`, `escape`/`e`, `first`, `int`, `join`,
+`last`, `length`, `lower`, `replace`, `string`, `title`, `trim` e `upper`, e o
+global `range`. Fica de fora o que desliga o escape (`safe`, `tojson`,
+`xmlattr`, `{% autoescape false %}`); o modelo que usar é recusado. Abrir e
+preencher rodam num processo filho com limite de 20 s, 15 s de CPU, 1 GiB de
+memória e 50 MiB de saída, dois por processo da API (com os 4 workers do
+gunicorn, até 8 na API); o modelo instalado tem até 10 MiB. O filho roda como
+`nobody` quando a API roda como root, morre junto com o worker
+(`PR_SET_PDEATHSIG`), tem prazo de relógio próprio e não pode criar processos;
+pastas `gl-modelo-*` esquecidas por um worker morto, com mais de 10 minutos,
+saem numa faxina que roda na primeira geração do processo e depois no máximo
+uma vez por minuto. O XML que o modelo produz é conferido sem reparo
+antes de o docxtpl reabri-lo com `recover=True`. Os limites estão em
+`gestaolegal/services/documentos/render.py`.
+
+### Variáveis por tipo
+
+Texto fixo do NPJ (nome, rodapé, logos, lista de advogados) fica no próprio
+DOCX. Datas chegam por extenso ("18 de dezembro de 2026"), CPF como
+`000.000.000-00` e número de processo no padrão CNJ quando tiver 20 dígitos.
+O número da OAB chega como `123.456`, venha do cadastro ou da digitação (número
+digitado só com dígitos ganha a mesma máscara; com letra, como `12345-E`, passa
+como veio), e a UF em variável própria: o modelo põe o espaço entre as duas, como
+em `{{ uf_oab }} {{ num_oab }}`, para sair `MG 123.456`. Variável opcional não preenchida chega como texto vazio.
+O local da assinatura vem sugerido pela cidade da unidade ativa (campo
+"Cidade" na tela de unidades); sem ela, o navegador sugere o último local
+usado. Quem gera pode trocar o texto antes de gerar.
+
+**Procuração** (`procuracao`; sai de caso ou processo): `nome_assistido`,
+`num_cpf`, `sigla_identidade`, `sigla_estado_identidade`, `num_rg`,
+`nome_orientador`, `uf_oab_orientador`, `num_oab_orientador`,
+`nome_estagiario`, `uf_oab_estagiario`, `num_oab_estagiario`, `tipo_acao`,
+`num_acao` (opcional; o modelo escolhe o texto com `{%p if num_acao %}`),
+`cidade_assinatura`, `data_assinatura`. O `procuracao.docx` do docsdaj
+funciona sem ajuste.
+
+**Declaração de hipossuficiência** (`declaracao_hipossuficiencia`; atendido ou
+caso): `nome_assistido`, `num_cpf`, `sigla_identidade`, `num_rg`, `cidade`,
+`data_assinatura`. Sem ajuste.
+
+**Declaração de veracidade e responsabilidade** (`declaracao_veracidade`;
+atendido, caso ou processo): `nome_assistido`, `num_cpf`, `sigla_identidade`,
+`sigla_estado_identidade`, `num_rg`, `tipo_acao`, `num_caso`,
+`cidade_assinatura`, `data_assinatura`. Sem ajuste.
+
+**Declaração de ciência e responsabilidade trabalhista**
+(`declaracao_ciencia_trabalhista`; atendido ou caso): `nome_assistido`,
+`num_cpf`, `doc_identidade_assistido`, `num_identidade_assistido`, `num_caso`,
+`cidade_assinatura`, `data_assinatura`. Sem ajuste.
+
+**Declaração de comparecimento** (`declaracao_comparecimento`; atendido):
+`nome_assistido`, `num_cpf`, `hora_inicial`, `hora_final` (`HH:MM`, sugeridas
+pela última passagem do atendido na fila da unidade), `data_comparecimento`,
+`cidade`, `data_assinatura`, `nome_colaborador`, `uf_oab`, `num_oab` (quem
+gera). Ajuste no DOCX do docsdaj: trocar `{{ format_time(hora_inicial) }}` e
+`{{ format_time(hora_final) }}` por `{{ hora_inicial }}` e `{{ hora_final }}`.
+Pôr também um espaço em `OAB: {{ uf_oab }}{{ num_oab }}`, para sair `MG 123.456`.
+
+**Substabelecimento** (`substabelecimento`; processo ou caso) e **Petição de
+juntada de substabelecimento** (`peticao_juntada_substabelecimento`; processo
+ou caso): `nome_patrono_atual`, `patrono_estadooab`, `patrono_numoab` (o
+orientador do caso), `colaboradores` (lista; cada item tem `nome`, `uf_oab` e
+`num_oab`, escolhidos entre as pessoas da unidade com OAB ou digitados),
+`nome_assistido`, `num_cpf`, `tipo_acao`, `num_autos`; o substabelecimento
+usa `cidade_assinatura` e `data_assinatura`, a petição usa `juizo_competente`
+(sugerido pela vara do processo), `cidade` e `data`. Ajuste nos dois DOCX do
+docsdaj: `colaborador.name.full()` vira `colaborador.nome`,
+`colaborador.estadooab` vira `colaborador.uf_oab` e `colaborador.numoab` vira
+`colaborador.num_oab`. Sem o ajuste, o script de instalação recusa o modelo.
+Cada colaborador traz também `colaborador.oab`, já no formato `MG 123.456`
+(UF, espaço, número); o mais simples é trocar `{{ colaborador.estadooab }}{{
+colaborador.numoab }}` do docsdaj por `{{ colaborador.oab }}`. Sem isso, os dois
+campos colados saem como `MG123.456`.
+
+**Recibo de documentos** (`recibo_documentos`; atendido ou caso):
+`nome_recebedor`, `num_cpf_recebedor`, `num_rg_recebedor` (quem gera),
+`nome_entregador`, `num_cpf_entregador`, `num_rg_entregador` (o atendido),
+`num_caso`, a lista de documentos, `cidade`, `data_assinatura`. A lista chega
+como `doc_1` a `doc_10` e `decisao`, `decisao2`..`decisao9` (verdadeiro quando
+há documento depois do k-ésimo), como os `{%p if %}` aninhados do docsdaj
+esperam. Sem ajuste.
+
+**Pedido de isenção de custas cartorárias** (`pedido_isencao_custas`;
+atendido ou caso): `enderecamento_cartorio`, `nome_assistido`,
+`num_cpf_assistido`, `sigla_identidade`, `sigla_estado_identidade`,
+`num_rg_assistido`, `nacionalidade_assistido`, `estado_civil_assistido`,
+`profissao_assistido`, `filiacao_assistido`, endereço (`logradouro`,
+`num_residencial`, `complemento`, `bairro`, `cidade`, `sigla_estado`, `cep`),
+`telefone_assistido`, `telefone_assistido2`, `email_assistido`, a lista de
+documentos (como no recibo) e `data`. Ajuste no DOCX do docsdaj: corrigir a
+grafia de `estado_civil_assitido` e `email_assitido` para
+`estado_civil_assistido` e `email_assistido`.
+
+**Requerimento de desarquivamento** (`requerimento_desarquivamento`; caso):
+identificação completa, endereço com `cidade_assistido`, `num_caso`,
+`razoes_desarquivamento`, `data_arquivamento`, `motivos_arquivamento`,
+`num_acao` e `decisao` (verdadeiro quando há número de processo),
+`cidade_assinatura`, `data_assinatura`. Sem ajuste.
+
+Pontos a ajustar nos DOCX do docsdaj, vistos no ensaio de 18/12/2026 com os
+modelos abertos no LibreOffice Writer (o código não muda nada disso):
+
+- **Substabelecimento** e **Petição de juntada de substabelecimento**: a UF e o
+  número da OAB de cada substabelecido saem colados (`MG234.567`), porque o
+  DOCX junta os dois campos sem espaço. Trocar
+  `{{ colaborador.uf_oab }}{{ colaborador.num_oab }}` (no original do docsdaj,
+  `{{ colaborador.estadooab.upper() }}{{ colaborador.numoab }}`) por
+  `{{ colaborador.oab }}`, que já vem como `MG 234.567`, ou pôr um espaço entre
+  os dois campos. Nos dois modelos.
+- **Procuração**: com a OAB do estagiário em branco (é opcional), o texto fixo
+  do modelo deixa `OAB -E` solto. Envolver o trecho em
+  `{% if num_oab_estagiario %}…{% endif %}`.
+- **Recibo de documentos**: com 10 itens, a segunda página sai só com cabeçalho
+  e rodapé. Rever as quebras e o espaçamento depois da lista.
+- **Pedido de isenção de custas**: com 3 itens na lista, a linha do RG da
+  assinatura vai sozinha para a segunda página. Manter o bloco da assinatura
+  junto (propriedade "manter com o próximo" nos parágrafos).
+
+A `declaracao-de-ciencia-e-comparecimento.yml` do docsdaj aponta para um DOCX
+que não existe e ficou fora do catálogo; o DOCX
+`declaracao-de-veracidade-...-e-de-comparecimento.docx` não tem entrevista e
+também ficou fora.
+
 ## Antivírus compartilhado
 
 Em produção/QA, suba a [stack independente antivirus](deploy/antivirus/README.md)
@@ -431,6 +587,8 @@ Contribuições são bem-vindas! Por favor:
 ## Licença
 
 Este projeto está licenciado sob os termos especificados no arquivo [LICENSE](LICENSE).
+
+Componentes de terceiros com aviso próprio (docxtpl, LGPL-2.1-only; fontes): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 

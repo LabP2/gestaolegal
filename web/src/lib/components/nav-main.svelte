@@ -19,6 +19,14 @@
 			}[];
 		}[];
 	} = $props();
+
+	// No celular o menu é um painel por cima da página: escolher um destino o fecha.
+	const sidebar = Sidebar.useSidebar();
+	// Compõe com o onclick que o botão do menu (tooltip) já passa nas props.
+	const fecharNoCelular = (props: Record<string, unknown>) => (e: MouseEvent) => {
+		(props.onclick as ((e: MouseEvent) => void) | undefined)?.(e);
+		if (sidebar.isMobile) sidebar.setOpenMobile(false);
+	};
 </script>
 
 <Sidebar.Group>
@@ -48,7 +56,7 @@
 										<Sidebar.MenuSubItem>
 											<Sidebar.MenuSubButton>
 												{#snippet child({ props })}
-													<a href={subItem.url} {...props}>
+													<a href={subItem.url} {...props} onclick={fecharNoCelular(props)}>
 														<span>{subItem.title}</span>
 													</a>
 												{/snippet}
@@ -64,7 +72,7 @@
 				<Sidebar.MenuItem>
 					<Sidebar.MenuButton tooltipContent={item.title}>
 						{#snippet child({ props })}
-							<a href={item.url} {...props}>
+							<a href={item.url} {...props} onclick={fecharNoCelular(props)}>
 								{#if item.icon}
 									<item.icon />
 								{/if}

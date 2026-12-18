@@ -36,6 +36,7 @@
 	import { ApiException, CASO_PAPEIS_ANEXAM, CASO_PAPEIS_GEREM_ANEXOS } from '#lib/types/index.ts';
 	import LembreteDialog from '#lib/components/lembrete-dialog.svelte';
 	import ArquivosCaso from '#lib/components/arquivos/navegador-arquivos.svelte';
+	import GerarDocumento from '#lib/components/gerar-documento.svelte';
 	import type { Lembrete } from '#lib/types/index.ts';
 	import { goto, refreshAll } from '$app/navigation';
 	import { onMount } from 'svelte';
@@ -376,6 +377,7 @@
 		{/snippet}
 		{#snippet acoes()}
 			<BotaoVoltar padrao="/casos" />
+			{#if data.me}<GerarDocumento dono="caso" id={caso.id} urole={data.me.urole} />{/if}
 			<Button href="/casos/{caso.id}/editar{sufixoAba(aba)}" {...$soConsulta}>
 				<Edit class="mr-2 h-4 w-4" />
 				Editar

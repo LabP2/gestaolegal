@@ -24,6 +24,7 @@
 	let emEdicao = $state<Unidade | null>(null);
 	let nome = $state('');
 	let sigla = $state('');
+	let cidade = $state('');
 	let ativa = $state(true);
 	let salvando = $state(false);
 	let reativando = $state<number | null>(null);
@@ -32,6 +33,7 @@
 		emEdicao = null;
 		nome = '';
 		sigla = '';
+		cidade = '';
 		ativa = true;
 		open = true;
 	}
@@ -40,6 +42,7 @@
 		emEdicao = unidade;
 		nome = unidade.nome;
 		sigla = unidade.sigla;
+		cidade = unidade.cidade ?? '';
 		ativa = unidade.ativa;
 		open = true;
 	}
@@ -70,7 +73,7 @@
 
 		salvando = true;
 		try {
-			const payload = { nome: nome.trim(), sigla: sigla.trim(), ativa };
+			const payload = { nome: nome.trim(), sigla: sigla.trim(), cidade: cidade.trim(), ativa };
 			if (emEdicao) {
 				await api.put(`unidades/${emEdicao.id}`, payload);
 				toast.success('Unidade atualizada');
@@ -179,6 +182,13 @@
 			<div class="space-y-1">
 				<Label for="unidade-sigla">Sigla</Label>
 				<Input id="unidade-sigla" bind:value={sigla} placeholder="SEDE" />
+			</div>
+			<div class="space-y-1">
+				<Label for="unidade-cidade">Cidade</Label>
+				<Input id="unidade-cidade" bind:value={cidade} maxlength={100} />
+				<p class="text-xs text-muted-foreground">
+					Sugerida como local da assinatura nos documentos gerados nesta unidade.
+				</p>
 			</div>
 			<label class="flex cursor-pointer items-center gap-2">
 				<Checkbox bind:checked={ativa} />

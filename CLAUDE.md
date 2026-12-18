@@ -17,7 +17,7 @@ legados ficam como estão.
 - `make verify` é o portão do CI na sua máquina (`tests/` inteiro, não só
   `tests/api/`). Pré-requisito do `[ci-local]`, abaixo.
 - Durante o trabalho, `make verify-<módulo>` (djen, partes, processos, casos,
-  atendidos, plantao, arquivos, relatorios, usuarios, nucleo): lint e
+  atendidos, plantao, arquivos, documentos, relatorios, usuarios, nucleo): lint e
   typecheck do front inteiros, pytest e Playwright só do módulo.
   `make verify-alterados` escolhe os módulos pelo diff contra a master e cai
   no completo (`make verify` + Playwright inteiro) se tocar código
@@ -129,7 +129,8 @@ imagens rodam sempre. Mecânica em `.github/workflows/build_image.yml`.
   Belo Horizonte um registro de outra unidade.
 - Uploads vão para o volume privado `PRIVATE_FILES_ROOT` (padrão
   `/data/gestaolegal/uploads`), em `<tenant_id>/<categoria>`, com as categorias
-  `casos`, `eventos`, `processos`, `orientacoes`, `atendidos` e `arquivos`. Sem tenant no contexto, nada é lido nem
+  `casos`, `eventos`, `processos`, `orientacoes`, `atendidos`, `arquivos` e
+  `modelos` (modelos DOCX de documento, instalados por `scripts/instalar_modelo.py`). Sem tenant no contexto, nada é lido nem
   gravado, e o layout antigo sem tenant não é lido (`scripts/mover_arquivos_tenant.py`
   move os anexos antigos para `1/`).
   A raiz é validada na subida do app: se estiver dentro de `app.static_folder`

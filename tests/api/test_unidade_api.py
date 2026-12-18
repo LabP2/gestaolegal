@@ -212,3 +212,19 @@ def test_reativar_por_put_devolve_a_unidade_ao_seletor(
     )
 
     assert "URE" in siglas_do_seletor()
+
+
+def test_cidade_da_unidade_criar_editar_e_limpar(
+    client: FlaskClient, auth_headers: dict[str, str], unidades: None
+):
+    criada = get_success_data(client.post(
+        "/api/unidades/", headers=auth_headers,
+        json={"nome": "Unidade com cidade", "sigla": "UCC", "cidade": "  Cidade   Exemplo "}))
+    assert criada["cidade"] == "Cidade Exemplo"
+    rota = f"/api/unidades/{criada['id']}"
+    # Editar outro campo não apaga a cidade.
+    assert get_success_data(client.put(rota, headers=auth_headers, json={"nome": "Unidade com cidade 2"}))[
+        "cidade"] == "Cidade Exemplo"
+    assert get_success_data(client.put(rota, headers=auth_headers, json={"cidade": ""}))["cidade"] is None
+    resposta = client.put(rota, headers=auth_headers, json={"cidade": "x" * 101})
+    assert resposta.status_code == 400

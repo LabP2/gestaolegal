@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import Abas from '#lib/components/abas.svelte';
 	import ArquivosDoDono from '#lib/components/arquivos/arquivos-do-dono.svelte';
+	import GerarDocumento from '#lib/components/gerar-documento.svelte';
 	const abaArquivos = $derived(page.url.searchParams.get('aba') === 'arquivos');
 
 	import { soConsulta } from '#lib/stores/unidade.ts';
@@ -171,6 +172,9 @@
 					</div>
 					<div class="flex flex-wrap gap-2 lg:justify-end">
 						<BotaoVoltar padrao="/plantao/atendidos-assistidos" />
+						{#if data.me}
+							<GerarDocumento dono="atendido" id={atendido.id} urole={data.me.urole} />
+						{/if}
 						<Button variant="default" onclick={() => (senhaModalOpen = true)} {...$soConsulta}>
 							<ListPlus class="mr-2 h-4 w-4" />
 							Incluir na Fila de Atendimento

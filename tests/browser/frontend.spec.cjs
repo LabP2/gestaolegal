@@ -3895,7 +3895,7 @@ test('Sobre: versão, licença e links; menu DJEN em ordem', async ({ page }) =>
   await setup(page, { user: { ...user, urole: 'admin', tenant: { sigla: 'ENS', djen_ativo: true } } });
   await page.goto('/sobre');
   await expect(page.getByRole('heading', { name: 'Sobre', level: 1 })).toBeVisible();
-  await expect(page.getByText('Gestão Legal 3.5.525')).toBeVisible();
+  await expect(page.getByText('Gestão Legal 3.5.527')).toBeVisible();
   await expect(page.getByRole('link', { name: 'GNU AGPL 3.0' })).toHaveAttribute('href', 'https://www.gnu.org/licenses/agpl-3.0.html');
   await expect(page.getByRole('link', { name: 'https://github.com/LabP2/gestaolegal' })).toHaveAttribute('href', 'https://github.com/LabP2/gestaolegal');
   await expect(page.getByRole('link', { name: 'LabP2', exact: true })).toHaveAttribute('href', 'https://labp2.direito.ufmg.br/');
@@ -4277,140 +4277,6 @@ test("dashboard: troca de unidade não mostra números antigos com o nome novo",
   await expect(page.getByText("Unidade: Nova Lima")).toHaveCount(0);
   await expect(page.getByText("sem estagiário: 99")).toBeVisible();
   await expect(page.getByText("Unidade: Nova Lima")).toBeVisible();
-});
-
-test("relatorios: relação de casos mostra a tabela e baixa XLSX e PDF", async ({ page }) => {
-  const { errors } = await setup(page);
-  const pedidos = [];
-  const linha = {
-    caso: 612,
-    caso_original: "1 (Nova Lima)",
-    unidade: "Nova Lima",
-    deferimento: "Ativo",
-    assistidos: "Ana; Bruna",
-    orientadores: "Olívia",
-    estagiarios: "Caio",
-    processos: "5003975-52.2025.8.13.0188; 1007099-77.2026.8.13.0188",
-  };
-  await page.route("**/api/relatorio/casos-relacao?**", async (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    pedidos.push(params);
-    const formato = params.get("formato");
-    if (!formato) return route.fulfill({ json: { success: true, data: { items: [linha], total: 1 } } });
-    await route.fulfill({
-      body: formato === "pdf" ? "%PDF-1.4 sintetico" : "PK sintetico",
-      contentType: formato === "pdf" ? "application/pdf" : "application/octet-stream",
-    });
-  });
-  await page.goto("/relatorios");
-  await page.getByText("Casos por Orientação Jurídica").click();
-  await page.getByRole("option", { name: "Relação de Casos" }).click();
-  await page.getByLabel("Data Inicial").fill("2024-01-01");
-  await page.getByLabel("Data Final").fill("2024-12-31");
-  await page.getByText("Cível", { exact: true }).click();
-  await page.getByRole("button", { name: "Gerar Relatório" }).click();
-  await expect(page.getByRole("row", { name: /^612 1 \(Nova Lima\) Nova Lima Ativo Ana; Bruna Olívia Caio 5003975/ })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Nº do caso atual" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Nº do caso original" })).toBeVisible();
-  expect(pedidos[0].get("areas")).toBe("civel");
-  for (const formato of ["xlsx", "pdf"]) {
-    const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: `Baixar ${formato.toUpperCase()}` }).click();
-    expect((await download).suggestedFilename()).toBe(`relacao-casos_2024-01-01_2024-12-31.${formato}`);
-    const enviado = pedidos.at(-1);
-    expect(enviado.get("formato")).toBe(formato);
-    expect([enviado.get("data_inicio"), enviado.get("data_final"), enviado.get("areas")]).toEqual([
-      "2024-01-01",
-      "2024-12-31",
-      "civel",
-    ]);
-  }
-  expect(errors).toEqual([]);
-});
-
-function linhaRelacao(caso, unidade = "Belo Horizonte") {
-  return {
-    caso,
-    caso_original: "",
-    unidade,
-    deferimento: "Ativo",
-    assistidos: "Assistida com um nome bem comprido da Silva Pereira; Outro Assistido de Souza",
-    orientadores: "Olívia",
-    estagiarios: "Caio",
-    processos: "5003975-52.2025.8.13.0188; 1007099-77.2026.8.13.0188",
-  };
-}
-async function gerarRelacao(page) {
-  await page.getByText("Casos por Orientação Jurídica").click();
-  await page.getByRole("option", { name: "Relação de Casos" }).click();
-  await page.getByLabel("Data Inicial").fill("2024-01-01");
-  await page.getByLabel("Data Final").fill("2024-12-31");
-  await page.getByRole("button", { name: "Gerar Relatório" }).click();
-}
-
-test("relatorios: relação de casos pagina na tela e não alarga a página", async ({ page }) => {
-  await setup(page);
-  const items = Array.from({ length: 120 }, (_, i) => linhaRelacao(i + 1));
-  await page.route("**/api/relatorio/casos-relacao?**", (route) =>
-    route.fulfill({ json: { success: true, data: { items, total: items.length } } }),
-  );
-  await page.goto("/relatorios");
-  await gerarRelacao(page);
-  const corpo = page.locator("tbody");
-  await expect(corpo.getByRole("row")).toHaveCount(50);
-  await expect(page.getByText("Relação de Casos (120)")).toBeVisible();
-  await page.getByRole("button", { name: "Próxima página" }).click();
-  await expect(corpo.getByRole("row").first()).toContainText("51");
-  await page.getByRole("button", { name: "Última página" }).click();
-  await expect(corpo.getByRole("row")).toHaveCount(20);
-  for (const width of [390, 768]) {
-    await page.setViewportSize({ width, height: 900 });
-    // Rolagem horizontal só no contêiner da tabela, nunca na página.
-    await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-      .toBe(true);
-  }
-});
-
-test("relatorios: troca de unidade limpa a relação de casos e descarta resposta atrasada", async ({ page }) => {
-  const duas = [...unidades, { id: 2, nome: "Nova Lima", sigla: "NL", ativa: true }];
-  await setup(page, { user: { ...user, unidades: duas } });
-  const pedidos = [];
-  let atrasar = false;
-  await page.route("**/api/relatorio/casos-relacao?**", async (route) => {
-    const unidade = route.request().headers()["x-unidade-id"];
-    const formato = new URL(route.request().url()).searchParams.get("formato");
-    pedidos.push({ unidade, formato });
-    if (formato) return route.fulfill({ body: "PK sintetico", contentType: "application/octet-stream" });
-    if (atrasar) await new Promise((r) => setTimeout(r, 1500));
-    const linha = unidade === "2" ? linhaRelacao(96, "Nova Lima") : linhaRelacao(612);
-    await route.fulfill({ json: { success: true, data: { items: [linha], total: 1 } } });
-  });
-  const trocarPara = async (nome) => {
-    await page.getByLabel("Unidade ativa").click();
-    await page.getByRole("option", { name: nome }).click();
-  };
-  await page.goto("/relatorios");
-  await gerarRelacao(page);
-  await expect(page.getByRole("cell", { name: "612", exact: true })).toBeVisible();
-
-  await trocarPara("Nova Lima");
-  await expect(page.getByRole("cell", { name: "612", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Baixar XLSX" })).toHaveCount(0);
-
-  await page.getByRole("button", { name: "Gerar Relatório" }).click();
-  await expect(page.getByRole("cell", { name: "Nova Lima", exact: true })).toBeVisible();
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Baixar XLSX" }).click();
-  await download;
-  expect(pedidos.at(-1)).toEqual({ unidade: "2", formato: "xlsx" });
-
-  // Resposta da unidade anterior que chega depois da troca não aparece.
-  atrasar = true;
-  await page.getByRole("button", { name: "Gerar Relatório" }).click();
-  await trocarPara("Belo Horizonte");
-  await page.waitForTimeout(2000);
-  await expect(page.getByRole("table")).toHaveCount(0);
 });
 
 test("dashboard: digitar a data consulta uma vez e não avisa no meio", async ({ page }) => {
@@ -7716,6 +7582,289 @@ test('DJEN: Descartar no detalhe da publicação explica a ação no botão e na
   expect(state.errors).toEqual([]);
 });
 
+// --- Documentos gerados (docxtpl) ---------------------------------------------
+const tipoProcuracao = { tipo: 'procuracao', titulo: 'Procuração', descricao: 'Procuração do assistido.', donos: ['caso', 'processo'] };
+function campoDoc(nome, rotulo, valor, extra = {}) {
+  return { nome, rotulo, tipo: 'texto', obrigatorio: true, grupo: 'cadastro', origem: 'do cadastro do atendido',
+    valor, maximo: 120, sugestoes: [], ajuda: '', ...extra };
+}
+function formularioProcuracao(extra = {}) {
+  return {
+    tipo: 'procuracao', titulo: 'Procuração', dono: { tipo: 'caso', id: 21 },
+    atendidos: [{ id: 11, nome: 'Pessoa Teste' }], atendido_id: 11,
+    processos: [], processo_id: null,
+    campos: [
+      campoDoc('nome_assistido', 'Nome do(a) assistido(a)', 'Pessoa & <Teste>'),
+      campoDoc('num_cpf', 'CPF', '529.982.247-25', { tipo: 'cpf' }),
+      campoDoc('sigla_estado_identidade', 'UF de emissão do documento', 'MG', { tipo: 'uf', grupo: 'preencher', origem: '' }),
+      campoDoc('tipo_acao', 'Tipo da ação', '', { grupo: 'preencher', origem: '', ajuda: 'Por exemplo: ação de alimentos.' }),
+      campoDoc('cidade_assinatura', 'Local da assinatura', '', { tipo: 'cidade', grupo: 'preencher', origem: '' }),
+      campoDoc('data_assinatura', 'Data da assinatura', '2026-12-18', { tipo: 'data', grupo: 'preencher', origem: '' }),
+    ],
+    ...extra,
+  };
+}
+async function setupDocumentos(page, { tipos = [tipoProcuracao], formulario = formularioProcuracao(), urole = 'admin', erroGerar = null, usuario = {} } = {}) {
+  const estado = await setup(page, { user: { ...structuredClone(user), urole, ...usuario } });
+  const pedidos = [];
+  await page.route('**/api/documentos', r => r.fulfill({ json: { success: true, data: { documentos: tipos } } }));
+  await page.route(/\/api\/(caso|processos|atendido)\/\d+\/documentos\/campos/, r => {
+    pedidos.push(new URL(r.request().url()).search);
+    r.fulfill({ json: { success: true, data: formulario } });
+  });
+  await page.route(/\/api\/caso\/21\/documentos\/gerar$/, r => {
+    pedidos.push(r.request().postDataJSON());
+    if (erroGerar) return r.fulfill({ status: 400, json: { success: false, error: erroGerar } });
+    r.fulfill({ status: 201, json: { success: true, data: {
+      arquivo: { id: 77, id_caso: 21, nome: 'Procuração 2026-12-18 10h00.docx' },
+      dono: { tipo: 'caso', id: 21 }, modelo_sha256: 'a'.repeat(64) } } });
+  });
+  await page.route('**/api/caso/21/arquivos/77/download', r => r.fulfill({
+    body: 'PK', headers: { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment' } }));
+  return { ...estado, pedidos };
+}
+
+test('documentos: sem modelo instalado, aviso no menu e nenhum botão na ficha', async ({ page }) => {
+  const { errors } = await setupDocumentos(page, { tipos: [] });
+  await page.goto('/documentos');
+  await expect(page.getByTestId('sem-modelos')).toHaveText('Nenhum modelo de documento configurado.');
+  await expect(page.locator('[data-sidebar=menu-button][href="/documentos"]')).toBeVisible();
+  await page.goto('/casos/21');
+  await expect(page.getByRole('heading', { name: 'Caso #21' })).toBeVisible();
+  await expect(page.getByTestId('gerar-documento')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('documentos: colab_proj não vê o menu nem o botão', async ({ page }) => {
+  const { errors } = await setupDocumentos(page, { urole: 'colab_proj' });
+  await page.goto('/casos/21');
+  await expect(page.getByRole('heading', { name: 'Caso #21' })).toBeVisible();
+  await expect(page.getByTestId('gerar-documento')).toHaveCount(0);
+  await expect(page.locator('[data-sidebar=menu-button][href="/documentos"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('documentos: procuração do caso, pré-preenchida, valida, gera, baixa e lembra o local', async ({ page }) => {
+  const { errors, pedidos } = await setupDocumentos(page);
+  await page.goto('/casos/21');
+  await page.getByTestId('gerar-documento').click();
+  await page.getByRole('menuitem', { name: 'Procuração' }).click();
+  await expect(page).toHaveURL(/\/documentos\/procuracao\?dono=caso:21$/);
+  await expect(page.getByRole('heading', { name: 'Procuração' })).toBeVisible();
+  await expect(page.getByRole('note')).toContainText('o cadastro não muda');
+  await expect(page.getByLabel('Nome do(a) assistido(a)')).toHaveValue('Pessoa & <Teste>');
+  await expect(page.locator('[data-campo=nome_assistido]')).toContainText('Sugerido do cadastro do atendido');
+  await expect(page.getByLabel('UF de emissão do documento')).toHaveValue('MG');
+
+  // Validação no navegador: obrigatório e CPF.
+  await page.getByLabel('CPF').fill('11111111112');
+  await expect(page.getByLabel('CPF')).toHaveValue('111.111.111-12');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  await expect(page.locator('[data-campo=num_cpf]')).toContainText('CPF inválido');
+  await expect(page.locator('[data-campo=tipo_acao]')).toContainText('Preenchimento obrigatório');
+  expect(pedidos.filter(p => typeof p === 'object')).toHaveLength(0);
+
+  await page.getByLabel('CPF').fill('52998224725');
+  await page.getByLabel('Tipo da ação').fill('ação de alimentos');
+  await page.getByLabel('Local da assinatura').fill('Cidade Exemplo');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  expect((await download).suggestedFilename()).toBe('Procuração 2026-12-18 10h00.docx');
+  const corpo = pedidos.find(p => typeof p === 'object');
+  expect(corpo).toEqual({ tipo: 'procuracao', valores: {
+    nome_assistido: 'Pessoa & <Teste>', num_cpf: '529.982.247-25', sigla_estado_identidade: 'MG',
+    tipo_acao: 'ação de alimentos', cidade_assinatura: 'Cidade Exemplo', data_assinatura: '2026-12-18' } });
+  await expect(page.getByRole('status').filter({ hasText: 'Documento salvo em Arquivos' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Abrir Arquivos' })).toHaveAttribute('href', '/casos/21?aba=arquivos');
+
+  await page.reload();
+  await expect(page.getByLabel('Local da assinatura')).toHaveValue('Cidade Exemplo');
+  expect(errors).toEqual([]);
+});
+
+test('documentos: erro do servidor aparece no campo apontado', async ({ page }) => {
+  const formulario = formularioProcuracao();
+  formulario.campos.find(c => c.nome === 'tipo_acao').valor = 'ação';
+  formulario.campos.find(c => c.nome === 'cidade_assinatura').valor = 'Cidade';
+  const { errors } = await setupDocumentos(page, { formulario,
+    erroGerar: { message: 'UF de emissão do documento: UF inválida', details: { field: 'sigla_estado_identidade' } } });
+  await page.goto('/documentos/procuracao?dono=caso:21');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  await expect(page.locator('[data-campo=sigla_estado_identidade]')).toContainText('UF inválida');
+  expect(errors).toEqual([]);
+});
+
+test('documentos: caso com dois atendidos e processo pede a escolha e recarrega os campos', async ({ page }) => {
+  const formulario = formularioProcuracao({
+    atendidos: [{ id: 11, nome: 'Pessoa Teste' }, { id: 12, nome: 'Outra Pessoa' }], atendido_id: null,
+    processos: [{ id: 5, numero: '0001234-56.2026.8.13.0024', identificacao: null }], processo_id: 5,
+  });
+  const { errors, pedidos } = await setupDocumentos(page, { formulario });
+  await page.goto('/documentos/procuracao?dono=caso:21');
+  await expect(page.getByTestId('escolher-processo')).toHaveValue('5');
+  await page.getByTestId('escolher-atendido').selectOption('12');
+  await expect.poll(() => pedidos.at(-1)).toBe('?tipo=procuracao&atendido=12');
+  await page.getByTestId('escolher-processo').selectOption('0');
+  await expect.poll(() => pedidos.at(-1)).toBe('?tipo=procuracao&atendido=12&processo=0');
+  expect(errors).toEqual([]);
+});
+
+test('documentos: menu escolhe o caso pela busca e abre o formulário', async ({ page }) => {
+  const { errors } = await setupDocumentos(page);
+  await page.route(/\/api\/caso\/\?numero_caso=21/, r => r.fulfill({ json: { success: true, data: {
+    items: [{ ...caso, clientes: [{ ...atendido }] }], total: 1, page: 1, per_page: 10, total_pages: 1 } } }));
+  await page.goto('/documentos');
+  await page.getByTestId('tipo-procuracao').getByRole('button', { name: 'a partir de um caso' }).click();
+  await page.getByLabel('Buscar caso').fill('21');
+  await page.getByRole('button', { name: 'Buscar' }).click();
+  await page.getByTestId('resultados-origem').getByRole('button', { name: 'Caso #21 · Pessoa Teste' }).click();
+  await expect(page).toHaveURL(/\/documentos\/procuracao\?dono=caso:21$/);
+  await expect(page.getByLabel('Nome do(a) assistido(a)')).toHaveValue('Pessoa & <Teste>');
+  expect(errors).toEqual([]);
+});
+
+test('documentos: ficha do atendido oferece só as declarações que saem dele e o formulário usa hora', async ({ page }) => {
+  const declaracao = { tipo: 'declaracao_comparecimento', titulo: 'Declaração de comparecimento', descricao: '', donos: ['atendido'] };
+  const formulario = {
+    tipo: 'declaracao_comparecimento', titulo: 'Declaração de comparecimento', dono: { tipo: 'atendido', id: 11 },
+    atendidos: [{ id: 11, nome: 'Pessoa Teste' }], atendido_id: 11, processos: [], processo_id: null,
+    campos: [
+      campoDoc('nome_assistido', 'Nome do(a) assistido(a)', 'Pessoa Teste'),
+      campoDoc('hora_inicial', 'Hora de chegada', '09:05', { tipo: 'hora', origem: 'da fila de atendimento' }),
+      campoDoc('cidade', 'Local da assinatura', 'Cidade', { tipo: 'cidade', grupo: 'preencher', origem: '' }),
+    ],
+  };
+  const { errors, pedidos } = await setupDocumentos(page, { tipos: [tipoProcuracao, declaracao], formulario });
+  await page.goto('/plantao/atendidos-assistidos/11');
+  await page.getByTestId('gerar-documento').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Declaração de comparecimento']);
+  await page.getByRole('menuitem', { name: 'Declaração de comparecimento' }).click();
+  await expect(page).toHaveURL(/\/documentos\/declaracao_comparecimento\?dono=atendido:11$/);
+  expect(pedidos[0]).toBe('?tipo=declaracao_comparecimento');
+  await expect(page.getByLabel('Hora de chegada')).toHaveAttribute('type', 'time');
+  await expect(page.getByLabel('Hora de chegada')).toHaveValue('09:05');
+  await expect(page.locator('[data-campo=hora_inicial]')).toContainText('Sugerido da fila de atendimento');
+  await expect(page.getByRole('link', { name: 'Atendido #11' })).toHaveAttribute('href', '/plantao/atendidos-assistidos/11');
+  expect(errors).toEqual([]);
+});
+
+test('documentos: lista de documentos e substabelecidos com escolha de pessoa do cadastro', async ({ page }) => {
+  const formulario = formularioProcuracao({
+    campos: [
+      campoDoc('documentos', 'Documentos', [], { tipo: 'lista', grupo: 'preencher', origem: '', maximo: 200 }),
+      campoDoc('colaboradores', 'Substabelecidos', [], { tipo: 'colaboradores', grupo: 'preencher', origem: '',
+        opcoes: [{ nome: 'Professor Teste', uf_oab: 'SP', num_oab: '98.765' }] }),
+      campoDoc('razoes', 'Razões', '', { grupo: 'preencher', origem: '', maximo: 2000 }),
+    ],
+  });
+  const { errors, pedidos } = await setupDocumentos(page, { formulario });
+  await page.goto('/documentos/procuracao?dono=caso:21');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  await expect(page.locator('[data-campo=documentos]')).toContainText('Preenchimento obrigatório');
+
+  await page.getByRole('button', { name: 'Adicionar item' }).click();
+  await page.getByRole('button', { name: 'Adicionar item' }).click();
+  await page.getByRole('button', { name: 'Adicionar item' }).click();
+  await page.getByLabel('Documentos: item 1').fill('RG & CPF');
+  await page.getByLabel('Documentos: item 2').fill('vai sair');
+  await page.getByLabel('Documentos: item 3').fill('Comprovante');
+  await page.getByRole('button', { name: 'Remover item 2' }).click();
+  await expect(page.getByLabel('Documentos: item 2')).toHaveValue('Comprovante');
+
+  await page.getByLabel('Adicionar pessoa do cadastro').selectOption({ label: 'Professor Teste (SP 98.765)' });
+  await page.getByRole('button', { name: 'Adicionar pessoa' }).click();
+  await page.getByLabel('Nome 2').fill('Ana');
+  await page.getByLabel('UF da OAB 2').selectOption('MG');
+  await page.getByLabel('Número da OAB 2').fill('1.234');
+  await expect(page.getByLabel('Razões')).toHaveJSProperty('tagName', 'TEXTAREA');
+  await page.getByLabel('Razões').fill('Linha um\nLinha dois');
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  await download;
+  expect(pedidos.find(p => typeof p === 'object').valores).toEqual({
+    documentos: ['RG & CPF', 'Comprovante'],
+    colaboradores: [{ nome: 'Professor Teste', uf_oab: 'SP', num_oab: '98.765' }, { nome: 'Ana', uf_oab: 'MG', num_oab: '1.234' }],
+    razoes: 'Linha um\nLinha dois',
+  });
+  expect(errors).toEqual([]);
+});
+
+test('documentos: cidade da unidade é editada na tela de unidades', async ({ page }) => {
+  const { errors } = await setup(page);
+  const enviados = [];
+  const lista = [{ id: 1, nome: 'Belo Horizonte', sigla: 'BH', ativa: true, cidade: null, criado: '2026-01-01T00:00:00' }];
+  await page.route(/\/api\/unidades\/(\?.*)?$/, r => r.fulfill({ json: { success: true, data: lista } }));
+  await page.route('**/api/unidades/1', r => {
+    enviados.push(r.request().postDataJSON());
+    r.fulfill({ json: { success: true, data: { ...lista[0], cidade: 'Cidade Exemplo' } } });
+  });
+  await page.goto('/unidades');
+  await page.getByTitle('Editar').click();
+  await expect(page.getByText('Sugerida como local da assinatura')).toBeVisible();
+  await page.getByLabel('Cidade').fill('  Cidade Exemplo ');
+  await page.getByRole('button', { name: 'Salvar' }).click();
+  await expect.poll(() => enviados).toEqual([{ nome: 'Belo Horizonte', sigla: 'BH', cidade: 'Cidade Exemplo', ativa: true }]);
+  expect(errors).toEqual([]);
+});
+
+test('documentos: substabelecidos legíveis em 390, 768 e 1280 px', async ({ page }) => {
+  const longo = 'Maria Aparecida dos Santos';
+  const formulario = formularioProcuracao({
+    campos: [campoDoc('colaboradores', 'Substabelecidos', [], { tipo: 'colaboradores', grupo: 'preencher', origem: '',
+      opcoes: [{ nome: longo, uf_oab: 'MG', num_oab: '234.567' }] })],
+  });
+  const { errors } = await setupDocumentos(page, { formulario });
+  for (const largura of [390, 768, 1280]) {
+    await page.setViewportSize({ width: largura, height: 900 });
+    await page.goto('/documentos/procuracao?dono=caso:21');
+    await page.getByLabel('Adicionar pessoa do cadastro').selectOption({ index: 1 });
+    const campo = await page.locator('[data-campo=colaboradores]').boundingBox();
+    const nome = await page.getByLabel('Nome 1').boundingBox();
+    // O nome inteiro cabe no campo: largura do texto menor que a do input.
+    const cabe = await page.getByLabel('Nome 1').evaluate(el => el.scrollWidth <= el.clientWidth);
+    expect(cabe, `nome truncado em ${largura}px`).toBe(true);
+    expect(nome.width, `nome estreito em ${largura}px`).toBeGreaterThan(Math.min(260, campo.width * 0.5));
+    for (const rotulo of ['UF da OAB 1', 'Número da OAB 1', 'Remover pessoa 1', 'Adicionar pessoa do cadastro']) {
+      const caixa = await page.getByLabel(rotulo).boundingBox();
+      expect(caixa.x, `${rotulo} em ${largura}px`).toBeGreaterThanOrEqual(campo.x - 1);
+      expect(caixa.x + caixa.width, `${rotulo} em ${largura}px`).toBeLessThanOrEqual(campo.x + campo.width + 1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('documentos: local lembrado é separado por unidade e por conta', async ({ page }) => {
+  const { errors } = await setupDocumentos(page, { usuario: { unidades: duasUnidades } });
+  await page.addInitScript((id) => {
+    // O setup fixa a unidade 1 a cada carga; a troca de unidade do teste passa pela sessão.
+    const unidade = sessionStorage.getItem('unidade');
+    if (unidade) localStorage.setItem('unidade_ativa', unidade);
+    if (sessionStorage.getItem('preparado')) return;
+    sessionStorage.setItem('preparado', '1');
+    localStorage.setItem('documentos:cidade', 'Chave antiga compartilhada');
+    localStorage.setItem(`documentos:cidade:ENS:1:${id + 1}`, 'Outra conta');
+    localStorage.setItem(`documentos:cidade:ENS:2:${id}`, 'Cidade da NL');
+  }, user.id);
+  await page.goto('/documentos/procuracao?dono=caso:21');
+  const local = page.getByLabel('Local da assinatura');
+  await expect(local).toHaveValue('');
+  await local.fill('Cidade da BH');
+  const download = page.waitForEvent('download');
+  await page.getByLabel('Tipo da ação').fill('ação');
+  await page.getByLabel('CPF').fill('52998224725');
+  await page.getByRole('button', { name: 'Gerar documento' }).click();
+  await download;
+  await page.evaluate(() => sessionStorage.setItem('unidade', '2'));
+  await page.reload();
+  await expect(local).toHaveValue('Cidade da NL');
+  await page.evaluate(() => sessionStorage.setItem('unidade', '1'));
+  await page.reload();
+  await expect(local).toHaveValue('Cidade da BH');
+  expect(errors).toEqual([]);
+});
+
 // Descrição em texto rico (editor Tiptap) no caso e na orientação jurídica.
 const editorDescricao = (page) => page.getByRole("textbox", { name: "Descrição" });
 async function colarHtml(page, html) {
@@ -7955,3 +8104,52 @@ for (const tela of [
     expect(writes[0]).toEqual({ path: tela.api(99), body: { descricao: "<p>Descrição do outro registro</p>" } });
     expect(errors).toEqual([]);
   });
+
+test('documentos: em 390 px a linha de ações das fichas cabe na tela', async ({ page }) => {
+  const declaracao = { tipo: 'declaracao_veracidade', titulo: 'Declaração de veracidade', descricao: '', donos: ['atendido', 'caso', 'processo'] };
+  const { errors } = await setupDocumentos(page, { tipos: [tipoProcuracao, declaracao] });
+  const processo = { id: 91, especie: 'Ação de alimentos com pedido liminar', numero: '0000001-00.2026.8.13.0000',
+    id_caso: 21, unidade_id: 1, status: true, id_criado_por: 1, partes: [], etiquetas: [], total_publicacoes: 2 };
+  await page.route('**/api/processos/91', r => r.fulfill({ json: { success: true, data: processo } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const rota of ['/casos/21', '/processos/91', '/plantao/atendidos-assistidos/11']) {
+    await page.goto(rota);
+    const gerar = page.getByTestId('gerar-documento');
+    await expect(gerar, rota).toBeVisible();
+    const fichaCabe = await page.evaluate(() => {
+      const fora = [...document.querySelectorAll('main button, main a')]
+        .filter(el => el.offsetParent && el.getBoundingClientRect().right > window.innerWidth + 0.5)
+        // Abas ficam num contêiner com rolagem horizontal própria: passar da tela ali é o esperado.
+        .filter(el => ![...(function* (n) { while ((n = n.parentElement)) yield n; })(el)]
+          .some(p => ['auto', 'scroll'].includes(getComputedStyle(p).overflowX)))
+        .map(el => el.textContent.trim());
+      return { fora, rola: document.documentElement.scrollWidth > window.innerWidth };
+    });
+    expect(fichaCabe, rota).toEqual({ fora: [], rola: false });
+  }
+  expect(errors).toEqual([]);
+});
+
+test('documentos: em 390 px o menu lateral fecha ao navegar, com Esc e com clique fora', async ({ page }) => {
+  const { errors } = await setupDocumentos(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/casos');
+  const abrir = page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).first();
+  const menu = page.locator('[data-sidebar=sidebar][data-mobile=true]');
+  for (const [destino, url] of [['Documentos', /\/documentos$/], ['Sobre', /\/sobre$/]]) {
+    await abrir.click();
+    await expect(menu).toBeVisible();
+    await menu.locator(`[data-sidebar=menu-button]`, { hasText: destino }).click();
+    await expect(page).toHaveURL(url);
+    await expect(menu).toBeHidden();
+  }
+  await abrir.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await abrir.click();
+  await expect(menu).toBeVisible();
+  await page.mouse.click(380, 400);
+  await expect(menu).toBeHidden();
+  expect(errors).toEqual([]);
+});

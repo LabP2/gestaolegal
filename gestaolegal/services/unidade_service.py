@@ -39,6 +39,7 @@ class UnidadeService:
                     "nome": nome,
                     "sigla": sigla,
                     "ativa": dados.ativa,
+                    "cidade": self._cidade(dados.cidade),
                     "criado": agora_utc(),
                 }
             )
@@ -58,10 +59,20 @@ class UnidadeService:
             if self.repository.existe_com_nome_ou_sigla(nome, sigla, ignorar_id=id):
                 raise ValidationException("Já existe unidade com esse nome ou sigla")
 
-            self.repository.update(id, {"nome": nome, "sigla": sigla, "ativa": ativa})
+            mudancas = {"nome": nome, "sigla": sigla, "ativa": ativa}
+            if dados.cidade is not None:
+                mudancas["cidade"] = self._cidade(dados.cidade)
+            self.repository.update(id, mudancas)
 
         logger.info(f"Unidade {id} atualizada")
         return self.find_by_id(id)
+
+    @staticmethod
+    def _cidade(cidade: str | None) -> str | None:
+        cidade = " ".join((cidade or "").split())
+        if len(cidade) > 100:
+            raise ValidationException("Cidade com mais de 100 caracteres", field="cidade")
+        return cidade or None
 
     def _validar_texto(self, nome: str, sigla: str) -> None:
         if not nome:
